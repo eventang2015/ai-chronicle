@@ -1,0 +1,74 @@
+---
+id: "superstep"
+name: "Pregel Runtime"
+cn: "超级步、并行分支与汇合"
+org: "LangChain"
+date: "2024-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "并行读同一份状态，在边界合并。"
+q: "库存节点先返回了，仍在运行的政策节点能立刻看到新库存吗？"
+intro: "LangGraph 的运行时借鉴 Pregel 的消息传递模型。这里从 LangGraph 发布时的有状态循环讲到当前 JavaScript 实现，重点解释并行节点的读写时机。"
+related: ["state-schema","graph-routing","graph-retry"]
+source: "https://www.langchain.com/blog/langgraph"
+further: ["LangChain · JavaScript 工程指南","https://docs.langchain.com/oss/javascript/langgraph/pregel"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+在 Express 请求里，两个异步函数可以共享同一个 JavaScript 对象。哪个函数先改属性，可能影响另一个函数读到的值。可恢复的图执行需要更明确的可见性规则，否则重试和回放时，执行顺序的细微变化就会改变路由。
+
+## 底层原理
+
+### 调度、执行、更新
+
+一个超级步开始时，运行时根据已收到的更新和触发条件选择本步要运行的节点。执行阶段，各节点读取本步开始时可见的状态，产生自己的更新。同一超级步内，另一个节点看不到尚未在步边界发布的新值。更新阶段把本步结果写到相应通道，再安排下一步。
+
+图上的一条边表达控制依赖。START 同时连接 policy 和 stock，会使两者有机会在同一步运行。用包含两个起点的 addEdge 显式等待两者，再进入 route。若每个分支长度不同，不要把两条独立的边默认理解成必须等齐的屏障。
+
+### 失败时还有哪些结果保留
+
+库存请求失败时，正常的合并步骤可能没有完成。开启检查点后，成功的同级节点可以留下待处理写入。恢复时运行时可以复用已经成功的结果，不必把昂贵的政策核验再做一次。不能因为上一个完整快照里还没有政策字段就断定政策节点没跑。
+
+## 业务场景
+
+如果查政策花 240 毫秒，库存查询花 80 毫秒，汇合校验花 15 毫秒，忽略调度开销时并行路径约为 255 毫秒。若库存查询其实依赖政策先确定替代 SKU，就不能并行。把依赖藏在可变全局对象里会让图上看到的路径和实际执行不一致。
+
+## 工程实践
+
+用普通函数表达一个步边界。两个分支都先读原始快照，产生局部更新，路由只读取合并后的结果。
+
+```ts
+type View={eligible?:boolean;available?:number};
+const before:View={};
+const policy=(s:View)=>({eligible:true,observed:s.available??"unknown"});
+const stock=()=>({available:1});
+const patch=policy(before);
+const after={...before,...stock(),eligible:patch.eligible};
+console.log({during:patch.observed,after,ready:after.eligible&&after.available>0});
+```
+
+<ExampleOutput topic="superstep" />
+
+政策检查没有看到同一步的库存更新。合并后路由可以同时读取两项。这个小例子解释可见性。下方的实际图使用显式汇合边，实验室里能看到第一步之后的证据列表。
+
+<GraphSnippet section="graph" />
+
+## 局限与取舍
+
+并发不会自动减少总工作量。给远端工具加超时和并发限制，避免一个图同时启动大量请求。并行分支需要共同写外部数据库时，仍要靠事务和业务约束，超级步的可见性只适用于图内状态。
+
+## 后续演进
+
+[条件路由](/technology/graph-routing/)处理汇合后的去向，[节点重试](/technology/graph-retry/)用实际调用次数验证部分失败后的恢复。
+
+<details className="review">
+<summary><small>想一想</small><strong>检查点显示下一步有两个节点，恢复时一定会重新执行两个吗？</strong></summary>
+
+不一定。还要核对待处理写入、错误信息和实际执行计数。完整状态快照描述已经发布的边界，成功分支的中间结果可能已经单独持久化。
+
+</details>

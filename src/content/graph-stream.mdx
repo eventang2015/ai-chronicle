@@ -1,0 +1,76 @@
+---
+id: "graph-stream"
+name: "Streaming"
+cn: "流式事件与工作流观测"
+org: "LangGraph.js · 1.8.2 实践"
+date: "2026-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "区分正在生成、状态更新和业务确认。"
+q: "页面流式显示了「换货成功」，刷新后为什么仍然待核对？"
+intro: "LangGraph 可按不同模式输出节点更新、状态全量、消息片段和自定义进度。可恢复界面需要明确每种事件的含义，并在断流后重新读取权威状态。"
+related: ["checkpoints","graph-retry","graph-replay"]
+source: "https://docs.langchain.com/oss/javascript/langgraph/streaming"
+further: ["示例版本 · LangGraph.js 1.8.2","https://www.npmjs.com/package/@langchain/langgraph/v/1.8.2"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+客服希望尽早知道系统卡在查库存还是等审批。前端把所有消息拼到同一条时间线上，模型刚说「我来创建换货单」就点亮成功图标。随后网络断开，客服重新发起申请，后台收到两次提交。
+
+## 底层原理
+
+### 按读者选择事件
+
+调用 graph.stream 时通过 streamMode 选择输出，再用异步迭代消费。updates 适合展示哪个节点返回了哪些更新，同一步的多个节点可以分别到达。values 给出每步合并后的状态。messages 输出模型消息块及元数据，可筛选指定节点的用户可见内容。custom 适合上报「已核验三个仓」等应用进度。
+
+使用多个模式时先按事件类型分别解析。若启用 subgraphs，还要识别命名空间。即使知道同名节点的先后顺序，也不能简单用对象覆盖来重建状态，列表可能用了自定义 reducer。展示业务完成必须取自受信的提交结果。
+
+### 断线恢复是一种读操作
+
+在服务端给可持久化的展示事件分配线程内序号。页面重连时提交最后确认的游标，发现缺口就读取最新快照与业务回执，再从对应位置补订阅。序号和保留窗口由应用实现，不能假定每次新建 stream 都会续传。
+
+## 业务场景
+
+换货看板把耗时拆成库存服务时间、重试等待、人工停留和写单时间。对每个节点分别统计进入次数和完成工单数。一次审核恢复可能进入两次，重复进入率不能直接当成重复审批率。日志只保留授权可见的关联标识、节点和结果码。
+
+## 工程实践
+
+模拟断线后重复送达和中间缺失。发现跳号时停止应用后续事件，先同步。代码假设一条获准查看的订阅拥有连续序号。
+
+```ts
+let cursor=8;
+function receive(seq:number){
+  if(seq<=cursor)return "duplicate";
+  if(seq!==cursor+1)return "resync";
+  cursor=seq;
+  return "apply";
+}
+const actions=[9,9,11].map(receive);
+console.log({actions,cursor});
+```
+
+<ExampleOutput topic="graph-stream" />
+
+游标停在 9，没有把缺失的 10 当成已消费。下方项目用 getStateHistory 在运行后读取完整步骤，实验室由这些快照生成。它无法还原当时的逐字输出和并行节点的精确完成时间。
+
+<GraphSnippet section="snapshot" />
+
+## 局限与取舍
+
+全量 values 可能包含内部材料，直接推送会增加带宽与数据暴露。给客服页单独做字段白名单，缓慢客户端可以合并进度刷新，审批和终态必须能从存储补读。以「写后断线」为例，图尚未结束但业务记录已经存在，此时界面应显示待核对。
+
+## 后续演进
+
+回到[工作流实验室](/workflow/)比较未完成快照与业务写入数，再读[检查点](/technology/checkpoints/)理解服务重启后的恢复依据。
+
+<details className="review">
+<summary><small>想一想</small><strong>用户关掉进度页，是否意味着可以取消订单？</strong></summary>
+
+断开订阅只说明客户端不再接收事件。取消需要单独的业务指令，检查当前版本、权限和已产生的副作用，然后返回取消、待补偿或无法取消的明确结果。
+
+</details>

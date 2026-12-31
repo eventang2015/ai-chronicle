@@ -1,0 +1,70 @@
+---
+id: "state-schema"
+name: "StateSchema"
+cn: "图状态、通道与 Reducer"
+org: "LangGraph.js · 1.8.2 实践"
+date: "2026-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "让每个字段都有自己的合并规则。"
+q: "政策和库存节点都返回 evidence，下一步为什么不能直接读最后完成的那份？"
+intro: "LangGraph.js 的 StateSchema 描述图中可读写的字段，ReducedValue 为需要合并的字段注册归并函数。本篇按 1.8.2 版示例说明普通覆盖、并行更新和去重。"
+related: ["langgraph","superstep","shared-state"]
+source: "https://docs.langchain.com/oss/javascript/langgraph/graph-api"
+further: ["示例版本 · LangGraph.js 1.8.2","https://www.npmjs.com/package/@langchain/langgraph/v/1.8.2"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+工单 O17 的政策分支确认符合资格，库存分支确认还有一件可用。两者都需要带回证据。后端开发者很容易在节点里直接修改共享对象，然后把整个对象返回。并发执行时两个分支可能都带着过期字段，连没有修改的值也变成了写入。
+
+## 底层原理
+
+### 节点返回的是局部更新
+
+StateSchema 给每个字段定义类型和更新语义。普通标量适合在一个执行步里由一个节点写入。若两个平行节点同时写同一个单值通道，图可能报并发更新错误。把分支职责拆成 eligible 和 available，分别由政策和库存节点拥有。需要共用的 evidence 则显式定义归并函数。
+
+Reducer 接收已有值和本次更新，产出合并值。在可能改变分组或顺序的场合，结合律保证分组合并结果一致，交换律减少对到达顺序的依赖。幂等处理让同一证据重复出现仍只保留一次。普通数组拼接满足结合律，但顺序不同会得到不同列表，重复也会被保留。
+
+## 业务场景
+
+证据标识由来源和版本组成，相同编号的同一份证据可以去重。不同版本的政策不能直接选最后到达的版本，先按适用时间和权威修订判断。金额、库存这类互相冲突的值不能随意取最大值。证据标识只支持追溯，不提供额外授权。
+
+## 工程实践
+
+对证据编号取集合并排序，验证顺序改变和重复提交都不会改变结果。生产中如果有同号不同内容，需要单独报告数据冲突。
+
+```ts
+function reduceEvidence(old:string[],patch:string[]){
+  return [...new Set([...old,...patch])].sort();
+}
+const a=["policy:3"],b=["stock:7"];
+const x=reduceEvidence(a,b);
+console.log({x,independent:JSON.stringify(x)===
+  JSON.stringify(reduceEvidence(b,a)),again:reduceEvidence(x,b)});
+```
+
+<ExampleOutput topic="state-schema" />
+
+两种顺序得到相同数组，再加入库存证据也没有增加长度。下方示例将这个规则交给 ReducedValue。Zod 默认值为每个新状态创建一个空数组。
+
+<GraphSnippet section="schema" />
+
+## 局限与取舍
+
+每一次状态写入都可能成为检查点的一部分。只保存文档编号和必要字段，避免塞入大文件、客户端实例和敏感凭证。审批标志还要绑定订单修订。图节点名称与状态字段也要分开命名，示例的路由节点叫 route，写入的字段叫 branch。
+
+## 后续演进
+
+[超级步](/technology/superstep/)解释并发更新何时对后继可见，[检查点](/technology/checkpoints/)解释合并结果何时可以跨调用读取。
+
+<details className="review">
+<summary><small>想一想</small><strong>一个节点只改了一项，为什么返回整个 state 也可能触发冲突？</strong></summary>
+
+框架按返回的字段识别写入。两条并行分支都复制了原有状态，就可能同时向同一单值通道提交更新。只返回本节点负责的增量，并为确需并行写入的字段定义合并方式。
+
+</details>

@@ -1,0 +1,75 @@
+---
+id: "checkpoints"
+name: "Checkpointer"
+cn: "线程与持久化检查点"
+org: "LangChain"
+date: "2024-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "让流程在请求结束后继续存在。"
+q: "审批要等一天，服务重启后从哪里知道还缺哪一步？"
+intro: "LangGraph 的检查点保存一次执行在步骤边界上的状态和调度信息。线程把同一工作流的多次调用关联起来，存储后端决定重启后还能否取回进度。"
+related: ["langgraph","review-gate","graph-replay"]
+source: "https://www.langchain.com/blog/langgraph-v0-2"
+further: ["LangChain · JavaScript 工程指南","https://docs.langchain.com/oss/javascript/langgraph/persistence"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+换货申请进入审核时，HTTP 请求可以立即结束。若只把消息数组放进缓存，第二天拿到的只有「请主管批准」这段文字。哪些事实已经核验、停在哪个节点、该把审批结果交给谁，都要靠猜。
+
+## 底层原理
+
+### 三个坐标和两种存储
+
+thread_id 把同一条业务执行线上的快照串起来。checkpoint_ns 划分图和嵌套子图的命名空间，根图通常为空串。checkpoint_id 标识某个历史版本。普通续办使用原线程的最新进度，指定旧检查点则可能创建一条分支。不要用用户 ID 直接充当工单 ID，两张并行工单会相互污染。
+
+快照的 values 是这一步已经合并的状态，next 是接下来要调度的节点名，tasks 还可以看到任务错误与中断。并行任务可能另有未合并的写入。只保存 values 然后重新提交，调度信息和中断位置都会丢失。
+
+检查点回答「这一单到了哪里」。跨工单复用的偏好可以单独放在 Store 中，按租户、用户和用途隔离。订单能否换货仍以业务库为准，不从历史偏好推断。
+
+## 业务场景
+
+O17 审批时，服务端保存工单与线程的映射。主管重新打开页面，接口先检查其能否处理该工单，再用 getState 读取最新状态。要查上次改价发生在何时，才分页回看 getStateHistory。下方实验只取父图的非负步号，按时间正序展示。
+
+## 工程实践
+
+模拟两个线程交错落盘。这个列表按写入先后排列，故障排查先锁定线程，再指定版本。真实项目使用检查点接口，不按字符串比较检查点编号。
+
+```ts
+const history = [
+  { thread:"shop/O17", id:"c1", next:["route"] },
+  { thread:"shop/O22", id:"c2", next:["hold"] },
+  { thread:"shop/O17", id:"c3", next:["review"] }
+];
+function lookup(thread:string, id?:string){
+  return [...history].reverse().find(x =>
+    x.thread===thread && (!id || x.id===id))?.next ?? null;
+}
+console.log([lookup("shop/O17"),lookup("shop/O17","c1"),lookup("shop/O22","c3")]);
+```
+
+<ExampleOutput topic="checkpoints" />
+
+同一单的最新位置是审批，旧位置是路由。第三次查询拒绝跨线程拼接。真实接口还要把「查不到」与「查到终态，下一步为空」分开。
+
+<GraphSnippet section="snapshot" />
+
+## 局限与取舍
+
+MemorySaver 在进程内保存数据。实验的[重启演示](/workflow/#restart)手动保存特定版本的内部结构，仅适合本机教学。部署多副本可使用 PostgresSaver，先在受控迁移阶段执行 setup，再让所有实例连接同一数据库。为每条线程串行受理恢复请求，单独设计备份、保留期和删除流程。快照里只放必要字段，大附件存引用和校验信息。
+
+## 后续演进
+
+接着看[人工审批](/technology/review-gate/)如何消费中断，以及[历史分支](/technology/graph-replay/)为何可能再次执行写入。
+
+<details className="review">
+<summary><small>想一想</small><strong>数据库里有订单号和聊天记录，为什么还需要检查点？</strong></summary>
+
+订单记录业务事实，聊天记录沟通过程。继续执行还需要调度位置、已完成分支、待处理的中断与通道版本。丢失这些信息时应先核对业务结果，再决定如何重建流程。
+
+</details>

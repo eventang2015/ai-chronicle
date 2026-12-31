@@ -1,0 +1,77 @@
+---
+id: "review-gate"
+name: "Human-in-the-loop"
+cn: "中断、审批与恢复"
+org: "LangChain"
+date: "2024-12"
+kind: "工程实践"
+category: "智能体"
+headline: "让审批精确对应人眼看到的那次申请。"
+q: "为什么主管只点了一次同意，审批节点却执行了两次？"
+intro: "interrupt 暂停图执行并向调用方交付审批材料。Command 携带回复恢复原线程，节点会从入口重新运行，直到相应的中断调用取到回复。"
+related: ["interrupt","checkpoints","graph-replay"]
+source: "https://www.langchain.com/blog/making-it-easier-to-build-human-in-the-loop-agents-with-interrupt"
+further: ["LangChain · JavaScript 工程指南","https://docs.langchain.com/oss/javascript/langgraph/interrupts"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+主管批准的是 O17 第三版的 1299 元换货。等待期间客户改了商品，订单已经升到第四版。系统如果只查一列「已同意」，就会把第三版的同意用于新内容。审批要绑定当时的事实，还要规定谁可以恢复、重复提交怎么办。
+
+## 底层原理
+
+### 暂停不是挂住一个线程
+
+图配置检查点存储并传入 thread_id。第一次走到 interrupt，运行时通过特殊控制信号暂停，外层拿到可序列化的请求。页面展示金额、操作和版本，服务进程可以处理别的请求。不要用宽泛的异常捕获把中断转换成业务失败。
+
+恢复时向同一线程传入带 resume 的 Command。运行时重新进入节点，先前的局部变量会重新计算。再次到达对应的 interrupt 后，这次调用返回恢复值。节点里有多处中断时保持顺序稳定，循环的次数和条件也需要可复现。多个并行中断要分别按中断 ID 匹配答复。
+
+### 把不可重复的动作移出去
+
+先用独立节点准备审批材料并持久化，再进入只负责中断与校验的节点。通知可通过发件箱发送，以审批单号去重。发货、扣款等操作放在后续受保护节点，避免恢复时再次触发。
+
+## 业务场景
+
+实验室选「审批期间变更」。主管提交的订单和版本与中断完全相符，审核事实成立。但在写单时业务版本已变化，结果为 stale。此时要生成新版摘要，重新核验并征求许可。若主管直接拒绝则结束，不进入提交。
+
+## 工程实践
+
+下面演示审批接口的判定顺序。canApprove 来自服务端授权结果。已处理的审批返回原结果，真实库需在同一事务中按待审状态条件更新并写入恢复消息。
+
+```ts
+type Ticket = {rev:number, used:boolean, canApprove:boolean};
+function submit(t:Ticket, shown:number, live:number){
+  if(!t.canApprove)return "forbidden";
+  if(t.used)return "already handled";
+  if(t.rev!==shown || shown!==live)return "refresh";
+  t.used=true;
+  return "enqueue";
+}
+const t={rev:3,used:false,canApprove:true};
+console.log([submit(t,3,4),submit(t,3,3),submit(t,3,3)]);
+```
+
+<ExampleOutput topic="review-gate" />
+
+过期请求没有消费审批。两次有效提交中只有第一次产生恢复消息。示例中的布尔值只演示顺序，不能用于多实例互斥。下方节点校验答复结构，实际订单版本由后面的提交节点再次校验。
+
+<GraphSnippet section="review" />
+
+## 局限与取舍
+
+批准后到写单前依然可能变更。将版本条件和业务写入放到同一事务，跨服务则让目标接口检查版本。给积压审批设置超时和撤销入口。过期任务先结束或转交，不能把超时当成默认同意。
+
+## 后续演进
+
+对照[条件路由](/technology/graph-routing/)里的拒绝出口，再看[故障恢复](/technology/graph-retry/)怎样区分中断和异常。
+
+<details className="review">
+<summary><small>想一想</small><strong>能否在 interrupt 前直接给主管发短信？</strong></summary>
+
+每次恢复都会重新执行这一段。把通知请求写到带唯一键的发件箱，发送端也按同一通知编号核对回执。否则中断一次、恢复一次就可能收到两条短信。
+
+</details>

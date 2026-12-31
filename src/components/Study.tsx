@@ -118,6 +118,11 @@ export function Study() {
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        {route.id === "workflow" && (
+          <a className="sim-cta" href="/workflow/">
+            回放换货工单 · LangGraph 工作流实验室 ↗
+          </a>
+        )}
         {route.id === "coordination" && (
           <a className="sim-cta" href="/coordination/">
             回放 MCP 工具与 A2A 任务协作 ↗

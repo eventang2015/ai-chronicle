@@ -1,0 +1,79 @@
+---
+id: "runnable"
+name: "Runnable & LCEL"
+cn: "LangChain 组件与管道"
+org: "LangChain"
+date: "2023-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "把一段不可信文本变成可用事实。"
+q: "模型说用户符合换货条件，后端应该把哪部分交给业务代码？"
+intro: "LangChain Expression Language（LCEL）用统一的 Runnable 接口组合处理步骤。这里拆一条很短的链，看看文本怎样经过解析、类型检查与业务核对变成可信的状态更新。"
+related: ["langchain","create-agent","structured"]
+source: "https://www.langchain.com/blog/langchain-expression-language"
+further: ["LangChain · JavaScript 工程指南","https://reference.langchain.com/javascript/langchain-core/runnables/Runnable"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+工单系统第一次接模型时，路由函数里常常堆着读提示、查政策、拼消息、发请求、解析 JSON 和写数据库。服务商换了一种响应格式，整条路径都可能受影响。先找出各步的输入输出边界，可以把失败隔离在几行代码里。
+
+## 底层原理
+
+### 一条链怎样传递数据
+
+Runnable 是可运行的组件。invoke 处理一份输入，batch 处理多份输入，stream 允许逐块消费。用 pipe 组合后，上一步的输出成为下一步的输入。RunnableLambda 可以把已有函数接进来。每个步骤都可以有自己的名称、追踪信息和错误策略。
+
+模板把业务字段变成消息，聊天模型通常返回消息对象，工具调用还可能带多段内容。只取一段文本会丢掉调用编号。先识别消息类型，再把格式明确的内容交给解析器。解析出合法 JSON，只说明语法通过。Zod 在运行时检查字段形状，最后还要核对订单是否属于当前请求。
+
+### 一次调用、批量和流式的区别
+
+批量处理十张独立工单可以限制并发，不能把同一订单的十次更新视作互相独立。stream 也不保证链中每一步都能立刻输出。需要完整字符串才能解析的步骤会形成缓冲点。可以先流式展示只读说明，等完整对象通过校验后再决定下一步。
+
+## 业务场景
+
+换货工单 O17 查询资格，工具返回布尔值。另一个工作线程正在查 O18。两条结果的字段完全合法，但若交错匹配，错误的订单就会被放行。每个分支要把订单编号、修订与证据来源一起带回来。资格未知时暂停核查，不要把字符串 false 当成布尔真值。
+
+## 工程实践
+
+用纯 TypeScript 演示三层检查。返回不同原因是为了诊断，面向用户的提示可以更简洁。
+
+```ts
+function parsePolicy(raw:string,order:string){
+  let value:unknown;
+  try{value=JSON.parse(raw)}catch{return "invalid-json"}
+  if(!value||typeof value!=="object")return "invalid-shape";
+  const v=value as Record<string,unknown>;
+  if(typeof v.eligible!=="boolean")return "invalid-shape";
+  if(v.order!==order)return "wrong-order";
+  return v.eligible?"allow":"deny";
+}
+console.log(["broken",'{"eligible":"false"}',
+  '{"order":"O18","eligible":true}',
+  '{"order":"O17","eligible":false}'].map(s=>parsePolicy(s,"O17")));
+```
+
+<ExampleOutput topic="runnable" />
+
+最后一项是有效的业务拒绝，无需重试。前面三项分别属于语法、类型和关联错误。下面的实际项目用两个 RunnableLambda 完成解析和类型验证，再由政策节点核对订单归属。
+
+<GraphSnippet section="runnable" />
+
+## 局限与取舍
+
+如果流程没有可复用组件，普通函数也能保持清晰。涉及等待审批、部分完成恢复和跨轮路由时，链的返回值已经不足以表达所有状态。把副作用放到单独节点，让上游解析失败时不会重复提交。
+
+## 后续演进
+
+用 [createAgent](/technology/create-agent/)理解模型与工具如何往返，再借助 [StateGraph](/technology/langgraph/)把链放进可恢复的工作流。
+
+<details className="review">
+<summary><small>想一想</small><strong>把重试放在整条 pipe 最外层有什么风险？</strong></summary>
+
+解析器一次失败，会让前面成功的查询和模型生成一起重跑。如果里面还有写入，就可能重复提交。先确定失败是否可恢复，尽量在最小的可重试单元上处理。
+
+</details>

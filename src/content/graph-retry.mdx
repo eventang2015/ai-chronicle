@@ -1,0 +1,74 @@
+---
+id: "graph-retry"
+name: "RetryPolicy"
+cn: "节点重试与部分失败恢复"
+org: "LangGraph.js · 1.8.2 实践"
+date: "2026-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "只重做尚未完成的工作。"
+q: "政策核验成功、库存查询失败，重新执行时要再问一次政策服务吗？"
+intro: "节点重试处理一次调用中的短暂故障。配置检查点后，运行时还能保留同一超级步里成功任务的写入，在后续恢复时复用它们。"
+related: ["superstep","checkpoints","graph-replay"]
+source: "https://docs.langchain.com/oss/javascript/langgraph/fault-tolerance"
+further: ["示例版本 · LangGraph.js 1.8.2","https://www.npmjs.com/package/@langchain/langgraph/v/1.8.2"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+工单需要同时查询资格和库存。政策服务一次就成功，库存服务碰上短暂拥塞。重跑整个工作流会浪费调用预算，还可能让两个分支读到不同时间的事实。先判定失败属于哪一层，再决定恢复范围。
+
+## 底层原理
+
+### 先在节点内消化暂时性错误
+
+retryPolicy 的 maxAttempts 包含首次执行。retryOn 区分可重试的短暂错误和确定性错误。库存为零是有效业务结果，字段缺失应修复输入。请求超时后若写入结果未知，要先核对业务操作，不能把所有异常都归入同一种重试。
+
+### 再从失败的超级步继续
+
+当库存连续失败两次，当前超级步无法完成合并。检查点存储可记录同一步已成功任务的 pending writes，即等待合并的写入。此时最近完整快照里可能还看不到资格字段。库存恢复后，沿原线程用空输入继续执行，运行时利用已保存的任务结果，只补失败部分，再一起发布更新。
+
+换新线程或重新提交一份新工单会改变这条路径。恢复信号也与人工审批不同，审批需要给 interrupt 一个答复，普通故障只需继续未完成的工作。
+
+## 业务场景
+
+[实验室](/workflow/)里，「库存瞬时失败」自动尝试两次后成功。「并行分支失败」用尽两次机会后返回错误。点击恢复，累计库存调用变成三次，政策调用依然只有一次。看历史时把节点计数和完整快照分开，不能从待调度列表直接推断外部请求次数。
+
+## 工程实践
+
+真实系统用指数退避和随机抖动分散重试。下面固定随机样本，让读者算出剩余预算够不够。等待后还要留出单次请求上限及收尾时间。
+
+```ts
+function plan(attempt:number,left:number,sample:number){
+  if(attempt>=4)return "stop";
+  const cap=Math.min(800,100*2**(attempt-1));
+  const wait=Math.floor(cap*sample);
+  return wait+250+50<=left?wait:"defer";
+}
+console.log([plan(1,350,0.5),plan(2,350,0.5),plan(4,900,0.5)]);
+```
+
+<ExampleOutput topic="graph-retry" />
+
+首次失败后可等待 50 毫秒，第二次若只剩 350 毫秒就交给延迟任务。第四次已经耗尽预算。下方演示为了可重复运行，关闭抖动并缩短等待时间，只重试 StockBusy。
+
+<GraphSnippet section="stock" />
+
+## 局限与取舍
+
+网关、SDK 和节点各试三次，极端情况下单次操作可放大到 27 个下游请求。明确哪一层负责重试，并同时限制线程级总次数。挂起过久时，原先成功的政策结果可能失效，需要按证据的有效期重新核验。
+
+## 后续演进
+
+下一步研究[写后断线与历史回放](/technology/graph-replay/)，弄清自动重试不适合哪些写入。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么图还没产生新检查点，政策查询却不需要重做？</strong></summary>
+
+完整状态只在步骤边界发布，任务写入可以先单独保存。确认同一线程、原检查点存储和成功任务写入仍可用，再恢复失败的步骤。若存储丢失则不能做此假设。
+
+</details>

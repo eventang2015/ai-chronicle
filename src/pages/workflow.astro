@@ -1,0 +1,114 @@
+---
+import Layout from "../components/Layout.astro";
+import { Workflow } from "../components/Workflow";
+import { Code } from "astro:components";
+import program from "../../examples/workflow/workflow.ts?raw";
+import restart from "../../examples/workflow/restart.ts?raw";
+const commands = `npm ci --prefix examples/workflow
+npm run demo:workflow
+npm run restart --prefix examples/workflow
+npm test --prefix examples/workflow`;
+---
+
+<Layout
+  title="LangGraph 工作流实验室"
+  desc="回放 LangChain 和 LangGraph 的真实执行记录，逐步查看七种售后换货场景的状态、分流、人工干预与恢复。"
+  page="lab"
+>
+  <section class="wrap inner wf">
+    <div class="eyebrow">LANGCHAIN × LANGGRAPH　/　WORKFLOW</div>
+    <h1>工作流实验室</h1>
+    <p>
+      客户要换一台显示器。系统并行核验换货政策和库存，满 1000
+      元需主管同意。试着批准这张工单，再切换到「审批期间变更」，看看同一次批准为什么会有不同结果。
+    </p>
+    <nav class="wf-links" aria-label="工作流实验导航">
+      <a href="/paths/#workflow">学习路线 ↗</a>
+      <a href="#guide">对照实验 ↓</a>
+      <a href="#architecture">生产架构 ↓</a>
+      <a href="#source">TypeScript ↓</a>
+    </nav>
+    <Workflow client:load />
+    <article>
+      <p>
+        这里回放 Node.js 运行 LangChain 和 LangGraph
+        生成的检查点。模型决策、库存与订单服务均为模拟。切换步骤只改变左侧的历史状态，累计记录始终对应所选场景的暂停或结束时刻。手机上两部分上下排列。
+      </p>
+      <h2 id="guide">四组对照实验</h2>
+      <ol>
+        <li>
+          <strong>比较直通与挂起。</strong>选择「低额直通」的 00 和
+          01，观察政策和库存如何从待确认变成两条证据。再选「库存不足」的
+          02，比较 branch 和
+          next。缺货是一次成功查询，库存节点无需重试，图可以结束而工单仍处于业务挂起状态。
+        </li>
+        <li>
+          <strong>批准、拒绝和版本过期。</strong>
+          在「人工审核」中先同意，观察审核进入次数从 1 变成
+          2。回到暂停点再拒绝，观察提交尝试是否为
+          0。换到「审批期间变更」并同意，对照检查点中的 v3 和业务库的
+          v4。批准旧单不能覆盖新单。
+        </li>
+        <li>
+          <strong>比较自动重试和故障续跑。</strong>
+          「库存瞬时失败」第一次报错，第二次成功。切到「并行分支失败」，在恢复前打开快照。虽然
+          next
+          中仍有两项，运行时已单独保存政策分支的成功结果。恢复后库存累计调用三次，政策仍只查了一次。
+        </li>
+        <li>
+          <strong>观察写单与确认的时间差。</strong>「写后断线」停在
+          commit，换货单数已经是 1。恢复原线程，提交尝试变为 2，复用回执变为
+          1。试想把操作号改成每次随机生成，数据库还能认出第一次请求吗？
+        </li>
+      </ol>
+      <h2 id="architecture">如果这套流程要上生产</h2>
+      <p>
+        <strong>入口和执行分离。</strong>
+        接口在事务中写入工单、请求去重记录和待执行消息，返回工单号。后台执行器按租户和工单串行处理。LangChain
+        只负责提取需要调用工具才能取得的事实。若接口和参数本来就确定，直接查询政策服务即可。LangGraph
+        控制汇合、分支和人工边界。
+      </p>
+      <p>
+        <strong>分开保存执行进度与业务结果。</strong>
+        多个执行器使用同一数据库检查点存储。审批服务核对身份、审批单、动作和版本，通过条件更新消费一次待办，持久化恢复指令。写单服务在事务中校验当前版本、库存和权限，按业务操作号保存唯一回执。检查点恢复不能替代这些业务约束。
+      </p>
+      <p>
+        <strong>区分三种继续方式。</strong>等待人工时，用原线程和携带答复的
+        Command 恢复。普通节点故障消除后，同一线程传入 null
+        续跑。需要比较旧策略时，在隔离环境从指定历史检查点分叉，将真实写入替换为记录意图，避免重复发货。
+      </p>
+      <p>
+        <strong>上线前做一次带旧工单的发布演练。</strong>
+        保留一张未审批的旧版工单，升级后确认节点名称、状态字段和中断顺序仍兼容。无法兼容时让旧工单走旧版本，或显式迁移并核对回执。监控积压时长、失败分支、重复提交和无法核对的订单，分开统计人工等待与系统耗时。
+      </p>
+      <h2 id="source">在本地运行 TypeScript</h2>
+      <p>
+        用 Node.js 26 在
+        <a href="https://github.com/eventang2015/ai-chronicle/tree/main/examples/workflow">
+          项目
+        </a>
+        的仓库根目录执行。独立示例锁定 LangChain 1.6.16 和 LangGraph.js
+        1.8.2，无需模型密钥。测试会重新运行并与网页记录逐项比较。
+      </p>
+      <Code lang="bash" code={commands} />
+      <details>
+        <summary>workflow.ts · 工具循环、图与七种场景</summary>
+        <Code lang="ts" code={program} />
+      </details>
+      <h2 id="restart">进程退出后还能审批吗？</h2>
+      <p>
+        第三条命令启动两个独立进程。第一个运行简化的审核图，在中断后将内存检查点及任务写入保存到临时文件，然后退出。第二个加载文件，用同一线程提交答复。终端应依次显示
+        paused 和 approved，最后的待执行列表为空。
+      </p>
+      <p>
+        这个实验依赖锁定版本的 MemorySaver
+        内部结构，只读取自己刚写入的文件，结束后清理。普通 MemorySaver
+        不会自动跨进程保存进度。多副本、并发恢复和存储迁移应使用受支持的数据库检查点实现。
+      </p>
+      <details>
+        <summary>restart.ts · 两个进程交接一次审批</summary>
+        <Code lang="ts" code={restart} />
+      </details>
+    </article>
+  </section>
+</Layout>

@@ -1,0 +1,76 @@
+---
+id: "graph-replay"
+name: "Time Travel"
+cn: "回放、分叉与写入幂等"
+org: "LangGraph.js · 1.8.2 实践"
+date: "2026-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "回到旧检查点之前，先隔离真实写入。"
+q: "新策略想从昨天的路由节点再跑一次，会不会创建第二张换货单？"
+intro: "时间旅行可以从历史检查点重新执行后续步骤，或修改状态形成新分支。它能复现实验起点，无法撤销已经提交的外部事务。"
+related: ["checkpoints","graph-retry","durable"]
+source: "https://docs.langchain.com/oss/javascript/langgraph/use-time-travel"
+further: ["示例版本 · LangGraph.js 1.8.2","https://www.npmjs.com/package/@langchain/langgraph/v/1.8.2"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+灰度发布后，团队想将审核门槛从 1000 元降到 800 元。最有价值的对照是拿相同订单事实分别走两套路由。若直接重新调用线上图，昨天已经完成的发货指令就可能再次送到仓库。
+
+## 底层原理
+
+### 读历史、重放、分叉
+
+用 getStateHistory 找到 next 包含 route 的快照，先只读 values，确认两项核验已经完成。以该快照的 config 调用 graph.invoke(null, config)，之前的步骤复用历史结果，之后的节点重新执行。模型、时钟和库存可能给出新答案，中断也可能再次触发。
+
+如果要改变输入，使用 graph.updateState(snapshot.config, patch, asNode) 得到新配置，再用新配置继续。它创建新检查点，按对应通道的 reducer 合并更新。asNode 表示将更新视为哪个节点的输出，会影响后续调度。并行汇合时尤其要明确写入来源，不能随意指定一个节点绕过核验。
+
+### 业务结果有另一条时间线
+
+写入成功、回执丢失和图推进是三个不同事件。图回到写入之前，订单库不会跟着倒退。先按业务操作号查旧回执，再决定能否安全补交。图的运行 ID 和检查点 ID 都可能在恢复期间变化。
+
+## 业务场景
+
+实验室的「写后断线」演示失败续跑。第一次 commit 已经写入一行，随后抛错。恢复时再次进入 commit，按订单、业务版本和操作类型复用已有记录。历史策略对照则应该换成只记录意图的写入适配器，在隔离环境中回放。
+
+## 工程实践
+
+下面检查最容易漏掉的第三种请求。业务号相同但参数变化，不能沿用旧结果。生产中为同一租户和操作号建立唯一约束，原子保存请求摘要与结果引用。
+
+```ts
+const receipts=new Map<string,string>();
+function commit(key:string,sku:string){
+  const old=receipts.get(key);
+  if(receipts.has(key))return old===sku?"reuse":"conflict";
+  receipts.set(key,sku);
+  return "create";
+}
+const key="shop/O17/v3/exchange";
+console.log([commit(key,"M24"),commit(key,"M24"),commit(key,"M27"),receipts.size]);
+```
+
+<ExampleOutput topic="graph-replay" />
+
+创建一次、复用一次、拒绝一次，最终只有一条记录。完整示例的 register 还检查订单和版本。下方异常刻意放在写入之后，便于观察两套状态短暂不一致的窗口。
+
+<GraphSnippet section="commit" />
+
+## 局限与取舍
+
+Map 只覆盖单进程。跨服务提交需要接收方支持幂等或按原单号查询。若无法确定执行结果，就保留待核对状态并转人工。确需撤回时走独立的取消或补偿流程，保留原始审计记录。
+
+## 后续演进
+
+结合[补偿事务](/technology/saga/)处理已经发生的动作，再用[流式观测](/technology/graph-stream/)区分尝试中的状态和已确认的结果。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能直接从结束检查点回放新审核策略？</strong></summary>
+
+结束位置通常没有后续节点。应选核验完成、路由尚未执行的位置，保留当时输入和版本，在隔离环境替换策略，并明确比较分流率、漏审率和新增人工量。
+
+</details>

@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/coordination/">
-        <span className="eyebrow">V1.8　/　MCP × A2A</span>
-        <strong>询价已完成，采购草稿真的创建了吗？</strong>
+      <a className="agent-promo" href="/workflow/">
+        <span className="eyebrow">V1.9　/　LANGGRAPH</span>
+        <strong>审批只点了一次，节点为什么跑了两次？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

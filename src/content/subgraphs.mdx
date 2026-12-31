@@ -1,0 +1,71 @@
+---
+id: "subgraphs"
+name: "Subgraphs"
+cn: "子图、上下文与复用边界"
+org: "LangGraph.js · 1.8.2 实践"
+date: "2026-12"
+kind: "工程实践"
+category: "智能体"
+headline: "给每个子流程一个尽量小的接口。"
+q: "售后与采购都要查库存，能共用一张图而不共享聊天记录吗？"
+intro: "子图把多个节点封装成父图的一步。共享通道适合统一状态契约，包装节点适合在两个独立的状态结构之间映射输入与输出。"
+related: ["langgraph","shared-state","superstep"]
+source: "https://docs.langchain.com/oss/javascript/langgraph/use-subgraphs"
+further: ["示例版本 · LangGraph.js 1.8.2","https://www.npmjs.com/package/@langchain/langgraph/v/1.8.2"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+换货、采购和门店自提都需要可售库存。最初一个读取函数足够，后来变成查仓、扣除锁定量、检查调拨时效和人工核验差异。复制三份编排会让规则逐渐分裂，直接共享所有状态又会让仓储模块看到不需要的顾客材料。
+
+## 底层原理
+
+### 两种接法
+
+父子图的输入和输出键一致时，可以把编译后的子图直接作为节点加入父图。双方通过同名通道传递结果，子图独有字段可以承载内部计算。共享列表若在两层都做追加，要检查返回的是新增项还是包含历史的完整列表，避免证据重复。
+
+如果子图只理解货号和仓区，父图使用另一套命名，就写一个包装节点。进入时挑选最少字段，调用 child.invoke，返回时只映射可用数量与证据编号。子图内部可以独立调整仓库选择算法，父图仍按相同契约路由。
+
+### 生命周期比代码复用更重要
+
+默认按次调用的子图适合独立查仓。父图配置检查点后可以为调用提供恢复能力。需要同一线程多轮延续记忆时才考虑子图自身按线程持久化，避免同一持久化子图在同一线程内被并发调用而争用命名空间。无需中断或恢复的纯计算可以关闭子图检查点。
+
+## 业务场景
+
+售后主管要看可换数量和核验批次，不需要仓库里每个货架的明细。仓库也不需要了解用户的电话和聊天内容。如果两个仓库的结果都要交给父图，按仓库与批次编号去重后再求和，先检查是否引用了同一库存池。
+
+## 工程实践
+
+只演示包装节点的边界。把 lookup 换成已编译子图的 invoke 即可沿用这套字段映射。这里故意保留一个内部备注，检查它有没有泄漏到返回值。
+
+```ts
+const parent={order:"O17",sku:"M24",region:"west",chat:["申请换货"]};
+function lookup(q:{item:string,zone:string}){
+  return {free:2,source:q.zone+"/"+q.item,internal:"A-12"};
+}
+const input={item:parent.sku,zone:parent.region};
+const child=lookup(input);
+const patch={available:child.free,evidence:[child.source]};
+console.log({input,patch});
+```
+
+<ExampleOutput topic="subgraphs" />
+
+输入没有聊天记录，输出没有库位。真实调用还要验证返回数量、时间戳、仓区和货号，并由服务端确定允许查询的仓库。字段投影不能代替资源授权。
+
+## 局限与取舍
+
+每多一层子图就多一个状态边界。只有一步转换时直接写函数更容易测试。需要独立恢复、局部循环或跨业务复用时再拆图。多层嵌套还要记录子图路径，避免同名节点在观测面板里混为一谈。
+
+## 后续演进
+
+阅读[流式观测](/technology/graph-stream/)掌握父子图的事件归属。跨团队独立部署时再比较 [A2A](/technology/a2a/) 的远端任务接口。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么第二次查仓会带出上次的对话？</strong></summary>
+
+先检查是否把父图 messages 整段传入子图，再看子图是否使用了按线程延续的记忆。独立查询优先按次隔离，给两个仓区分别准备测试数据，断言它们不会读取彼此的上下文。
+
+</details>

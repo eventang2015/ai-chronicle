@@ -1,0 +1,20 @@
+{
+  "name": "chronicle-workflow-example",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node run.ts",
+    "test": "tsc --noEmit && node --test workflow.test.ts && node restart.ts && node run.ts --check",
+    "export": "node run.ts --export",
+    "restart": "node restart.ts"
+  },
+  "dependencies": {
+    "@langchain/core": "1.5.7",
+    "@langchain/langgraph": "1.8.2",
+    "@types/node": "26.6.12",
+    "langchain": "1.6.16",
+    "typescript": "5.9.3",
+    "zod": "4.6.7"
+  }
+}

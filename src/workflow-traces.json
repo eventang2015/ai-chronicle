@@ -1,0 +1,1263 @@
+[
+  {
+    "label": "低额直通",
+    "accepted": {
+      "scene": "fast",
+      "thread": "exchange:fast",
+      "pause": null,
+      "before": null,
+      "after": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "commit"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "commit"
+            }
+          },
+          {
+            "step": 3,
+            "next": [],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "commit",
+              "result": "created"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 0,
+          "commit": 1,
+          "reused": 0
+        },
+        "rows": 1,
+        "currentRev": 3
+      },
+      "outcome": "created",
+      "finished": true
+    },
+    "rejected": null
+  },
+  {
+    "label": "人工审核",
+    "accepted": {
+      "scene": "review",
+      "thread": "exchange:review",
+      "pause": "review",
+      "before": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "review"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 1,
+          "commit": 0,
+          "reused": 0
+        },
+        "rows": 0,
+        "currentRev": 3
+      },
+      "after": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "review"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review"
+            }
+          },
+          {
+            "step": 3,
+            "next": [
+              "commit"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review",
+              "approved": true
+            }
+          },
+          {
+            "step": 4,
+            "next": [],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review",
+              "approved": true,
+              "result": "created"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 2,
+          "commit": 1,
+          "reused": 0
+        },
+        "rows": 1,
+        "currentRev": 3
+      },
+      "outcome": "created",
+      "finished": true
+    },
+    "rejected": {
+      "scene": "review",
+      "thread": "exchange:review",
+      "pause": "review",
+      "before": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "review"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 1,
+          "commit": 0,
+          "reused": 0
+        },
+        "rows": 0,
+        "currentRev": 3
+      },
+      "after": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "review"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review"
+            }
+          },
+          {
+            "step": 3,
+            "next": [
+              "reject"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review",
+              "approved": false
+            }
+          },
+          {
+            "step": 4,
+            "next": [],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review",
+              "approved": false,
+              "result": "rejected"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 2,
+          "commit": 0,
+          "reused": 0
+        },
+        "rows": 0,
+        "currentRev": 3
+      },
+      "outcome": "rejected",
+      "finished": true
+    }
+  },
+  {
+    "label": "库存不足",
+    "accepted": {
+      "scene": "stockout",
+      "thread": "exchange:stockout",
+      "pause": null,
+      "before": null,
+      "after": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 0,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "hold"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 0,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "hold"
+            }
+          },
+          {
+            "step": 3,
+            "next": [],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 0,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "hold",
+              "result": "hold"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 0,
+          "commit": 0,
+          "reused": 0
+        },
+        "rows": 0,
+        "currentRev": 3
+      },
+      "outcome": "hold",
+      "finished": true
+    },
+    "rejected": null
+  },
+  {
+    "label": "审批期间变更",
+    "accepted": {
+      "scene": "stale",
+      "thread": "exchange:stale",
+      "pause": "review",
+      "before": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "review"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 1,
+          "commit": 0,
+          "reused": 0
+        },
+        "rows": 0,
+        "currentRev": 3
+      },
+      "after": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "review"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review"
+            }
+          },
+          {
+            "step": 3,
+            "next": [
+              "commit"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review",
+              "approved": true
+            }
+          },
+          {
+            "step": 4,
+            "next": [],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review",
+              "approved": true,
+              "result": "stale"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 2,
+          "commit": 1,
+          "reused": 0
+        },
+        "rows": 0,
+        "currentRev": 4
+      },
+      "outcome": "stale",
+      "finished": true
+    },
+    "rejected": {
+      "scene": "stale",
+      "thread": "exchange:stale",
+      "pause": "review",
+      "before": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "review"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 1,
+          "commit": 0,
+          "reused": 0
+        },
+        "rows": 0,
+        "currentRev": 3
+      },
+      "after": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "review"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review"
+            }
+          },
+          {
+            "step": 3,
+            "next": [
+              "reject"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review",
+              "approved": false
+            }
+          },
+          {
+            "step": 4,
+            "next": [],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 129900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "review",
+              "approved": false,
+              "result": "rejected"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 2,
+          "commit": 0,
+          "reused": 0
+        },
+        "rows": 0,
+        "currentRev": 4
+      },
+      "outcome": "rejected",
+      "finished": true
+    }
+  },
+  {
+    "label": "库存瞬时失败",
+    "accepted": {
+      "scene": "retry",
+      "thread": "exchange:retry",
+      "pause": null,
+      "before": null,
+      "after": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "commit"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "commit"
+            }
+          },
+          {
+            "step": 3,
+            "next": [],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "commit",
+              "result": "created"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 2,
+          "review": 0,
+          "commit": 1,
+          "reused": 0
+        },
+        "rows": 1,
+        "currentRev": 3
+      },
+      "outcome": "created",
+      "finished": true
+    },
+    "rejected": null
+  },
+  {
+    "label": "并行分支失败",
+    "accepted": {
+      "scene": "partial",
+      "thread": "exchange:partial",
+      "pause": "partial",
+      "before": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "evidence": []
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 2,
+          "review": 0,
+          "commit": 0,
+          "reused": 0
+        },
+        "rows": 0,
+        "currentRev": 3
+      },
+      "after": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "commit"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "commit"
+            }
+          },
+          {
+            "step": 3,
+            "next": [],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "commit",
+              "result": "created"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 3,
+          "review": 0,
+          "commit": 1,
+          "reused": 0
+        },
+        "rows": 1,
+        "currentRev": 3
+      },
+      "outcome": "created",
+      "finished": true
+    },
+    "rejected": null
+  },
+  {
+    "label": "写后断线",
+    "accepted": {
+      "scene": "lost",
+      "thread": "exchange:lost",
+      "pause": "lost",
+      "before": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "commit"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "commit"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 0,
+          "commit": 1,
+          "reused": 0
+        },
+        "rows": 1,
+        "currentRev": 3
+      },
+      "after": {
+        "frames": [
+          {
+            "step": 0,
+            "next": [
+              "policy",
+              "stock"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "evidence": []
+            }
+          },
+          {
+            "step": 1,
+            "next": [
+              "route"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ]
+            }
+          },
+          {
+            "step": 2,
+            "next": [
+              "commit"
+            ],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "commit"
+            }
+          },
+          {
+            "step": 3,
+            "next": [],
+            "values": {
+              "order": "O17",
+              "rev": 3,
+              "sku": "M24",
+              "amount": 29900,
+              "eligible": true,
+              "available": 1,
+              "evidence": [
+                "policy:O17",
+                "stock:M24"
+              ],
+              "branch": "commit",
+              "result": "created"
+            }
+          }
+        ],
+        "metrics": {
+          "policy": 1,
+          "stock": 1,
+          "review": 0,
+          "commit": 2,
+          "reused": 1
+        },
+        "rows": 1,
+        "currentRev": 3
+      },
+      "outcome": "created",
+      "finished": true
+    },
+    "rejected": null
+  }
+]

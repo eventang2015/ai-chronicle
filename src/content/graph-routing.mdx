@@ -1,0 +1,76 @@
+---
+id: "graph-routing"
+name: "Conditional Edges"
+cn: "条件路由、Command 与循环退出"
+org: "LangGraph.js · 1.8.2 实践"
+date: "2026-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "把每个出口变成可以测试的判断。"
+q: "订单金额达到审核门槛，但仓库又缺货，应该先让主管审批吗？"
+intro: "LangGraph 的普通边表达固定依赖，条件边根据状态选择后继，Command 可以在节点中同时返回更新和目标。业务分支的优先级决定了后续动作是否正确。"
+related: ["state-schema","review-gate","graph-retry"]
+source: "https://docs.langchain.com/oss/javascript/langgraph/graph-api"
+further: ["示例版本 · LangGraph.js 1.8.2","https://www.npmjs.com/package/@langchain/langgraph/v/1.8.2"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+小型助手常把路由写进一句提示，「看情况决定是否需要人工」。当金额、审批和库存有交叉条件时，不同调用可能走向不同出口。应该由程序固定的规则，最好写成可覆盖边界的路由函数，模型只处理难以写死的语义判断。
+
+## 底层原理
+
+### 三种控制方式
+
+固定下一步使用 addEdge。一个节点负责提取事实，另一个函数专门根据最新状态选择路径时，使用 addConditionalEdges。路由函数可返回目标名称，或返回业务标签再用映射表对应到节点名。条件函数应避免发起写入，否则排查路由时很难知道哪些副作用已经发生。
+
+节点既要改状态又要指定后继，可以返回 Command 并设置 update 和 goto。静态出边不会因为动态跳转而自动消失。若同一节点还连了一条通向提交的普通边，两个目标都可能运行。把动态分支和固定依赖分清楚，尤其要检查通向写入节点的所有入口。
+
+### 回边必须有进展条件
+
+查询没结果可以改写一次再查。每次回到查询节点之前，都要更新已尝试次数、上次观察和剩余预算。最后一次查询命中时，先返回成功，再判断是否达到重试上限。recursionLimit 是运行时的超级步保护，不是精确的模型调用额度。
+
+## 业务场景
+
+示例按整笔工单金额判断是否人工核验，1000 元是虚构门槛。没有资格或库存为零就挂起，不消耗审批资源。库存未知意味着还没得到可靠结果，应该补查或转人工。只有其他条件齐全后，才按金额分流。金额统一使用分，避免浮点比较。
+
+## 工程实践
+
+将输入边界直接写成测试。这里额外加入库存未知的路径，完整项目把读取失败交给库存节点的异常恢复处理。
+
+```ts
+function decide(cents:number,stock:number|null,eligible:boolean){
+  if(!Number.isSafeInteger(cents)||cents<0)return "inspect";
+  if(!eligible)return "hold";
+  if(stock===null||!Number.isSafeInteger(stock)||stock<0)return "inspect";
+  if(stock===0)return "hold";
+  return cents>=100000?"review":"commit";
+}
+console.log([decide(99999,1,true),decide(100000,1,true),
+  decide(129900,0,true),decide(129900,null,true)]);
+```
+
+<ExampleOutput topic="graph-routing" />
+
+差一分钱时从直通切到人工。缺货进入挂起，未知量进入核查。下方项目中的 branch 只记录分流原因，真正的边映射在编译图时建立。
+
+<GraphSnippet section="route" />
+
+## 局限与取舍
+
+一个状态可能对多个条件同时成立，建议按照安全条件、数据完备性、业务优先级排列，并给未知枚举明确的停止路径。路由决定只是计划，真正执行写入前仍需重新检查资格、当前资源版本和授权。
+
+## 后续演进
+
+[人工干预](/technology/review-gate/)解释回到原线程的恢复过程，[执行状态机](/technology/statechart/)介绍如何阻止过期审批进入写入节点。
+
+<details className="review">
+<summary><small>想一想</small><strong>路由选择了人工审核，为什么提交节点也执行了？</strong></summary>
+
+先查同一起点是否同时使用静态边、条件边或 Command，再检查并行分支有无自己的提交入口。对每个可能引起写入的节点增加独立守卫，不能只信任上游路径。
+
+</details>

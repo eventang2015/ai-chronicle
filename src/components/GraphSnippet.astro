@@ -1,0 +1,28 @@
+---
+import { Code } from "astro:components";
+import program from "../../examples/workflow/workflow.ts?raw";
+const clips: Record<string, [string, string]> = {
+  runnable: ["const answer =", "class StockBusy"],
+  policy: ["const policy:", "const stock:"],
+  schema: ["export function combine", "type StateNode"],
+  graph: ["const saver =", "async function inspect"],
+  route: ["const route:", "const review:"],
+  snapshot: ["async function inspect", "let pause:"],
+  review: ["const review:", "const commit:"],
+  commit: ["const commit:", "const saver ="],
+  resume: ["const before =", "const after ="],
+  stock: ["const stock:", "const route:"],
+};
+const [start, end] = clips[Astro.props.section];
+const from = program.indexOf(start),
+  to = program.indexOf(end, from);
+if (from < 0 || to < 0) throw new Error("Missing workflow excerpt");
+const snippet = program.slice(from, to).trimEnd();
+---
+
+<h3>对照真实框架代码</h3>
+<p>
+  以下片段来自已运行的换货工单示例，依赖完整项目中的类型和上下文。可在
+  <a href="/workflow/#source">工作流实验室</a>查看完整源码与运行命令。
+</p>
+<Code lang="ts" code={snippet} />

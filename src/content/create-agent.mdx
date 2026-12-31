@@ -1,0 +1,75 @@
+---
+id: "create-agent"
+name: "createAgent"
+cn: "LangChain Agent 的执行循环"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "智能体"
+headline: "看清一次工具调用究竟走了几轮。"
+q: "给模型注册一个工具，谁真正运行函数，为什么调用后还要再回模型？"
+intro: "LangChain 1.0 把 createAgent 作为构建智能体的主要入口。它基于 LangGraph 组织模型调用与工具执行，可以作为更大业务图中的一个受限节点。"
+related: ["langchain","function","agent-middleware"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["LangChain · JavaScript 工程指南","https://docs.langchain.com/oss/javascript/langchain/agents"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+import GraphSnippet from '../components/GraphSnippet.astro'
+
+## 背景与问题
+
+用户问「我的显示器还能换吗」。回答需要读订单状态和换货政策。若每次先把所有历史与政策塞进模型，调用昂贵且来源难以核对。可以将查资格暴露成只读工具，让模型在允许的集合里请求所需信息。
+
+## 底层原理
+
+### 模型和执行器的职责
+
+createAgent 接收模型、工具及其他配置。输入通常是 messages。模型生成的 AIMessage 可能带有 tool_calls。工具节点按名称找到实现，依据定义验证参数，执行后生成带 tool_call_id 的 ToolMessage。下一轮模型读到工具结果，决定继续请求还是生成最终响应。没有工具请求时通常可以结束这一轮。
+
+调用标识用于匹配提案与返回值。工具名相同也可能同时查两个订单，不能只按名称匹配。处理消息历史时，调用和结果应该保持配对。工具结果里的一段自然语言只是一份观察，不能替换原始任务的授权范围。
+
+### 把模型循环放在业务图的哪一层
+
+固定流程适合由外层图决定资格、库存、审批与提交的依赖。内层 Agent 可以处理开放式的信息采集。只把验证过的业务事实返回父图，避免父图依赖模型最后一句话。外层还要有截止时间、迭代限制和明确的失败出口。
+
+## 业务场景
+
+本地换货示例注册 read_policy。框架自带的 FakeToolCallingModel 首轮提出一次调用，第二轮不再提工具。真实的工具函数和消息循环都在 Node.js 中执行。资格判定使用预设订单，没有接入模型服务。这样可以独立验证工具参数、消息关联和分支行为。
+
+## 工程实践
+
+下面按编号关联两个乱序结果。重复、缺失或来自无关请求的响应都拒绝进入下一轮。
+
+```ts
+function match(ids:string[],results:[string,string][]){
+  const data=new Map(results);
+  if(new Set(ids).size!==ids.length||data.size!==results.length||
+    data.size!==ids.length||ids.some(id=>!data.has(id)))return "invalid";
+  return ids.map(id=>data.get(id));
+}
+console.log([match(["c1","c2"],[["c2","O18"],["c1","O17"]]),
+  match(["c1"],[["c1","O17"],["c1","O18"]])]);
+```
+
+<ExampleOutput topic="create-agent" />
+
+第一组恢复到请求顺序，第二组因同号重复返回而失败。下方真实示例只有一条已知调用，因此先检查 call1 再读内容。扩展到多工具时要对每轮所有调用做关联。
+
+<GraphSnippet section="policy" />
+
+## 局限与取舍
+
+测试模型不会证明真实模型能稳定选对工具。工具名、描述和 Schema 也要用独立样本验证。如果请求只是查一个已知接口，直接调用通常更简单。把有限的自主选择留给输入不确定的环节，写入前由宿主重新检查业务条件。
+
+## 后续演进
+
+[中间件](/technology/agent-middleware/)控制调用预算，[状态设计](/technology/state-schema/)明确哪些工具事实可以进入图，[子图](/technology/subgraphs/)说明如何隔离上下文。
+
+<details className="review">
+<summary><small>想一想</small><strong>最终消息说「换货成功」，能据此更新订单吗？</strong></summary>
+
+先查工具调用范围和真实业务回执。只有资格查询工具的智能体没有创建换货单的能力。即使有创建工具，也要核对业务标识、结果状态和作用对象。
+
+</details>
