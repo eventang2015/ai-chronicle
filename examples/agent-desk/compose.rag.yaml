@@ -1,0 +1,61 @@
+name: chronicle-desk33
+x-encoder: &encoder
+  image: ghcr.io/ggml-org/llama.cpp:server@sha256:70418097fb0c345b461a32359a2ac0273e7bf455180037ee4ebc0952dbe220c2
+  networks: [retrieval]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  db:
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    environment:
+      DESK_IMPORT: ${DESK_IMPORT:?run setup:rag}
+    volumes:
+      - ./knowledge.sql:/docker-entrypoint-initdb.d/003.sql:ro
+  embed:
+    <<: *encoder
+    volumes:
+      - type: bind
+        source: ${DESK_MODELS:-../../../models}/bge-small-zh-v1.5-f16.gguf
+        target: /models/bge.gguf
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["-m","/models/bge.gguf","--alias","bge-small-zh","--embedding","--pooling","cls","-c","512","-b","512","-ub","512","-np","1","-t","3","--host","0.0.0.0","--port","8080"]
+  rerank:
+    <<: *encoder
+    volumes:
+      - type: bind
+        source: ${DESK_MODELS:-../../../models}/bge-reranker-base-Q4_K_M.gguf
+        target: /models/rank.gguf
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["-m","/models/rank.gguf","--alias","bge-reranker","--reranking","-c","512","-b","512","-ub","512","-np","1","-t","3","--host","0.0.0.0","--port","8080"]
+  api:
+    image: chronicle-desk33:local
+    environment: { DESK_RAG: "1" }
+    networks: [default, clients, retrieval]
+  worker:
+    image: chronicle-desk33:local
+    environment: { DESK_RAG: "1" }
+    networks: [default, clients, retrieval]
+  gateway:
+    image: chronicle-desk33:local
+  indexer:
+    profiles: ["tools"]
+    image: chronicle-desk33:local
+    command: ["node","dist/import-kb.js"]
+    networks: [default, retrieval]
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      DESK_IMPORT: ${DESK_IMPORT:?run setup:rag}
+    volumes:
+      - type: bind
+        source: ${DESK_KB:-./knowledge}
+        target: /input
+        read_only: true
+        bind: { create_host_path: false }
+networks:
+  retrieval:
+    internal: true

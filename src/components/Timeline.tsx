@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/gateway/">
-        <span className="eyebrow">V3.2　/　MODEL GATEWAY</span>
-        <strong>主模型超时，下一句由谁接手？</strong>
+      <a className="agent-promo" href="/enterprise-rag/">
+        <span className="eyebrow">V3.3　/　ENTERPRISE RAG</span>
+        <strong>两条制度都找到了，为什么只答了一条？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

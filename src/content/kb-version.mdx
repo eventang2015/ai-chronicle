@@ -1,0 +1,65 @@
+---
+id: "kb-version"
+name: "Knowledge Snapshots"
+cn: "租户隔离与知识版本发布"
+org: "PostgreSQL"
+date: "2016-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 06 · 租户隔离与知识版本发布"
+q: "主管更新文件后，排队中的工单应该引用哪个版本？"
+intro: "把文档、嵌入配置与工单引用绑定到不可变快照。"
+related: ["prod-rls","kb-hybrid","kb-vector"]
+source: "https://www.postgresql.org/docs/release/9.5.0/"
+further: ["PostgreSQL 行级安全策略","https://www.postgresql.org/docs/16/ddl-rowsecurity.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一张工单在十点受理，十点零一分管理员更新退换规则，十点零二分 Worker 才开始生成。审核记录应能解释它究竟依据哪一版资料。
+
+## 底层原理
+
+### 版本、活动指针与引用
+
+导入器按文件名排序，把编码配置与片段序列计算成内容摘要。同一门店重复导入同样内容可以复用已有向量。先在事务外完成模型调用，随后通过按门店划分的事务级咨询锁串行发布。插入片段、取消旧版活动标志和激活新版本在一次事务提交，部分唯一索引限制每店最多一个活动版本。
+
+knowledge.sql 的触发器在写入运行时把活动快照固定到 kb_snapshot，禁止后续改绑。Worker 搜索明确传入这个值。即便同一任务延迟投递或重试，它仍读取同一版。正式结算在同一事务中写入引用、草稿、费用和事件。临时预览则直接读取当前活动版。
+
+## 业务场景
+
+实测暂停两个 Worker 后提交工单，再从仓库外目录导入另一份练习规则。活动版本已切换，队列中的工单仍保存原快照。恢复消费后，草稿引用旧版 returns.md#1。重新挂载原始目录发布时，两家门店已存在的版本无需重复编码。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-import-kb) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+下面模拟发布与读取。注意任务在入队时就保存了值，而不是存一个稍后读取活动版本的函数。
+
+```ts
+let active="v7";
+const job={snapshot:active};
+active="v8";
+console.log([job.snapshot,active]);
+```
+
+<ExampleOutput topic="kb-version" />
+
+发布锁只约束并行写入顺序。两位编辑同时导入不同内容，后提交的版本仍可能覆盖先前选择。实际发布流程应带期望的前一版本并检查冲突。
+
+## 局限与取舍
+
+固定历史快照不等于允许永久读旧资料。若某文档因合规或授权变动必须撤回，应增加硬撤回标记、阻断旧任务、处理已保存的引用副本。当前练习不自动清理旧版本，也没有文档级授权。
+
+## 后续演进
+
+下一步读[中文关键词与混合召回](/technology/kb-hybrid/)。对比编号命中、口语改写和两路候选缺失。
+
+<details className="review">
+<summary><small>面试追问</small><strong>导入过程为什么不一直持有数据库连接？</strong></summary>
+
+向量推理可能远慢于写库。把外部调用放在短发布事务之前，能避免模型等待长期占用连接和门店发布锁。
+
+</details>

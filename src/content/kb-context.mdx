@@ -1,0 +1,68 @@
+---
+id: "kb-context"
+name: "Evidence Packing"
+cn: "证据组装、引用与拒答"
+org: "Stanford"
+date: "2023-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 10 · 证据组装、引用与拒答"
+q: "两条规则都已排在前面，为什么回答还漏了一条？"
+intro: "重放双编号漏召案例，验证上下文覆盖规则。"
+related: ["gw-review","kb-eval","kb-rank"]
+source: "https://arxiv.org/abs/2307.03172"
+further: ["RAG 研究","https://arxiv.org/abs/2005.11401"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一次真实联调中，RT-417 和 RT-471 的规则都进了前二，最终模型却只看到一条。排查数据库没有发现丢行，真正丢失发生在生成前的上下文筛选。
+
+## 底层原理
+
+### 先核对覆盖，再交给模型
+
+普通问题按重排分降序扫描。绝对门槛默认为 -2，再排除比最高分低超过 2 的候选，按正文去重，最多两条。只接收能完整放入剩余预算的段落。这里用 JavaScript 字符串长度，含换行共 220 个 UTF-16 码元。模型真正消耗的 token 还包括系统指令、工单和输出预留。
+
+对于明确写出字母、连字符和数字的编号，先建立待覆盖集合。每条候选仍须通过绝对门槛，且必须补上至少一个缺失编号，允许跳过相对分差规则。扫描结束还有缺口则丢弃整个上下文。工单引用由服务端根据实际片段生成，模型没有决定来源的权限。
+
+## 业务场景
+
+两个状态码分别需要退货快递单号、收款凭证。实测分差约 2.33，旧规则把第二条过滤掉。修正后在实验室选双编号，先把门槛升到 -1，再恢复到 -2，观察拒答与完整证据之间的切换。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-context) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+用最小集合验证全覆盖，再阅读 context.ts 的预算和去重逻辑。
+
+```ts
+const hits=[{code:"RT-417",score:0.785},{code:"RT-471",score:-1.545}];
+function pack(floor:number){
+ const chosen=hits.filter(x=>x.score>=floor);
+ return ["RT-417","RT-471"].every(code=>chosen.some(h=>h.code===code))
+   ?chosen.map(x=>x.code):[];
+}
+console.log({strict:pack(-1),normal:pack(-2)});
+```
+
+<ExampleOutput topic="kb-context" />
+
+若只有部分证据，检索接口标明 abstained，预览返回 422，正式任务释放预留。草稿落库时保留快照和来源，审核员可以回到当时的原文。
+
+## 局限与取舍
+
+编号出现在段落里不保证语义正确，标题也不会直接拼入生成正文。混合条件、否定句或三项以上诉求要拆成子问题。敏感业务还应逐条检查草稿断言是否受引文支持。
+
+## 后续演进
+
+下一步读[召回率、精度与效果评估](/technology/kb-eval/)。拆开计算 Recall、MRR、证据精度和拒答。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为何不能从末尾直接截断到 220？</strong></summary>
+
+可能刚好切掉“但已拆封除外”或时限。完整段落仍放不下时应改进切分、扩展预算或请求澄清。预算内有字并不代表证据完整。
+
+</details>

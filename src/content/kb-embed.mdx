@@ -1,0 +1,66 @@
+---
+id: "kb-embed"
+name: "Local Embeddings"
+cn: "中文 Embedding 与向量空间"
+org: "BAAI"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 04 · 中文 Embedding 与向量空间"
+q: "同义改写如何匹配没有相同关键词的制度？"
+intro: "检查 BGE 的查询指令、池化、维数和向量质量。"
+related: ["gw-local","kb-vector","kb-chunk"]
+source: "https://arxiv.org/abs/2309.07597"
+further: ["BGE-small-zh-v1.5 模型卡","https://huggingface.co/BAAI/bge-small-zh-v1.5"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+用户问“鞋子太小想换大一号”，制度标题是“尺码更换”。两者的词面交集很少，同义改写需要另一条检索路径。
+
+## 底层原理
+
+### 文档编码一次，查询按需编码
+
+BGE-small-zh-v1.5 把输入词元通过编码器变成上下文化表示。本机用 llama.cpp 的 CLS 池化从序列得到 512 维向量。文档输入是标题路径与原文，查询按模型建议增加检索指令。两端使用相同模型和兼容的编码约定。库中保存文档向量，提问时只需重新编码问题。
+
+两个向量的余弦相似度等于点积除以各自长度的乘积。平行且同向时相似度为一，垂直时为零。把它转换成一减相似度，便能按距离升序检索。零向量没有方向，长度、有限性和模长都应在进入 SQL 前校验。
+
+## 业务场景
+
+离线使用一个模型，在线却换成另一个同样输出 512 维的模型，数据库通常仍能执行查询。问题在于坐标轴的语义已经变化。工程为每一版记录 encoder 标识，配置不匹配时停止使用该版本。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-encoders) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+用二维例子比较方向。真实的输入、模型地址、响应维度和异常处理在 encoders.ts。
+
+```ts
+function cosine(a:number[],b:number[]){
+ const dot=a.reduce((sum,v,i)=>sum+v*b[i],0);
+ return dot/(Math.hypot(...a)*Math.hypot(...b));
+}
+console.log([[3,0],[0,1],[-2,0]].map(x=>1-cosine([1,0],x)));
+```
+
+<ExampleOutput topic="kb-embed" />
+
+把向量乘正常数不会改变余弦距离。真实语义空间中距离只是排序信号，不能解释成工单答案正确的概率。
+
+## 局限与取舍
+
+本机使用第三方转换的 F16 GGUF，下载时核对文件摘要。运行时 encoder 是显式版本标签，替换文件必须同步修改标签并重新建库。迁移可用新旧索引并行、同题对照、切换再回退。
+
+## 后续演进
+
+下一步读[向量表、距离与索引选择](/technology/kb-vector/)。从精确最近邻出发理解 HNSW 与 IVFFlat 的代价。
+
+<details className="review">
+<summary><small>面试追问</small><strong>只换生成模型是否要重算全部向量？</strong></summary>
+
+若文档编码器、分块与检索空间不变，一般可继续使用原索引。但生成模型的上下文预算和遵循证据的能力需要重新验收。
+
+</details>

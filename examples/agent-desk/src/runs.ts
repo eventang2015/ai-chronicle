@@ -20,6 +20,8 @@ export type Run = Key & {
   draft: string | null;
   reviewer: string | null;
   expired: boolean;
+  kb_snapshot?: string;
+  citations?: unknown[];
 };
 export const HOLD = 12,
   FEE = 8,
@@ -111,6 +113,9 @@ export class Runs {
         draft: r.draft,
         reviewer: r.reviewer,
         points: charge?.points ?? 0,
+        ...(r.kb_snapshot
+          ? { snapshot: r.kb_snapshot, citations: r.citations }
+          : {}),
         events,
       };
     });

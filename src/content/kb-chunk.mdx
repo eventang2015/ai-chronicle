@@ -1,0 +1,69 @@
+---
+id: "kb-chunk"
+name: "Chunk Strategy"
+cn: "分块边界与重叠窗口"
+org: "Meta AI"
+date: "2020-05"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 03 · 分块边界与重叠窗口"
+q: "重叠越多，答案就越完整吗？"
+intro: "用固定窗口和语义边界比较检索单元。"
+related: ["desk-schema","kb-embed","kb-parse"]
+source: "https://arxiv.org/abs/2005.11401"
+further: ["长上下文中的位置效应","https://arxiv.org/abs/2307.03172"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+“破损退换”和“延迟到货”可能只有一行空白相隔。把整份手册放进一个向量，会混合多个业务主题。反过来，切到只剩“七天内”又会失去适用对象。
+
+## 底层原理
+
+### 先利用结构，再限制长度
+
+解析器先按标题和空行确定段落。短段落完整保留。超过 140 个 Unicode 码点时，在窗口后 35% 向前找句号、分号等边界；找不到就硬切。下一窗口回退 18 个码点，让落在边缘的短条件有机会留在相邻片段里。绝不让重叠跨越标题或段落。
+
+按码点切片可以避免截断常见的代理对。码点数、JavaScript 字符串长度、模型 token 数仍然不同。标题与正文合在一起送给编码模型时，还需要考虑特殊 token 和分词结果。
+
+## 业务场景
+
+假设一段没有标点的操作说明长度为 400。窗口 140、步幅 122，前三个窗口只能看到第 384 个码点，最后还有一截。改大重叠会增加向量数量、编码耗时和重复候选。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-documents) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+手算以下半开区间。如果段末已覆盖就退出，不再人为创建一个只有重叠部分的尾块。
+
+```ts
+function windows(n:number,size:number,overlap:number){
+ const out:number[][]=[];
+ for(let i=0;i<n;i+=size-overlap){
+  out.push([i,Math.min(n,i+size)]);if(i+size>=n)break;
+ }
+ return out;
+}
+console.log(windows(400,140,18));
+```
+
+<ExampleOutput topic="kb-chunk" />
+
+验证最后一个窗口覆盖末尾。真实实现还限制重叠必须小于窗口一半，避免错误配置导致游标无法前进。可用 kb.test.ts 复现跨中文和表情字符的切分。
+
+## 局限与取舍
+
+相邻块可能重复抢占前几名。生产中可先召回小块，再按原文位置扩展相邻句，按父章节限制数量。调参时要固定问题集，更新片段编号对应的标注，比较整条证据是否完整。
+
+## 后续演进
+
+下一步读[中文 Embedding 与向量空间](/technology/kb-embed/)。检查 BGE 的查询指令、池化、维数和向量质量。
+
+<details className="review">
+<summary><small>面试追问</small><strong>重叠为什么不能解决所有断句？</strong></summary>
+
+它只能保护边界附近的局部内容。标题、跨页表头或数百字以前的前置条件，仍要依赖结构化元数据或父章节回取。
+
+</details>

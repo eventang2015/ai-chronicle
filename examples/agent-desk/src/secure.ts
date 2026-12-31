@@ -51,6 +51,16 @@ async function main() {
       if (rows.length !== 1 || rows[0].tenant !== tenant)
         throw Error("RLS check failed");
     }
+    if (process.env.DESK_RAG === "1") {
+      for (const tenant of tenants) {
+        const v = await within(db, tenant, (q) =>
+          q(
+            "SELECT 1 FROM kb_versions WHERE active AND row_security_active('kb_versions') AND row_security_active('kb_chunks')",
+          ),
+        );
+        if (v.length !== 1) throw Error("index missing or RLS inactive");
+      }
+    }
     const root = DeskModule.register(db, bus, verifier);
     const opts = { logger: false as const, abortOnError: false };
     if (mode === "worker") {

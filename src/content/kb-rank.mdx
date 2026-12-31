@@ -1,0 +1,66 @@
+---
+id: "kb-rank"
+name: "Cross Encoder"
+cn: "交叉编码器与重排序"
+org: "Nogueira & Cho"
+date: "2019-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 09 · 交叉编码器与重排序"
+q: "为什么向量召回之后还要再读一遍原文？"
+intro: "核对重排索引映射、分数范围和候选深度。"
+related: ["gw-timeout","kb-context","kb-rrf"]
+source: "https://arxiv.org/abs/1901.04085"
+further: ["BGE-reranker-base 模型卡","https://huggingface.co/BAAI/bge-reranker-base"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+退货运费与破损退换都含有“退”。向量也可能把它们放得很近，但顾客问“谁承担邮费”时，破损申请需要什么照片并不能回答问题。
+
+## 底层原理
+
+### 从独立编码到联合阅读
+
+双编码器把问题与文档分别压缩成向量，文档能提前计算。交叉编码器将一个问题和一段候选拼成一对，让注意力层直接建模问句和原文之间的词语关系，再输出相关性分数。文档换个问题就必须再算一遍。对所有段落做这样的推理通常太贵，所以先召回再重排。
+
+本地 llama.cpp 使用 BGE-reranker-base 的量化权重。请求携带问题、标题和段落，最多六对。返回的 index 指向输入位置，不能用响应数组的次序覆盖旧记录。encoders.ts 检查长度、重复索引、越界和非有限分值，按原始索引回填再降序排列。
+
+## 业务场景
+
+RT-471 原本在语义路第一，经过交叉编码器后得到约 -1.545，落在 RT-417 后面。两条都与问题相关。若只看分数正负，第二条就被误删。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-encoders) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+模拟服务已按相关性重排的响应，先按 index 找回文档，再输出排名。试试重复 index，应该在生成之前报错。
+
+```ts
+const docs=["运费","破损"];
+const rows=[{index:1,score:3.1},{index:0,score:-0.2}];
+const map=new Map(rows.map(x=>[x.index,x.score]));
+if(map.size!==docs.length||docs.some((_,i)=>!Number.isFinite(map.get(i))))throw Error("ranking");
+console.log(docs.map((doc,i)=>({doc,score:map.get(i)!})).sort((a,b)=>b.score-a.score));
+```
+
+<ExampleOutput topic="kb-rank" />
+
+本次后端返回的原始分可以小于零或大于一。即便经过 sigmoid 压缩到零和一之间，也不能直接解释成答案正确率。
+
+## 局限与取舍
+
+量化、输入截断、推理后端和语言都会改变分布。切换模型后应重新标注正负样本并校准拒答门槛。本次 22 个正例上重排前后的 Recall@3 都为 1，不能据此宣称重排提高了召回。
+
+## 后续演进
+
+下一步读[证据组装、引用与拒答](/technology/kb-context/)。重放双编号漏召案例，验证上下文覆盖规则。
+
+<details className="review">
+<summary><small>面试追问</small><strong>重排超时就按融合顺序生成，安全吗？</strong></summary>
+
+融合分和重排分的量纲不同，不能复用拒答门槛。可单独验证降级规则并记录路径。当前工程保守地报告服务异常，避免把未校准的候选交给模型。
+
+</details>

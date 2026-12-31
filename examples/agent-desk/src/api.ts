@@ -1,3 +1,6 @@
+import { Knowledge } from "./retrieval";
+import { UnprocessableEntityException } from "@nestjs/common";
+import { Length, IsString } from "class-validator";
 import { Res, NotFoundException } from "@nestjs/common";
 import type { ServerResponse } from "node:http";
 import { routes, relay, type Route } from "./frames";
@@ -34,6 +37,9 @@ class SubmitDto {
 class PreviewDto extends SubmitDto {
   @IsIn(routes) route!: Route;
 }
+class SearchDto {
+  @IsString() @Length(1, 128) @Matches(/\S/) question!: string;
+}
 class RunParams {
   @Matches(pattern) id!: string;
 }
@@ -53,7 +59,19 @@ class DeskController {
     private readonly runs: Runs,
     private readonly store: Store,
     private readonly inference: Inference,
+    private readonly knowledge: Knowledge,
   ) {}
+  @Allow("read")
+  @Post("knowledge/search")
+  @HttpCode(200)
+  async search(@Current() p: Profile, @Body() input: SearchDto) {
+    if (!this.knowledge.enabled) throw new NotFoundException();
+    const { version, evidence } = await this.knowledge.search(
+      p.tenant,
+      input.question.trim(),
+    );
+    return { version, evidence, abstained: !evidence.length };
+  }
   @Allow("submit")
   @Post("preview")
   async preview(
@@ -70,6 +88,17 @@ class DeskController {
       );
     });
     if (!context) throw new NotFoundException();
+    if (this.knowledge.enabled) {
+      const result = await this.knowledge.search(p.tenant, context.subject);
+      if (!result.context)
+        throw new UnprocessableEntityException("insufficient evidence");
+      context.manual = result.context;
+      response.setHeader("X-Knowledge-Snapshot", result.version);
+      response.setHeader(
+        "X-Knowledge-Refs",
+        encodeURIComponent(JSON.stringify(result.evidence.map((x) => x.ref))),
+      );
+    }
     await relay(response, (sink, signal) =>
       this.inference.stream({ ...context, route: input.route }, sink, signal),
     );

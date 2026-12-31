@@ -1,5 +1,7 @@
 # Agent Desk · 企业售后助手工程实战
 
+[v3.3 企业知识库](KNOWLEDGE.md)增加本地向量检索、重排和引用回放。先用公开样例完成联调，再挂载仓库外的文本目录。
+
 [v3.2 双模型网关](GATEWAY.md)使用额外的 Compose 文件接入本地 Qwen2.5，包含流式预览、正式工单和停机验收。基础模式和单独的 v3.1 环境仍使用模拟生成器。
 
 [v3.1 生产化改造](PRODUCTION.md)使用 JWT、公钥验签和独立的 PostgreSQL、Redis 与 BullMQ。新版从 3131 访问，下文的 3030 和 X-Demo-User 只适用于原始练习。

@@ -1,0 +1,171 @@
+---
+import Layout from "../components/Layout.astro";
+import { RagLab } from "../components/RagLab";
+import "../styles/project.css";
+import "../styles/rag.css";
+import { Code } from "astro:components";
+const source = import.meta.glob<string>(
+  "../../examples/agent-desk/{src/*.ts,compose.rag.yaml,knowledge.sql}",
+  { query: "?raw", import: "default", eager: true },
+);
+const repo =
+  "https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/";
+const listing = [
+  ["compose.rag.yaml", "隔离编排与模型挂载"],
+  ["knowledge.sql", "向量表、索引、权限与工单快照"],
+  ["src/setup-rag.ts", "初始化本地导入配置"],
+  ["src/documents.ts", "解析、切词与分块"],
+  ["src/encoders.ts", "嵌入与重排协议"],
+  ["src/import-kb.ts", "全量导入和快照发布"],
+  ["src/db.ts", "数据库连接与租户事务"],
+  ["src/secure.ts", "权限与索引就绪校验"],
+  ["src/app.ts", "依赖注入与模式选择"],
+  ["src/retrieval.ts", "双路召回与倒数排名融合"],
+  ["src/context.ts", "与回放共用的证据组装器"],
+  ["src/api.ts", "认证查询和预览引用"],
+  ["src/runs.ts", "读取工单与引用"],
+  ["src/execution.ts", "固定版本、生成与结算"],
+  ["src/measures.ts", "按题计算召回和倒数排名"],
+  ["src/evaluate.ts", "28 条标注与逐阶段比较"],
+  ["src/kb.test.ts", "分块、融合与拒答测试"],
+  ["src/check-rag.ts", "两店、双模型与工单验收"],
+].map(([name, label]) => {
+  const body = source["../../examples/agent-desk/" + name];
+  if (!body) throw Error("Missing source " + name);
+  return {
+    name,
+    label,
+    body,
+    key: name.endsWith(".test.ts")
+      ? "kb-test"
+      : name.replace("src/", "").split(".")[0],
+    lang: name === "Dockerfile" ? "docker" : name.split(".").at(-1)!,
+  };
+});
+const setup =
+  'cd examples/agent-desk\nnpm ci\nnpm test\nif (!(Test-Path .env.desk31)) { npm run setup:secure }\nnpm run setup:rag\n$dc = @("compose","--env-file",".env.desk31","--env-file",".env.rag33","-f","compose.secure.yaml","-f","compose.gateway.yaml","-f","compose.rag.yaml")\nwsl -d Ubuntu-24.04 -- docker @dc config --quiet\nwsl -d Ubuntu-24.04 -- docker @dc build api\nwsl -d Ubuntu-24.04 -- docker @dc up -d --wait db redis embed rerank small large\nwsl -d Ubuntu-24.04 -- docker @dc run --rm --no-deps indexer\nwsl -d Ubuntu-24.04 -- docker @dc up -d --wait --no-build --scale worker=2\nnpm run smoke:rag\nwsl -d Ubuntu-24.04 -- docker @dc exec -T api node dist/evaluate.js';
+const swap =
+  "wsl -d Ubuntu-24.04 --exec env DESK_KB=/mnt/e/approved-kb docker @dc run --rm --no-deps indexer node dist/import-kb.js A\n# 回到公开样例\nwsl -d Ubuntu-24.04 -- docker @dc run --rm --no-deps indexer node dist/import-kb.js A";
+---
+
+<Layout
+  title="Agent Desk · 企业知识库实验室"
+  desc="用八组本地检索记录回放 pgvector 与 BGE 的排序和证据组装，学习在 WSL Docker 中接入 Qwen 与私有知识库。"
+  page="lab"
+>
+  <section class="wrap inner ad">
+    <div class="eyebrow">AGENT DESK　/　ENTERPRISE RAG</div>
+    <h1>两条制度都找到了，为什么只答了一条？</h1>
+    <p>
+      看一张售后工单如何从候选段落走到最终引文。切换门店，调整重排门槛与上下文预算，找出第二条规则在哪一步消失。
+    </p>
+    <nav class="ad-links" aria-label="实验导航">
+      <a href="/paths/#enterprise-rag">16 步学习路线 ↗</a>
+      <a href="#results">评测结果 ↓</a>
+      <a href="#local">本地复现 ↓</a>
+      <a href="#source">完整源码 ↓</a>
+      <a href="/gateway/">双模型网关 ↗</a>
+    </nav>
+    <RagLab client:load />
+    <p class="ad-note">
+      八组候选来自本机 WSL Docker
+      实测，只含虚构制度和官方文档摘要。网页离线重算证据选择，不调用模型。语义、词法列显示各路前八的名次，短横表示未入选。按
+      RRF 融合取前六，再按 BGE 原始分排序。标注只用于评判结果。
+    </p>
+    <article>
+      <h2>先检索，再回答</h2>
+      <div class="ad-table">
+        <b>离线建库</b>
+        <span>
+          按门店读取 Markdown / TXT → 标题与段落切分 → BGE-small-zh-v1.5 编码 →
+          PostgreSQL vector(512) 与 GIN 全文索引 → 发布快照。
+        </span>
+        <b>在线查询</b>
+        <span>
+          认证身份 → 确定门店与版本 → 余弦距离、关键词双路召回 → RRF →
+          BGE-reranker → 最多两段完整正文。普通问题还要求与最高分相差不超过
+          2，显式编号问题需覆盖所有编号。
+        </span>
+        <b>正式工单</b>
+        <span>
+          入队时固定快照 → BullMQ Worker 按工单主题检索 → 本地 Qwen 生成 →
+          写入草稿、引用和费用 → 主管审核。无证据时停止生成并释放预留。
+        </span>
+      </div>
+      <h2 id="results">28 道题，三种容易混淆的结果</h2>
+      <div class="ad-table">
+        <b>22 / 22</b>
+        <span>
+          22 道可答题最终全部覆盖所需证据。关键词单路的宏平均 Recall@3 为
+          86.36%，向量、融合和重排均为 100%。这批数据没有显示重排带来额外召回。
+        </span>
+        <b>24 / 26</b>
+        <span>
+          最终入选 26 段，有 2 段多余，微平均精度
+          92.31%。选择「运费争议」查看误选的破损条款。
+        </span>
+        <b>6 / 6</b>
+        <span>
+          默认门槛下 6
+          道无答案题全部拒答。这批公开样例参与了调参，只适合回归检查，无法衡量真实客服回答准确率。
+        </span>
+      </div>
+      <p>
+        本地实测中，0.5B 和 1.5B 的 T1 预览都引用了 A 店 returns.md 第 1 段。T2
+        正式工单引用第 2
+        段，生成“您好，请您提供运单号和购买凭证，以便我们查询物流进度。”重复提交后仍只计
+        8 点。对照<a href={repo + "knowledge/A/returns.md"}>原文</a>复核草稿。
+      </p>
+      <h2 id="local">在 WSL Docker 复现</h2>
+      <p>
+        先按<a href={repo + "KNOWLEDGE.md"}>联调手册</a>准备两台 Qwen 和两份 BGE
+        权重，确认 3131 端口可用。从仓库根目录在 PowerShell
+        逐行运行，等模型装载完成后再导入数据。每一步成功后再继续。
+      </p>
+      <Code lang="powershell" code={setup} />
+      <h2>导入仓库外的私有资料</h2>
+      <p>
+        仅使用获准的脱敏文件。将 UTF-8 的 Markdown 或 TXT 放进专用目录下的 A
+        子目录。第一条命令全量替换 A 店的活动语料，第二条恢复默认样例。B
+        店不变。同店成员可以看到该店全部材料，旧快照和草稿仍保留在本地数据库。
+      </p>
+      <Code lang="powershell" code={swap} />
+      <p>结束本次实验，保留数据卷。</p>
+      <Code lang="powershell" code="wsl -d Ubuntu-24.04 -- docker @dc down" />
+      <h2 id="source">从原文追到工单引用</h2>
+      <p>
+        下列文件直接取自可运行工程。基础表见
+        <a href="/project/#source">项目工作台</a>，认证和队列见
+        <a href="/production/#source">生产化工作台</a>，流式推理见
+        <a href="/gateway/#source">模型网关</a>。
+      </p>
+      {listing.map(({ name, key, label, body, lang }) => (
+        <details id={"code-" + key}>
+          <summary>
+            {name} · {label}
+          </summary>
+          <a href={repo + name}>在 GitHub 打开 ↗</a>
+          <Code lang={lang} code={body} />
+        </details>
+      ))}
+    </article>
+  </section>
+</Layout>
+<script>
+  function revealRagSource() {
+    const key = location.hash.slice(1);
+    const target = document.getElementById(key);
+    if (target instanceof HTMLDetailsElement && key.startsWith("code-")) {
+      target.open = true;
+      target.scrollIntoView({ block: "start" });
+    }
+  }
+  window.addEventListener("hashchange", revealRagSource);
+  document.addEventListener("click", (event) => {
+    const link =
+      event.target instanceof Element ? event.target.closest("a") : null;
+    if (link?.hash === location.hash && link.hash.startsWith("#code-"))
+      revealRagSource();
+  });
+  revealRagSource();
+</script>

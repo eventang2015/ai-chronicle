@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Agent Desk local exercise
-  version: 3.2.0
+  version: 3.3.0
   description: Use the demo selector only on 3030 and JWT only on 3131. Both are local exercises.
 servers:
   - url: http://127.0.0.1:3030
@@ -23,6 +23,16 @@ components:
       required: true
       schema: { type: string, pattern: '^[a-zA-Z0-9-]{1,48}$' }
   schemas:
+    Evidence:
+      type: object
+      required: [ref, doc, section, line_no, body, score]
+      properties:
+        ref: { type: string }
+        doc: { type: string }
+        section: { type: string }
+        line_no: { type: integer, minimum: 1 }
+        body: { type: string }
+        score: { type: number }
     Receipt:
       type: object
       required: [id, state, rev]
@@ -41,6 +51,10 @@ components:
             draft: { type: [string, "null"] }
             reviewer: { type: [string, "null"] }
             points: { type: integer }
+            snapshot: { type: string }
+            citations:
+              type: array
+              items: { $ref: '#/components/schemas/Evidence' }
             events:
               type: array
               items:
@@ -50,6 +64,43 @@ components:
                   who: { type: string }
                   at: { type: string, format: date-time }
 paths:
+  /v1/knowledge/search:
+    post:
+      summary: Search the authenticated store's active snapshot in RAG mode
+      servers:
+        - url: http://127.0.0.1:3131
+      security:
+        - AccessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              additionalProperties: false
+              properties:
+                question: { type: string, minLength: 1, maxLength: 128, pattern: '\S', example: 破损退换 }
+      responses:
+        "200":
+          description: Evidence only. Empty evidence indicates abstention.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, evidence, abstained]
+                properties:
+                  version: { type: string }
+                  abstained: { type: boolean }
+                  evidence:
+                    type: array
+                    maxItems: 2
+                    items: { $ref: '#/components/schemas/Evidence' }
+        "400": { description: Invalid question or extra fields }
+        "401": { description: Identity required }
+        "403": { description: Read permission required }
+        "404": { description: Knowledge mode disabled }
+        "500": { description: Retrieval unavailable }
   /v1/preview:
     post:
       summary: Stream one internal preview using the local gateway overlay
@@ -72,6 +123,13 @@ paths:
       responses:
         "200":
           description: SSE frames containing model, attempt and delta, followed by [DONE] on success or an interrupted error on failure
+          headers:
+            X-Knowledge-Snapshot:
+              description: Active version in RAG mode
+              schema: { type: string }
+            X-Knowledge-Refs:
+              description: URI-encoded JSON array of source references in RAG mode
+              schema: { type: string }
           content:
             text/event-stream:
               schema: { type: string }
@@ -84,6 +142,7 @@ paths:
         "401": { description: Identity required }
         "403": { description: Agent only }
         "404": { description: Ticket unavailable or gateway mode disabled }
+        "422": { description: Insufficient evidence in RAG mode }
         "429": { description: Waiting room full }
         "502": { description: Upstream error before content }
         "503": { description: No eligible model }

@@ -8,7 +8,7 @@
 
 ## 从哪里开始
 
-- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 317 个技术节点。支持左右方向键和触屏滑动。
+- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 329 个技术节点。支持左右方向键和触屏滑动。
 - **学习路线**　28 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
 - **技术索引和图谱**　按 Ctrl + K 全文搜索，或围绕某个节点查看关联技术。图谱连线只表示关联阅读。
 - **专题**　每篇包含背景、原理、业务场景、TypeScript 示例和输出、取舍、演进、思考题与原始资料。时间指所引用的代表事件，早期研究和首次产品发布分开标注。
@@ -36,6 +36,8 @@ npm run dev
 | `npm run preview` | 在本机预览构建结果 |
 
 ## Agent Desk 双模型网关
+
+[v3.3 企业知识库](https://ai-chronicle-3tl.pages.dev/enterprise-rag/)提供八组本地检索回放与[16 步路线](https://ai-chronicle-3tl.pages.dev/paths/#enterprise-rag)。按[联调手册](examples/agent-desk/KNOWLEDGE.md)在 WSL Docker 运行 pgvector、BGE 嵌入与重排、Qwen 双模型和 28 条评测。公开库只包含虚构售后制度和官方文档摘要，私有目录从工程外只读挂载。
 
 [网关实验室](https://ai-chronicle-3tl.pages.dev/gateway/)与[学习路线](https://ai-chronicle-3tl.pages.dev/paths/#gateway)展示 Qwen2.5 双模型路由、并发控制、流式推理和故障恢复。[WSL Docker 手册](examples/agent-desk/GATEWAY.md)使用仓库外的本地 GGUF。静态页面不请求模型，不发布权重。
 

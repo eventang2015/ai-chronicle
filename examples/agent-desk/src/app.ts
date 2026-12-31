@@ -1,3 +1,4 @@
+import { Knowledge } from "./retrieval";
 import { Inference } from "./inference";
 import "reflect-metadata";
 import {
@@ -33,10 +34,22 @@ class Resources {
             ),
           ),
         },
+        {
+          provide: Knowledge,
+          useValue: new Knowledge(
+            db,
+            Boolean(
+              tokens &&
+              db.scopes &&
+              process.env.DESK_RAG === "1" &&
+              process.env.DESK_INFERENCE === "gateway",
+            ),
+          ),
+        },
         { provide: DB, useValue: db },
         { provide: BUS, useValue: bus },
       ],
-      exports: [DB, BUS, AUTH, Inference],
+      exports: [DB, BUS, AUTH, Inference, Knowledge],
     };
   }
 }

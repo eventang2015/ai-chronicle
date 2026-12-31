@@ -1,0 +1,66 @@
+---
+id: "kb-scope"
+name: "Enterprise RAG"
+cn: "企业知识库与问答边界"
+org: "Meta AI"
+date: "2020-05"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 01 · 企业知识库与问答边界"
+q: "门店手册变成几十份文档后，模型应当相信哪一段？"
+intro: "分开理解索引、查询、生成与审批。"
+related: ["desk-draft","kb-parse","kb-deploy"]
+source: "https://arxiv.org/abs/2005.11401"
+further: ["Qwen2.5 技术报告","https://arxiv.org/abs/2412.15115"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+A 店和 B 店都有“破损退换”。A 店要求外包装照片与购买凭证，B 店要求带商品和收货标签到服务台。如果同一条指令被所有门店共享，即使回答非常流畅，也可能让客户白跑一趟。
+
+## 底层原理
+
+### 先把索引与问答分成两条链
+
+RAG 是检索增强生成。离线链路负责把已授权的文件解析成片段，生成向量和关键词索引，再把这一批内容作为一个版本发布。在线链路先确认成员与门店，再从这个门店的一个版本中选证据，最后才把证据交给生成模型。改变手册可以重新发布索引，不需要修改 Qwen 的权重。
+
+本例的检索接口返回证据，预览接口产生即时草稿，正式运行负责版本固定、持久化、计费与审核。让三者分开，排障时就能直接检查取回的段落，而无需从回复措辞反推模型看到了什么。
+
+## 业务场景
+
+坐席先用 POST /v1/knowledge/search 查询“破损退换”。A、B 的证据应来自不同门店。提交工单时只传 ticket，服务端取工单主题作为查询。客户端无法通过额外的 tenant 参数指定别人的库。一个门店内所有有效成员目前共享该店语料。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-api) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+对照 api.ts 和 execution.ts，跟踪问题从哪里来、版本在哪里确定。这里先重演证据不足时三条业务路径的差异。
+
+```ts
+function decide(op:"search"|"preview"|"run",count:number){
+ if(count)return op==="search"?"evidence":"generate";
+ return op==="search"?"abstain":op==="preview"?"422":"release";
+}
+console.log([decide("search",0),decide("preview",0),decide("run",0),decide("run",1)]);
+```
+
+<ExampleOutput topic="kb-scope" />
+
+检索成功但没有支持材料，可以明确拒答。若向量服务不可用，属于基础设施故障，需要独立排查或重试，不能把错误包装成“制度没有规定”。
+
+## 局限与取舍
+
+这套项目使用虚构售后制度和公开技术文档的中文摘要，未接入任何公司的私有系统。生产前应落实文档授权、敏感数据分级、变更审批与失效撤回。RAG 只提供证据，不能保证模型逐字遵循。
+
+## 后续演进
+
+下一步读[文档解析与原文定位](/technology/kb-parse/)。让每个片段都能找到来源文件与起始行。
+
+<details className="review">
+<summary><small>面试追问</small><strong>既然会查库，能否去掉人工审核？</strong></summary>
+
+检索可能漏掉例外条件，生成也可能改变责任主体。涉及退款、承诺或对外发送时还要检查权限、事实与业务状态。
+
+</details>

@@ -1,0 +1,66 @@
+---
+id: "kb-eval"
+name: "Retrieval Evaluation"
+cn: "召回率、精度与效果评估"
+org: "BEIR"
+date: "2021-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 11 · 召回率、精度与效果评估"
+q: "排名第一的答案正确，为什么检查仍然失败？"
+intro: "拆开计算 Recall、MRR、证据精度和拒答。"
+related: ["prod-metrics","kb-deploy","kb-context"]
+source: "https://arxiv.org/abs/2104.08663"
+further: ["交叉编码器研究","https://arxiv.org/abs/1901.04085"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一次回归把第一条答案稳稳排在首位，同时漏掉第二条必需材料。只检查首位命中，仪表盘会保持全绿。我们需要把“找到过”“找齐了”和“混进了多少干扰”区分开。
+
+## 底层原理
+
+### 为每条问题准备一组证据
+
+标注包含租户、问题、应命中的片段集合。前 K 个结果只对不同的正确片段计数。Recall@K 是命中的正确片段数除以必需片段数，Hit@K 只检查是否至少命中一个，MRR@K 对首个正确名次取倒数，找不到记零。逐题计算后再平均，避免多证据问题支配结果。
+
+最终上下文还要算微平均精度，把所有问题选中的正确片段数相加，再除以选中片段总数。无答案题的召回分母为零，单独统计拒答。保存每一阶段的候选顺序，才能判断问题来自解析、召回、融合、重排还是预算裁剪。
+
+## 业务场景
+
+本次公开夹具含 22 个正例、6 个负例。关键词 Recall@3 为 0.8636，MRR@3 为 0.8409。向量、融合和重排的这两项均为 1。修正编号覆盖后，最终宏平均召回从 0.9773 到 1，入选 26 段中有 24 段正确，负例拒答 6 次。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-evaluate) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+构造两条问题，第一条需要两段只找到一段，第二条只需要一段且命中。把工具输出和最终审核通过率分开记录。
+
+```ts
+const cases=[{want:["a","b"],got:["a","x"]},{want:["c"],got:["c"]}];
+const counts=cases.map(t=>t.want.filter(x=>t.got.includes(x)).length);
+console.log({hit:counts.filter(Boolean).length/cases.length,
+ recall:counts.reduce((s,n,i)=>s+n/cases[i].want.length,0)/cases.length,
+ precision:counts.reduce((s,n)=>s+n,0)/cases.flatMap(x=>x.got).length});
+```
+
+<ExampleOutput topic="kb-eval" />
+
+两个问题都至少命中一次，宏平均召回只有 0.75。线上可按快照、语言、租户与问题类型分组，重点抽查无答案误答和越权片段。
+
+## 局限与取舍
+
+这 28 条样例参与了规则调试，结果只能证明这组回归通过。要判断上线收益，另留按时间或业务来源隔离的盲测集，双人复核标注，比较回答忠实度、延迟分位数和人工修改成本。
+
+## 后续演进
+
+下一步读[从私有导入到本地联调](/technology/kb-deploy/)。在独立 WSL 项目里验证引用、重放、更新和回退。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么回答看起来正确也需要检查引用？</strong></summary>
+
+小模型可能恰巧猜对，甚至从错误门店取到相同文字。审核时将租户、快照和片段身份一起核对，区分有依据的回答与偶然正确。
+
+</details>

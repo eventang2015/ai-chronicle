@@ -1,0 +1,63 @@
+---
+id: "kb-vector"
+name: "PostgreSQL pgvector"
+cn: "向量表、距离与索引选择"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 05 · 向量表、距离与索引选择"
+q: "只有几十条向量，需要建立 HNSW 吗？"
+intro: "从精确最近邻出发理解 HNSW 与 IVFFlat 的代价。"
+related: ["prod-pg","kb-version","kb-embed"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["pgvector 的距离和近似索引","https://github.com/pgvector/pgvector"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+只有 22 个片段的练习库，完全可以逐条算距离。先有精确检索的参考结果，后面才知道为了速度使用近似索引究竟漏掉了什么。
+
+## 底层原理
+
+### 元数据和向量放在同一个查询里
+
+kb_chunks 的主键由门店、快照和片段编号组成，embedding 列使用 vector(512)。查询先限定 tenant 与 snapshot，再按余弦距离和稳定编号排序，取前八条。下层还有 PostgreSQL 的行级策略。这里使用精确向量查询，GIN 索引服务关键词路径。
+
+HNSW 在多层近邻图上搜索，较大的搜索范围通常换来更高召回和更高延迟。IVFFlat 先按中心划分列表，再探测部分列表，需要有代表性的建库数据。过滤条件很强时，近似扫描可能先拿到其他租户的近邻，再过滤掉大部分结果，出现合法候选不足。
+
+## 业务场景
+
+若总部有百万条手册，单个门店只有数百条，可以比较门店过滤后的精确扫描、按业务域分区和近似检索。用 EXPLAIN ANALYZE 检查执行计划，别仅因创建了索引就假设查询会走它。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-knowledge) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+以精确前四名作为参照，估算近似索引在同一过滤条件下的召回。
+
+```ts
+const exact=["A","B","C","D"],approx=new Set(["B","A","E","D"]);
+console.log(exact.filter(x=>approx.has(x)).length/exact.length);
+```
+
+<ExampleOutput topic="kb-vector" />
+
+这是近似结果与精确近邻的一致程度。评估业务资料有没有被找到，要改用人工标注的相关片段作为分母。
+
+## 局限与取舍
+
+精确扫描随候选数增长。切到余弦 HNSW 时确保操作符类匹配 vector_cosine_ops，并验证距离表达式直接参与升序排序。确定性二次排序与过滤成本也要实测。练习库规模不能说明生产性能。
+
+## 后续演进
+
+下一步读[租户隔离与知识版本发布](/technology/kb-version/)。把文档、嵌入配置与工单引用绑定到不可变快照。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不先在整个公司取前八条，再让 API 按门店过滤？</strong></summary>
+
+会挤掉本店相关文档，还会让不属于本店的内容越过数据边界。候选生成必须带权限范围。
+
+</details>

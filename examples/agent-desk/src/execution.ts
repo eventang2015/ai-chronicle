@@ -1,3 +1,4 @@
+import { Knowledge, type Hit } from "./retrieval";
 import { qualityIssues, UnusableDraft } from "./quality";
 import { Inference } from "./inference";
 import { within } from "./db";
@@ -20,6 +21,7 @@ export class DraftAgent {
     private readonly store: Store,
     private readonly inference: Inference,
     @Inject(BUS) private readonly bus: Bus,
+    private readonly knowledge?: Knowledge,
   ) {}
   async generate(run: Run) {
     // Deterministic failure fixtures. Only the read-only ticket tool is available.
@@ -29,26 +31,36 @@ export class DraftAgent {
     )
       throw Error("simulated timeout");
     const cacheKey = "desk:v1:manual:" + run.tenant + ":" + run.rev;
-    const cached = await this.bus.lookup(cacheKey);
-    const { subject, manual } = await within(
-      this.store.db,
-      run.tenant,
-      async (q) => {
-        const [t] = await q<{ subject: string }>(
-          "SELECT subject FROM tickets WHERE tenant=$1 AND id=$2",
-          [run.tenant, run.ticket],
-        );
-        if (!t) throw Error("missing ticket");
-        if (cached) return { subject: t.subject, manual: cached };
-        const [doc] = await q<{ manual: string }>(
-          "SELECT manual FROM releases WHERE tenant=$1 AND rev=$2",
-          [run.tenant, run.rev],
-        );
-        if (!doc) throw Error("missing manual");
-        return { subject: t.subject, manual: doc.manual };
-      },
-    );
-    if (!cached) await this.bus.remember(cacheKey, manual);
+    const rag = this.knowledge?.enabled;
+    const cached = rag ? null : await this.bus.lookup(cacheKey);
+    const data = await within(this.store.db, run.tenant, async (q) => {
+      const [t] = await q<{ subject: string }>(
+        "SELECT subject FROM tickets WHERE tenant=$1 AND id=$2",
+        [run.tenant, run.ticket],
+      );
+      if (!t) throw Error("missing ticket");
+      if (rag) return { subject: t.subject, manual: "" };
+      if (cached) return { subject: t.subject, manual: cached };
+      const [doc] = await q<{ manual: string }>(
+        "SELECT manual FROM releases WHERE tenant=$1 AND rev=$2",
+        [run.tenant, run.rev],
+      );
+      if (!doc) throw Error("missing manual");
+      return { subject: t.subject, manual: doc.manual };
+    });
+    let { subject, manual } = data;
+    let citations: Hit[] = [];
+    if (this.knowledge?.enabled) {
+      if (!run.kb_snapshot) throw Error("missing pinned snapshot");
+      const result = await this.knowledge.search(
+        run.tenant,
+        subject,
+        run.kb_snapshot,
+      );
+      if (!result.context) throw new UnusableDraft();
+      manual = result.context;
+      citations = result.evidence;
+    } else if (!cached) await this.bus.remember(cacheKey, manual);
     if (this.inference.enabled) {
       const result = await this.inference.draft({
         subject,
@@ -77,9 +89,9 @@ export class DraftAgent {
         );
         throw new UnusableDraft();
       }
-      return result.text;
+      return { text: result.text, citations };
     }
-    return subject + " · " + manual;
+    return { text: subject + " · " + manual, citations };
   }
 }
 
@@ -122,14 +134,19 @@ export class Processor {
       }
       await q(
         `UPDATE runs SET state='running',attempt=attempt+1,
-      lease_until=clock_timestamp()+interval '30 seconds' WHERE tenant=$1 AND id=$2`,
-        [k.tenant, k.id],
+      lease_until=clock_timestamp()+$3::integer*interval '1 second' WHERE tenant=$1 AND id=$2`,
+        [k.tenant, k.id, r.kb_snapshot ? 45 : 30],
       );
       await this.store.log(q, k, "started");
       return this.store.get(q, k);
     });
   }
-  async complete(claim: Run, draft: string | null, retry = true) {
+  async complete(
+    claim: Run,
+    draft: string | null,
+    retry = true,
+    citations: Hit[] = [],
+  ) {
     return within(this.store.db, claim.tenant, async (q) => {
       const r = await this.store.get(q, claim, true);
       if (r.state !== "running" || r.attempt !== claim.attempt || r.expired)
@@ -147,6 +164,13 @@ export class Processor {
         await this.store.log(q, r, "retry");
         return "retry";
       }
+      if (draft && r.kb_snapshot) {
+        if (!citations.length) throw Error("missing evidence");
+        await q(
+          "UPDATE runs SET citations=$3::jsonb WHERE tenant=$1 AND id=$2",
+          [r.tenant, r.id, JSON.stringify(citations)],
+        );
+      }
       await this.settle(q, r, draft);
       return draft ? "review" : "failed";
     });
@@ -155,9 +179,12 @@ export class Processor {
     const claim = await this.claim(k);
     if (!claim) return;
     let draft: string | null = null;
-    let retry = true;
+    let retry = true,
+      citations: Hit[] = [];
     try {
-      draft = await this.agent.generate(claim);
+      const generated = await this.agent.generate(claim);
+      draft = generated.text;
+      citations = generated.citations;
     } catch (err) {
       retry = !(err instanceof UnusableDraft);
       console.warn(
@@ -170,7 +197,7 @@ export class Processor {
       );
     }
     // SQL errors must propagate. A failed commit is not a failed model call.
-    const result = await this.complete(claim, draft, retry);
+    const result = await this.complete(claim, draft, retry, citations);
     if (this.store.db.scopes)
       console.log(
         JSON.stringify({

@@ -48,11 +48,12 @@ export function postgres(
   host: string,
   password: string,
   scopes?: readonly string[],
+  account: "desk_loader" | "desk_app" = "desk_app",
 ): Database {
   const pool = new Pool({
     host,
     password,
-    user: scopes ? "desk_app" : "desk",
+    user: scopes ? account : "desk",
     statement_timeout: 5000,
     idle_in_transaction_session_timeout: 10000,
     database: "desk",

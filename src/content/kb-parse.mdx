@@ -1,0 +1,66 @@
+---
+id: "kb-parse"
+name: "Document Parsing"
+cn: "文档解析与原文定位"
+org: "CommonMark"
+date: "2024-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 02 · 文档解析与原文定位"
+q: "清洗文档时如何保住标题、段落和出处？"
+intro: "让每个片段都能找到来源文件与起始行。"
+related: ["gw-contract","kb-chunk","kb-scope"]
+source: "https://spec.commonmark.org/0.31.2/"
+further: ["Node 文件系统","https://nodejs.org/api/fs.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+值班人员看到一句“请提供凭证”，却不知道它来自哪个门店、哪一节、哪次更新。只保留清洗后的文本，索引重建以后几乎无法复核当时的回答。
+
+## 底层原理
+
+### 把原文位置当作业务字段
+
+导入器只读指定门店目录的普通 UTF-8 Markdown 与 TXT 文件。输入先检查文件类型与大小，严格解码，统一换行并去除开头的 BOM。Markdown 的井号标题更新章节栈，一级标题切换时丢弃下面所有旧层级。空行、标题和围栏代码块都是硬边界。TXT 中以井号开头的普通行仍是正文。
+
+每个片段带文件名、标题路径、段落起始行、局部编号与正文。例如 A 店延迟到货对应 returns.md#2、段落第 9 行。编号仅在该门店的特定版本内稳定。同一长段落切出来的多个片段共享段落起始行，不能把它看成逐字符位置。
+
+## 业务场景
+
+售后把操作脚本放在制度末尾。为避免搜索到代码里的示例答案，本练习跳过围栏内容。遇到没有闭合的围栏会终止导入，保留当前线上版本，避免后半份制度悄悄消失。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-documents) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+把标题层级变化画成栈操作，并用测试里的 CRLF 样例复核行号。
+
+```ts
+const stack:string[]=[];
+function heading(n:number,s:string){
+ stack.length=n-1;stack.push(s);return stack.filter(Boolean).join(" / ");
+}
+console.log([heading(1,"A 店"),heading(2,"退换"),heading(3,"照片"),heading(2,"发票")]);
+```
+
+<ExampleOutput topic="kb-parse" />
+
+新的二级标题出现后，旧三级标题不再属于下一段。实际索引让标题参与向量与关键词检索，正文仍保留为独立引用。
+
+## 局限与取舍
+
+这是面向受控制度文件的子集解析器。PDF、扫描件、表格与多栏排版需要额外的版面恢复、OCR、表头继承与页码定位。导出为纯文本时，要保留原文链接和页码映射，不能依靠扩展名判断解析质量。
+
+## 后续演进
+
+下一步读[分块边界与重叠窗口](/technology/kb-chunk/)。用固定窗口和语义边界比较检索单元。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么导入要遇错停止？</strong></summary>
+
+库内缺一条规定可能比显式失败更难发现。先验收候选版本，再切换活动指针，失败时原版本仍可查询。
+
+</details>

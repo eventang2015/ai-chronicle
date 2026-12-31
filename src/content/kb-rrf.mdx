@@ -1,0 +1,70 @@
+---
+id: "kb-rrf"
+name: "Reciprocal Rank Fusion"
+cn: "RRF 排名融合"
+org: "University of Waterloo"
+date: "2009-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 08 · RRF 排名融合"
+q: "向量相似度能和 ts_rank 直接相加吗？"
+intro: "手算两条倒数排名贡献，观察截断前后的损失。"
+related: ["gw-balance","kb-rank","kb-hybrid"]
+source: "https://cormack.uwaterloo.ca/cormack/cormacksigir09-rrf.pdf"
+further: ["pgvector 混合搜索","https://github.com/pgvector/pgvector#hybrid-search"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一条记录的余弦距离为 0.21，另一条的全文相关度为 0.17。前者越低越好，后者越高越好。把距离转成相似度依然没有校准分布，简单加权可能长期偏向某一路。
+
+## 底层原理
+
+### 先确定谁排在前面
+
+Reciprocal Rank Fusion 将每个命中的贡献写成 1 / (k + r)，r 从 1 开始，缺席贡献为 0。按片段身份求和，两个分支都靠前通常比只在一个分支领先更有优势。k 越大，相邻名次的贡献差越小。本例 k 为 60，来自工程选择，不能把它当作某种概率或实际返回数量。
+
+按同一租户、同一快照里的 ref 合并。每路最多八条，最多十六条不同记录，排序后只送前六条给重排器。相同得分按 ref 决定先后。不同快照的相同 ref 可能是完全不同的内容，跨查询缓存需带上完整身份。
+
+## 业务场景
+
+双编号问题中，两条证据分别拿到第一和第二、第二和第一。融合后同为约 0.032522。相近的融合分只说明两路排序相近，无法判定是否必须同时保留。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-retrieval) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+让第三条记录只在一个列表出现，调整平滑常数。观察如果把缺席写成名次 0 会怎样。
+
+```ts
+function fuse(lists:string[][],k=60){
+ const sum=new Map<string,number>();
+ for(const list of lists)list.forEach((ref,i)=>{
+  sum.set(ref,(sum.get(ref)??0)+1/(k+i+1));
+ });
+ return [...sum].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+   .map(([id,x])=>[id,x.toFixed(6)]);
+}
+console.log(fuse([["471","417","other"],["417","471"]]));
+```
+
+<ExampleOutput topic="kb-rrf" />
+
+缺席的记录只得一次贡献。若给它补上 1 / 60，反倒比第一名贡献还大。实验室用短横显示未进入该路前八名的记录。
+
+## 局限与取舍
+
+融合丢掉了分差。两个近乎相同的向量模型同时投票也会放大同一偏好。可以用分组消融实验比较每一路的边际贡献，重要编号另设保留位。
+
+## 后续演进
+
+下一步读[交叉编码器与重排序](/technology/kb-rank/)。核对重排索引映射、分数范围和候选深度。
+
+<details className="review">
+<summary><small>面试追问</small><strong>已经取了每路前八，为什么还要监控融合后的召回率？</strong></summary>
+
+重排只能看到融合的前六。若正确段落还在并集里，却排在融合第七位，再强的重排器也看不到它。分别记录并集和截断后的命中才能定位。
+
+</details>

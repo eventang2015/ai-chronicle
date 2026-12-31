@@ -1,0 +1,68 @@
+---
+id: "kb-hybrid"
+name: "Hybrid Retrieval"
+cn: "中文关键词与混合召回"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 07 · 中文关键词与混合召回"
+q: "两条搜索路径如何同时照顾口语和精确编号？"
+intro: "对比编号命中、口语改写和两路候选缺失。"
+related: ["gw-route","kb-rrf","kb-version"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["全文检索与 GIN","https://www.postgresql.org/docs/16/textsearch-indexes.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+用户说“鞋子太小想换大一号”，制度写“尺码不合”。另一张工单只有 RT-471，和 RT-417 的字面只差两个位置。前者需要理解近义表达，后者一位数字都不能换。只按词面或只按语义都会留下盲区。
+
+## 底层原理
+
+### 两条路各自找八段
+
+检索端将问题加上 BGE 查询前缀，得到 512 维向量。SQL 以余弦距离升序寻找近邻。同一事务还会执行全文检索。PostgreSQL 的 simple 配置没有内置中文词典，文档和问题先在应用端执行相同的 NFKC 归一化、英文小写与切词。连续汉字取相邻二元组，英文编号去掉内部连字符或下划线。写入时构造 tsvector，读取时用 OR 连接归一后的词，作为参数传给 to_tsquery。
+
+GIN 倒排索引从词查出候选行，再由 ts_rank 按匹配信息排序。这里没有实现 BM25。两个 SQL 都按租户、版本先收窄可见集合，分数相同再按片段编号排序。两条路逻辑独立，在当前实现里共用数据库连接顺序执行。
+
+## 业务场景
+
+在回放中选“双编号”。RT-417 的关键词名次为 1、语义名次为 2，RT-471 正好相反。若每条路都只取第一条，又在下游按单个最高分截断，两份材料中就会少一份。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-retrieval) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+用小样本观察滑窗切词。对比“鞋子太小”和“尺码不合”，再试全角编号。生产代码还处理其他汉字区段、下划线和重复词。
+
+```ts
+function bigrams(s:string){
+ const chars=Array.from(s.normalize("NFKC"));
+ return chars.slice(1).map((c,i)=>chars[i]+c);
+}
+const terms=new Set(bigrams("尺码不合"));
+console.log({match:bigrams("鞋子太小").filter(t=>terms.has(t)),
+ code:"ＲＴ-４７１".normalize("NFKC").toLowerCase().replace("-","")});
+```
+
+<ExampleOutput topic="kb-hybrid" />
+
+交集为空也可能是正确证据。词法分支的空集允许语义分支继续。若向量接口本身超时，当前版本会让这次查询失败，不能把它记作零召回。
+
+## 局限与取舍
+
+标点归一会让不同业务键碰撞。对合同号、药品批号等严格字段，应独立存储结构化键并校验原始值。高频二元组会扩大候选，按查询类型分别测候选数与延迟。
+
+## 后续演进
+
+下一步读[RRF 排名融合](/technology/kb-rrf/)。手算两条倒数排名贡献，观察截断前后的损失。
+
+<details className="review">
+<summary><small>面试追问</small><strong>能不能先从全站取最像的八条，再按门店过滤？</strong></summary>
+
+即使最终删掉外店结果，外店候选也已挤掉本店证据。必须让两个分支都在相同授权集合里取候选，再用行级策略兜底。
+
+</details>

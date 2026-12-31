@@ -1,0 +1,67 @@
+---
+id: "kb-deploy"
+name: "RAG Acceptance"
+cn: "从私有导入到本地联调"
+org: "Docker"
+date: "2022-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "企业知识库实战 12 · 从私有导入到本地联调"
+q: "如何证明回答来自当前授权的文档与实际运行的模型？"
+intro: "在独立 WSL 项目里验证引用、重放、更新和回退。"
+related: ["gw-test","kb-scope","kb-eval"]
+source: "https://www.docker.com/blog/announcing-compose-v2-general-availability/"
+further: ["Compose 启动次序","https://docs.docker.com/compose/how-tos/startup-order/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+服务能返回 200，仍可能连着旧数据卷、旧模型或静态示例。上线验收必须拿到从源文件到工单草稿的完整证据链，还要验证切换知识版本期间正在排队的工单。
+
+## 底层原理
+
+### 把联调拆成可以单独失败的步骤
+
+先建立独立的 Compose 项目，用带 pgvector 的 PostgreSQL 初始化表和行级策略，复用 Redis 队列、JWT 和两台生成模型。嵌入和重排服务只在内部网络可达。一次性导入容器以只读目录为输入，写入两个门店的快照。检查两个版本都就绪之后再启动 API 和 Worker。
+
+先用搜索端点确认 A、B 的差异和无答案拒答，再走两次流式预览，核对响应头里的快照、片段引用、每帧模型名与结束标记。最后正式提交 T2 两次，保持相同幂等键，查询运行记录的状态、费用和引用。这一步同时覆盖了队列、推理、事务与审核入口。
+
+## 业务场景
+
+本机演练暂停 Worker 后提交 A 店工单，替换 A 的目录并发布新版本。继续消费时，原工单仍引用旧版 returns.md 第一段。默认目录重导时命中原有快照，无需重复编码。用这种方式也能验证回退是否可用。
+
+## 工程实践
+
+[对照完整实现](/enterprise-rag/#code-check-rag) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/KNOWLEDGE.md)
+
+先用以下断言复习验收条件，再按联调手册运行真实脚本。私有目录从仓库外挂载，先用独立测试库和脱敏副本演练全量替换。
+
+```ts
+type Receipt={key:string;snapshot:string;refs:string[];points:number};
+function verify(r:Receipt,submitted:string){
+ return r.snapshot===submitted&&r.refs.includes("returns.md#2")&&r.points===8;
+}
+const recorded={key:"rag33-proof",snapshot:"v7",refs:["returns.md#2"],points:8};
+console.log([verify(recorded,"v7"),verify(recorded,"v8")]);
+```
+
+<ExampleOutput topic="kb-deploy" />
+
+相同幂等键会读回以前的结果。若要验证新版本，另起一张工单并使用新的业务键。不要把旧工单的成功结果算作新模型的一次推理。
+
+## 局限与取舍
+
+这里只支持同一门店内均可见的受信任文本。私有导入不自动解决个人信息删除、撤权、文档级权限与日志留存。管理员必须另行治理旧快照、备份和已生成草稿，不能只切换活动版本。
+
+## 后续演进
+
+继续读[成本与质量门槛](/technology/perf-gate/)，验证变更。
+
+<details className="review">
+<summary><small>面试追问</small><strong>导入一半时嵌入服务失败，需要人工把指针改回去吗？</strong></summary>
+
+导入器先准备新向量，只有完整写入后才在事务内提交活动版本。通常旧版仍可读。若客户端在提交时断线，先核实活动快照，再以同一内容幂等重导。
+
+</details>
