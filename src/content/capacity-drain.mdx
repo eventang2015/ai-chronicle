@@ -1,0 +1,69 @@
+---
+id: "capacity-drain"
+name: "Backlog Recovery"
+cn: "百万积压与恢复容量推演"
+org: "Amazon Builders’ Library"
+date: "2019-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "从新增流量、重试和共享瓶颈推导净处理速度及清空时间。。"
+q: "每秒处理两千张，为什么一百万张要等十几分钟？"
+intro: "从新增流量、重试和共享瓶颈推导净处理速度及清空时间。"
+related: ["queue-scaling","time-buckets","dlq-redrive"]
+source: "https://aws.amazon.com/blogs/architecture/reinvent-2019-introducing-the-amazon-builders-library-part-i/"
+further: ["积压治理","https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+区域中断后，备用区接手了一百万张已经到期的摘要单。有人用一百万除以每秒两千，估算不到九分钟就能处理完。但实时客户仍在下单，重试也要消耗同一份资源。
+
+## 底层原理
+
+### 只看可用于消化旧积压的部分
+
+先统一单位。每秒尝试容量取 Worker 总能力与供应商额度的较小值。再除以每张成功工单平均需要的尝试次数，得到有效完成率。减去实时新增工单速率，剩下的才是净消化速度。净速度小于或等于零时，固定流量下没有有限的追平时间。
+
+若每秒能发出 2,400 次尝试，每张平均需要 1.2 次，就能完成约 2,000 张。实时新增每秒 1,000 张，净速度只有 1,000 张。一百万张要 1,000 秒，即 16 分 40 秒。若要求 10 分钟内追平，还需要额外争取资源或降低入口负载。
+
+## 业务场景
+
+### 先让新请求能完成
+
+给实时客户预留槽位，剩余资源按租户轮转补旧任务。对过期且没有交付价值的摘要，按合同允许的规则取消并退还冻结。已经发券但未结算的任务走独立核对队列，不能因为超时就当作无效任务丢弃。
+
+监控新增、有效完成、尝试放大、最老年龄和各等级时限达标比例。总深度下降但最老年龄上升时，可能有一个分片长期无人接管。
+
+## 工程实践
+
+用两种实时到达率和两种共享上限做敏感性分析。所有参数都来自教学假设。
+
+```ts
+function drain(cap:number,arrivals:number){
+ const completed=Math.floor(Math.min(48*50,cap)*10/12);
+ const net=completed-arrivals;
+ return {completed,net,seconds:net>0?Math.ceil(1000000/net):null};
+}
+console.log([drain(2400,1000),drain(1800,1000),drain(2400,2000)]);
+```
+
+<ExampleOutput topic="capacity-drain" />
+
+共享上限降到 1,800 后，追平时间翻倍。最后一组刚好持平，新请求可能正常完成，但旧任务永远清不完。这里采用整数保守估算。
+
+## 局限与取舍
+
+这是一段稳态近似。启动预热、限流窗口、分片偏斜和长尾输入都会使速度变化。实际用短窗口观测的数据更新剩余量，按上界和下界分别估算，不能把计算结果当成压测吞吐。
+
+## 后续演进
+
+在[容灾策略](/technology/regional-dr/)拆开恢复服务与清空积压两个目标，再用[队列伸缩](/technology/queue-scaling/)计算所需副本。
+
+<details className="review">
+<summary><small>想一想</small><strong>限流时增大重试次数为什么会拖慢恢复？</strong></summary>
+
+在相同尝试额度下，重复请求越多，完成一张单需要的平均尝试越多。优先减少无效重试并控制生产速度，再判断是否值得扩容。
+
+</details>

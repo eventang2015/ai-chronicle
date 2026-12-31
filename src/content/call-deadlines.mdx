@@ -1,0 +1,69 @@
+---
+id: "call-deadlines"
+name: "RPC Deadline"
+cn: "调用期限与重试治理"
+org: "gRPC"
+date: "2018-02"
+kind: "工程实践"
+category: "工程系统"
+headline: "把端到端预算分给排队、检索、模型和提交。"
+q: "用户只等两秒，为什么底层还在重试？"
+intro: "把端到端预算分给排队、检索、模型和提交，分析超时后的业务结果。"
+related: ["retry-budget","service-endpoints","saga-coordinator"]
+source: "https://grpc.io/blog/deadlines/"
+further: ["期限传播","https://grpc.io/docs/guides/deadlines/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服页面两秒后显示超时，后台却继续检索、调用模型和发券。每个服务都配置了两秒超时，串联三层之后总耗时远超用户愿意等待的时间。
+
+## 底层原理
+
+### 整条调用链共用一笔时间预算
+
+超时通常是某次等待的时长，截止时间表达最迟可以等到何时。入口根据业务上限设定期限。每一跳扣掉已花时间并留出提交与返回预算，再把剩余量传给下游。gRPC 的期限传播可按剩余时长处理时钟差异，实际是否自动传播要看语言和客户端设置。
+
+取消信号到达后，服务需要主动停止可取消工作，并把信号传给支持取消的操作。仅用 Promise.race 返回超时不会自动中止另一边的网络请求。客户端超时与服务端成功可以同时出现，对有副作用的调用要在权威系统查询结果。
+
+## 业务场景
+
+### 是否还有时间重试
+
+总预算 2,000 毫秒。鉴权、排队与检索用掉 650，留给最终提交与返回 250，还能给推理 1,100。第一次调用又耗时 800，计划退避 100，只剩 200。如果模型最短可接受预算是 450，第二次调用只会挤占提交时间。
+
+把重试集中到了解操作语义的一层。若网关、SDK 和业务层都允许最多三次尝试，最坏会放大到 27 次。共享尝试上限、并发限制与熔断状态，失败时按业务类型转异步或返回降级结果。
+
+## 工程实践
+
+将退避也扣进预算。假设是可安全重试的只读请求，外部写入需先确认结果。
+
+```ts
+function allowance(elapsed:number,delay:number,knownSafe:boolean){
+ if(!knownSafe)return "reconcile";
+ const left=2000-elapsed-delay-250;
+ return left>=450?Math.min(left,1100):"defer";
+}
+console.log([allowance(650,0,true),allowance(1450,100,true),allowance(650,0,false)]);
+```
+
+<ExampleOutput topic="call-deadlines" />
+
+首次可分配 1,100 毫秒。第二次无法满足最小预算。第三种时间再宽裕也先对账，重试条件要同时满足时限和业务安全性。
+
+## 局限与取舍
+
+排队几小时的批任务需要业务截止时间、单次尝试超时和租约三个独立字段。HTTP 连接关闭后，已经持久化并向用户承诺处理的异步任务可以继续，但应提供单独取消协议。
+
+## 后续演进
+
+回看[重试预算](/technology/retry-budget/)，再通过[弹性伸缩](/technology/queue-scaling/)检查大量请求超时的容量根因。
+
+<details className="review">
+<summary><small>想一想</small><strong>一次请求还剩 500 毫秒，两条并行分支各能用多少？</strong></summary>
+
+独立分支共享墙钟期限，扣除汇合和返回余量后可以并行使用同一段时间。并发槽和模型费用仍需按实际调用相加。
+
+</details>

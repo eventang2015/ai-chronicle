@@ -1,0 +1,68 @@
+---
+id: "two-phase"
+name: "Two-Phase Commit"
+cn: "分布式事务与两阶段提交"
+org: "PostgreSQL"
+date: "2005-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "跟踪准备事务、持久决议和协调者失联。"
+q: "账本和订单拆成两个库，谁能决定提交？"
+intro: "跟踪准备事务、持久决议和协调者失联，明确原子提交的适用边界。"
+related: ["saga-coordinator","budget-ledger","outbox-relay"]
+source: "https://www.postgresql.org/docs/8.1/release-8-1.html"
+further: ["准备事务","https://www.postgresql.org/docs/current/sql-prepare-transaction.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+售后助手最初在同一个 PostgreSQL 事务里更新工单和余额。财务团队拆出独立账本后，工单库提交成功、账本库提交失败就会产生一张已履约却没有收费的工单。两个连接各自调用提交，中间始终有失败窗口。
+
+## 底层原理
+
+### 两阶段提交靠什么恢复
+
+两阶段提交简称 2PC。协调者先分配全局事务号，向所有参与者发送准备请求。支持协议的资源管理器把修改和恢复信息持久化，保留必要的锁，承诺收到最终决定后能完成。只要有参与者否决就不能决定提交。所有肯定票到齐后，协调者把全局提交决定写入可靠日志，再通知各方完成。
+
+准备成功与决定提交是两件事。参与者发出肯定票后若失联，无法单靠本地等待时间判断其他参与者是否已提交。恢复者需向权威决议日志查询。决定提交后即使部分回复丢失，恢复动作也是继续完成该决定。协议保证共同决议，跨库读的一致快照仍需单独设计。
+
+## 业务场景
+
+PostgreSQL 从 8.1 提供两阶段提交支持。可以用 PREPARE TRANSACTION 脱离原会话，再用 COMMIT PREPARED 或 ROLLBACK PREPARED 收尾。监控 pg_prepared_xacts 中条目的年龄，长时间悬挂会占用锁并影响清理。没有外部事务管理器和恢复流程时，不要为一次普通 HTTP 调用打开准备事务。
+
+发券接口只返回一张券号，既不能投准备票也不承诺回滚。此时可以把本地预占和发件箱共用一个事务，发券走可核对的业务操作。
+
+## 工程实践
+
+下面从已经投过肯定票的参与者视角处理重启。决议来自协调者的持久记录。
+
+```ts
+type Decision="commit"|"abort"|"unavailable";
+function recover(local:"prepared"|"done",decision:Decision){
+ if(local==="done")return "check-final-record";
+ if(decision==="unavailable")return "wait";
+ return decision==="commit"?"commit-prepared":"rollback-prepared";
+}
+console.log([recover("prepared","unavailable"),recover("prepared","commit"),recover("prepared","abort")]);
+```
+
+<ExampleOutput topic="two-phase" />
+
+等待分支会占用资源。生产实现需要告警、协调者接管、决议重放与参与者清单。已结束事务还应核对最终结果是否与决定一致，不能把查不到准备记录自动当作已提交。
+
+## 局限与取舍
+
+2PC 适合参与者可控、支持准备且事务短的边界。网络分区时可能阻塞。若只是团队分工不同，可先保留同库事务和清晰模块边界，减少跨库写入。
+
+## 后续演进
+
+遇到外部工具时改读[补偿编排](/technology/saga-coordinator/)，比较准备阶段与业务预占的可见性。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么协调者不能先通知第一家提交，再记决定？</strong></summary>
+
+第一家可能已提交。此时协调者崩溃且丢失决定，重启后就无法安全选择回滚。必须先让唯一决定可恢复，再发送可能造成不可逆变化的通知。
+
+</details>

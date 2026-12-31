@@ -1,0 +1,71 @@
+---
+id: "saga-coordinator"
+name: "Saga Orchestration"
+cn: "跨服务事务与补偿编排"
+org: "AWS"
+date: "2021-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "用业务操作号区分失败与未知。"
+q: "远端已经发券，回执却丢了，能直接解冻额度吗？"
+intro: "用业务操作号区分失败与未知，构造可重入的协调器和逆向操作。"
+related: ["saga","two-phase","consumer-inbox"]
+source: "https://aws.amazon.com/blogs/compute/building-a-serverless-distributed-application-using-a-saga-orchestration-pattern/"
+further: ["编排模式","https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga-orchestration.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+门店把售后助手升级为发券助手。工单经人工批准后预占额度、请求券中心发放、登记结算，再向客户通知。券中心不参与本地事务，客户还可能立刻使用优惠券。把整个过程包进数据库事务无法撤销已经发出的券。
+
+## 底层原理
+
+### 把跨服务操作分成可观察的本地提交
+
+Saga 把长流程拆为多个本地事务，协调者持久化当前步骤、命令和结果。每一步在本地记录状态与下一条待发命令，允许中间状态被看见。给预占状态加业务限制，避免别的请求再次花掉同一份额度。
+
+失败有三种。发送前明确拒绝，可以释放预占。发送后超时，可能成功，先保留额度并按原操作号查询。确认已发券但本地结算故障，优先恢复结算。若必须撤销，先确认券是否可撤销，再提交一笔独立的冲正，已经核销的券可能需要人工处理。
+
+## 业务场景
+
+### 同一意图，多个尝试
+
+门店 A 的运行 R9 使用 A/R9/issue 作为稳定操作号，第一次请求在券中心生成 C17，但响应丢失。新进程继承同一操作号，查询到 C17，就能接着结算。每次请求有单独的追踪号用于核算成本。若用新的请求号当发券幂等键，会生成第二张券。
+
+只有券中心保证原请求已结束且不会再成功时，才能把未查到转换成明确失败。读到延迟副本的空结果并不满足这一点。
+
+## 工程实践
+
+将协调器的下一条命令写成纯函数。落库时还要校验当前状态版本，避免重复通知并发推进。
+
+```ts
+type Evidence="denied"|"unknown"|"issued"|"redeemed";
+function next(e:Evidence,cancel:boolean){
+ if(e==="unknown")return "query-original";
+ if(e==="denied")return "release";
+ if(!cancel)return "settle";
+ return e==="redeemed"?"manual-review":"revoke-and-confirm";
+}
+console.log([next("unknown",true),next("issued",false),next("redeemed",true)]);
+```
+
+<ExampleOutput topic="saga-coordinator" />
+
+撤销命令也可能超时。给它分配稳定的撤销操作号，确认撤销成功才退回额度。保留原发券流水，能解释为什么客户曾经看见那张券。
+
+## 局限与取舍
+
+补偿不是时光倒流。短信、外部通知和模型成本很难收回。把不可逆步骤尽量安排在确认之后，为长时间停留在核对状态的工单设置负责人、年龄告警和人工证据入口。
+
+## 后续演进
+
+沿[事务收件箱](/technology/consumer-inbox/)处理重复通知，再到[容灾演练](/technology/failback-drill/)检查跨区接管的未决操作。
+
+<details className="review">
+<summary><small>想一想</small><strong>协调器崩溃后，从第一步重新执行是否安全？</strong></summary>
+
+要从已持久化的步骤和操作号恢复。仅当每一步都能可靠去重且所有外部动作可核对时，重放才有明确语义。已完成步骤应复用原结果。
+
+</details>

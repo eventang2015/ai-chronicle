@@ -1,0 +1,68 @@
+---
+id: "cell-layout"
+name: "Cell Architecture"
+cn: "故障域与单元化架构"
+org: "AWS"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "按共享依赖划分故障域。"
+q: "一家门店打满连接池，其他门店还能接单吗？"
+intro: "按共享依赖划分故障域，估算失区后的容量与租户影响范围。"
+related: ["tenant-placement","bulkhead","regional-dr"]
+source: "https://docs.aws.amazon.com/wellarchitected/latest/reducing-scope-of-impact-with-cell-based-architecture/reducing-scope-of-impact-with-cell-based-architecture.html"
+further: ["单元边界","https://docs.aws.amazon.com/wellarchitected/latest/reducing-scope-of-impact-with-cell-based-architecture/what-is-a-cell-based-architecture.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+门店 A 每晚给历史售后单补摘要，门店 B 白天用助手给在线客户发补偿券。两家有独立权限和预算，但共享数据库连接池。A 的批处理遇到慢查询，B 的小请求连连接都拿不到。数据隔离做对了，故障影响仍然覆盖所有客户。
+
+## 底层原理
+
+### 先问哪个依赖坏了会一起停工
+
+单元化架构把一部分业务对象放到一组有容量上限的资源里。每个单元独立持有入口配额、执行器、队列和数据分区。路由层用稳定映射找到租户归属。一个单元的积压应尽量留在本单元。可用区解决物理故障，单元限制逻辑影响范围，一个单元本身可以横跨多个可用区。
+
+画出依赖图，再逐个移除共享节点。如果所有单元每次请求都同步查询同一个注册中心，控制面故障会同时阻塞全部请求。可本地保留已校验的发布快照，撤权和写入权则要独立验证。多个单元共用同一模型账户时，还需隔离该账户下的并发和速率。
+
+## 业务场景
+
+### 迁移一间门店
+
+假设 A 的流量增长，需要从单元 1 迁到 3。先复制基线并追增量，再停止旧写入、核对最后的任务版本和未结算余额。切换归属时递增路由版本。旧执行器即使仍有缓存，也不能再更新这家门店。最后恢复投递，观察新单元的连接等待和积压年龄。
+
+跨单元查询走独立汇总视图。若每张工单都要同时写三个单元，最慢单元又成为所有请求的依赖。
+
+## 工程实践
+
+每个单元部署在三个区。先按最繁忙的可用区失效估算剩余吞吐，再比较该单元自己的峰值。单位为张每秒。
+
+```ts
+function assess(zones:number[],peak:number){
+ const safe=zones.reduce((a,b)=>a+b,0)-Math.max(...zones);
+ return {safe,shortfall:Math.max(0,peak-safe)};
+}
+console.log([assess([600,600,600],1100),assess([1200,300,300],1100)]);
+```
+
+<ExampleOutput topic="cell-layout" />
+
+两种布局总吞吐都是 1,800。均匀分布剩 1,200，偏斜分布只剩 600。后一种需要削减 500 张每秒或预留更多资源。这个估算假设可用区之间没有其他共享上限。
+
+## 局限与取舍
+
+单元越小，空闲资源越难共享，版本管理和迁移的工作量也越大。为单元设置硬上限，记录按客户数、请求量和收入加权的故障影响。一个大客户可能占据一半业务，只数租户会低估风险。
+
+## 后续演进
+
+从[跨区布置副本](/technology/k8s-rollout/)检查物理隔离，再用[区域恢复目标](/technology/regional-dr/)确定是否需要远端备份。
+
+<details className="review">
+<summary><small>想一想</small><strong>单元 1 过载时能把写请求随机丢给单元 2 吗？</strong></summary>
+
+要先确认数据归属、写入任期和幂等记录。随机分流可能让同一张工单出现两个有效写入者。通常先限制批处理，按明确迁移协议转交归属。
+
+</details>

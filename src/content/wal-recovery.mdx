@@ -1,0 +1,70 @@
+---
+id: "wal-recovery"
+name: "Synchronous Replication"
+cn: "PostgreSQL 复制与恢复证据"
+org: "PostgreSQL"
+date: "2011-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "跟踪 WAL 的写入、刷新与重放位置。"
+q: "备库落后几秒，能确定具体丢了哪几张工单吗？"
+intro: "跟踪 WAL 的写入、刷新与重放位置，用业务受理记录核对复制缺口。"
+related: ["regional-dr","write-fence","consumer-inbox"]
+source: "https://www.postgresql.org/docs/9.1/release-9-1.html"
+further: ["日志与同步复制","https://www.postgresql.org/docs/current/warm-standby.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+主区已向用户返回受理号 R9，备区查询却看不到。工程师报告复制只落后三秒。三秒描述的是某个观测时刻的延迟，无法直接说明 R9 是还没重放、还没送达，还是根本没有提交。
+
+## 底层原理
+
+### 写入、落盘与可见性是不同位置
+
+PostgreSQL 的预写日志 WAL 记录数据变化，日志序列号 LSN 标识日志位置。主库把日志传往备库，备库接收并写入、刷新到持久介质，再由恢复过程重放。接收位置领先于重放位置时，备库查询可能暂时看不到已收到的事务。
+
+异步复制允许主库先回复，再等待远端跟上。同步复制要结合候选同步备库和 synchronous_commit 配置理解。配置了实际同步备库时，on 通常等待其刷新日志，remote_apply 进一步等待重放，代价是把更多网络与执行等待放进提交路径。确认来自哪个区域也很重要。
+
+## 业务场景
+
+### 从日志位置回到业务请求
+
+事故时保存最后可信的提交记录、备库已刷新和已重放位置，先确认比较的是同一日志历史。若只知道字节差，就只能报告日志距离。需要有同一时间轴的业务水位，例如独立保存的受理清单、批次检查点和券中心流水。
+
+假设核对系统已能把几笔事务的提交结束位置映射到工单。备库已刷新至 120，重放至 100。位置 110 的记录可以等待重放再查。位置 140 目前缺乏持久证据，先查归档与原区记录。示例中的整数只是位置缩写。
+
+## 工程实践
+
+分类实验不直接将字节换算成秒，也不把未知判为失败。
+
+```ts
+function classify(commit:number,flushed:number,replayed:number){
+ if(replayed>flushed)throw Error("inconsistent sample");
+ if(commit<=replayed)return "replayed";
+ if(commit<=flushed)return "wait-replay";
+ return "verify-source";
+}
+console.log([90,110,140].map(x=>classify(x,120,100)));
+```
+
+<ExampleOutput topic="wal-recovery" />
+
+需要用正确的提交边界。随手在事务内部查询的当前位置不能证明该事务之后的提交记录已落盘。新主提升后还要跟踪时间线分叉，不能直接比较不同历史上的数字大小。
+
+## 局限与取舍
+
+跨区域同步会增加写延迟，网络分区时写入可能等待。降低同步要求会改变数据丢失风险，应有明确授权和降级记录。复制无法防止误更新传播，保留独立备份与完整日志链并定期试恢复。
+
+## 后续演进
+
+先检查[写入隔离](/technology/write-fence/)，再按[回切演练](/technology/failback-drill/)核对缺失与重复的业务结果。
+
+<details className="review">
+<summary><small>想一想</small><strong>备区看不到工单，可以直接重新发券吗？</strong></summary>
+
+不能。发券可能在主区成功，缺少的是本地结果。按稳定操作号查券中心，恢复缺失流水或进入人工核查，再决定下一步。
+
+</details>

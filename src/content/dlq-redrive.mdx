@@ -1,0 +1,69 @@
+---
+id: "dlq-redrive"
+name: "Dead-Letter Redrive"
+cn: "死信治理与限速回放"
+org: "Amazon SQS"
+date: "2021-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "区分瞬时故障、永久错误和不确定副作用。"
+q: "修好坏消息以后，为什么不能一次性全部回灌？"
+intro: "区分瞬时故障、永久错误和不确定副作用，按剩余容量安排小批量重放。"
+related: ["ordered-events","capacity-drain","retry-budget"]
+source: "https://aws.amazon.com/blogs/compute/introducing-amazon-simple-queue-service-dead-letter-queue-redrive-to-source-queues/"
+further: ["死信回放","https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-configure-dead-letter-queue-redrive.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一批旧工单使用过期字段，消费者每隔几秒就重新读取并失败。新单开始排队。工程师修好解析器后想把两万条死信一次性送回去，供应商却只剩每秒几十次的余量。
+
+## 底层原理
+
+### 死信队列是隔离区
+
+先分类再决定去向。短暂连接错误可在截止时间内退避并加入随机抖动。结构不兼容要保留原始版本并隔离。授权被撤回是业务拒绝，按合同结束。发券结果未知应进入对账流程，不能作为普通失败反复发放。
+
+消息被隔离时保存原操作号、租户、结构版本、首次失败时间、最后原因与尝试次数。死信队列需要可查询、有限的保留期和明确的处理责任。避免复制完整敏感工单。监控最老未解决事件，不能只看主队列是否变短。
+
+## 业务场景
+
+### 重放也会产生新的流量
+
+以 SQS 为例，回放后可能获得新的消息编号与入队时间，并同新消息交错。恢复时先抽取少量可核对的样本，确认新解析器兼容、操作仍被授权、历史效果有记录。再按租户分批放量，实时请求等待升高或冲突率上升时暂停。
+
+每秒稳定完成 500 次，在线流量 420 次，预留 50 次保护余量，只能重放 30 次。若每张死信平均需要两次下游调用，就只有每秒 15 张。
+
+## 工程实践
+
+计算受限的回放速率。这里把多个资源约束简化成一个最紧的下游调用额度。
+
+```ts
+function pace(live:number,calls:number){
+ const spare=Math.max(0,500-live-50);
+ const rate=Math.floor(spare/calls);
+ return {rate,seconds:rate?Math.ceil(20000/rate):null};
+}
+console.log([pace(420,2),pace(460,2)]);
+```
+
+<ExampleOutput topic="dlq-redrive" />
+
+第一组在流量不变时需要 1,334 秒。第二组没有可用速度，应停止放量。若旧任务即将过期，需要与业务方决定取消、延期或增加资源。
+
+## 局限与取舍
+
+有严格前后依赖的消息不能随意移走队头。可冻结单个业务键，继续服务其余分组。修复后按业务版本补齐缺口。人工重新提交时保留原操作号和独立的回放批次号。
+
+## 后续演进
+
+用[积压恢复模型](/technology/capacity-drain/)安排回放，再回到[事务收件箱](/technology/consumer-inbox/)核查保留窗口。
+
+<details className="review">
+<summary><small>想一想</small><strong>死信量降为零可以关闭事故吗？</strong></summary>
+
+还要核对成功、明确拒绝、待对账和重新失败的数量。消息移动成功只说明投递位置发生了变化，业务可能仍未恢复。
+
+</details>

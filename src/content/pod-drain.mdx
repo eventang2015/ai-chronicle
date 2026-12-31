@@ -1,0 +1,69 @@
+---
+id: "pod-drain"
+name: "Pod Termination"
+cn: "探针、优雅停机与任务交接"
+org: "Kubernetes"
+date: "2022-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "区分三类探针和消息领取开关。"
+q: "滚动发布时，运行了一半的 Agent 任务怎么办？"
+intro: "区分三类探针和消息领取开关，给在途任务设定可执行的退出预算。"
+related: ["k8s-rollout","task-lease","service-endpoints"]
+source: "https://kubernetes.io/blog/2022/12/30/advancements-in-kubernetes-traffic-engineering/"
+further: ["配置三类探针","https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+模型供应商短暂返回错误，平台的存活探针也随之失败。编排系统重启所有 Worker，刚刚加载的配置丢失，未确认任务又被重新投递。原本局部的外部故障变成整个平台的重启风暴。
+
+## 底层原理
+
+### 三个探针要回答不同问题
+
+startupProbe 判断初始化是否完成，在成功前保护慢启动过程。readinessProbe 判断现在能否接受服务流量。livenessProbe 判断进程是否需要靠重启恢复。外部短暂限流通常应由调用治理处理，避免全部实例把同一个依赖当作自身存活条件。HTTP 存活端点也不能发现所有业务死锁，必要时结合事件循环和工作进度检测。
+
+终止时，端点更新与节点本地关闭流程可能并行。配置了 preStop 时，它在容器收到常规终止信号前执行，并消耗宽限时间。进程需要处理 SIGTERM、关闭领取开关、拒绝新请求，等待已有工作结束。参阅 [Pod 生命周期](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)。
+
+## 业务场景
+
+### 区分 HTTP 排空与队列停领
+
+助手的查询 API 先把就绪置为失败，在已有连接上也拒绝新工作。另一个拉取消息的 Worker 要主动停止下一次读取，处理已拉取但尚未启动的批次。可完成的任务提交后确认，来不及完成的保存检查点并让接管者恢复。
+
+宽限 30 秒，预停止钩子已占 4 秒，提交与释放连接再留 5 秒，留给计算的时间只有 21 秒。若发券请求处于未知状态，保存操作号并转入核查，不能仅因退出就清空预占。
+
+## 工程实践
+
+下面根据任务阶段选择退出动作。估算值使用保守上界，真实进程仍需要硬超时。
+
+```ts
+function stop(seconds:number,phase:"running"|"unknown"|"committed"){
+ if(phase==="committed")return "ack";
+ if(phase==="unknown")return "persist-operation";
+ return seconds<=30-4-5?"finish":"checkpoint";
+}
+console.log([stop(21,"running"),stop(22,"running"),stop(1,"unknown"),stop(0,"committed")]);
+```
+
+<ExampleOutput topic="pod-drain" />
+
+边界外的任务应尽早保存进度。最后一种如果确认失败，仍可由下一消费者核对已提交记录。不得把退出时的所有在途消息一次性确认。
+
+## 局限与取舍
+
+节点断电时可能没有任何退出回调，强制终止也可能发生在提交过程中。优雅停机降低重复量，正确性依赖外部状态、租约与幂等操作。探针阈值应通过冷启动分布和故障演练调整。
+
+## 后续演进
+
+到[服务发现](/technology/service-endpoints/)理解旧连接，再用[事务收件箱](/technology/consumer-inbox/)检查强制终止后的重复。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么在 preStop 中睡满 30 秒可能让事情更糟？</strong></summary>
+
+它与主进程共享宽限预算。传播等待占满时间后，主进程可能刚收到关闭信号就被迫退出。要给实际提交、关闭和超时处理留下余量。
+
+</details>

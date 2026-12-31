@@ -1,0 +1,72 @@
+---
+id: "service-endpoints"
+name: "EndpointSlice"
+cn: "服务发现、负载均衡与摘流"
+org: "Kubernetes"
+date: "2020-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "沿 Service、EndpointSlice 和连接池追踪实例变化。"
+q: "Pod 已经摘流，为什么仍会收到请求？"
+intro: "沿 Service、EndpointSlice 和连接池追踪实例变化，区分新连接和旧连接。"
+related: ["call-deadlines","pod-drain","breaker"]
+source: "https://kubernetes.io/blog/2020/09/02/scaling-kubernetes-networking-with-endpointslices/"
+further: ["端点状态","https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+平台把模型网关部署为多个 Pod。发布新版本时，控制台显示旧 Pod 已经不再就绪，日志中却还有请求进入。少量长连接承载了大量请求，导致流量分布与副本数不成比例。
+
+## 底层原理
+
+### 从服务名到实际连接
+
+常规 ClusterIP Service 提供稳定虚拟地址。控制器根据选择器维护 EndpointSlice，把后端地址和状态分批表示。数据面根据这些信息转发连接。无头服务可以直接返回端点地址，此时客户端的解析刷新和选择策略更重要。端点分片降低单次变更需要传递的数据量。
+
+新连接路由变化需要传播时间。对已经建立的 TCP 连接，修改 Service 后端并不会自动迁移现有会话。HTTP/2 在一条连接上复用多条流，连接层负载均衡也不会逐条重新选后端。
+
+## 业务场景
+
+### 正在退出的实例如何交接
+
+EndpointSlice 可表示 ready、serving 与 terminating 等条件。一般新请求选未终止且就绪的实例。终止中但仍服务的实例可能还在完成旧工作。具体代理对所有实例都终止时可能有特殊处理，直接观察实际端点与客户端连接。
+
+平台主动摘流时，入口先停止接受新工作，客户端按协议逐步更新连接。存量请求有明确截止时间，未完成的写操作按原操作号恢复。队列消费者还有独立拉取通道，摘掉 HTTP 流量并不会使它自动停止领取。
+
+## 工程实践
+
+教学用客户端对自己观察到的端点快照执行选择。显式排除退出者，在合格实例里优先选择在途请求较少者。
+
+```ts
+type Endpoint={id:string;ready:boolean;closing:boolean;busy:number};
+function pick(pool:Endpoint[]){
+ return pool.filter(p=>p.ready&&!p.closing)
+  .sort((a,b)=>a.busy-b.busy)[0]?.id??"defer";
+}
+const nodes=[{id:"old",ready:true,closing:true,busy:0},
+ {id:"n1",ready:true,closing:false,busy:6},
+ {id:"n2",ready:true,closing:false,busy:2}];
+console.log([pick(nodes),pick(nodes.slice(0,1))]);
+```
+
+<ExampleOutput topic="service-endpoints" />
+
+旧节点即使最空闲也不应被本例选中。没有合格端点时返回延后信号。该函数是客户端策略示意，不能用它推断集群默认的转发算法。
+
+## 局限与取舍
+
+在途数量只是负载近似。长文本请求可能比十个短请求更重。大规模客户端若共享过时的负载视图，会一起涌入同一实例。可比较随机抽样、连接池上限与本地熔断。
+
+## 后续演进
+
+继续看[调用期限](/technology/call-deadlines/)和[优雅停机](/technology/pod-drain/)，把摘流动作延伸到进程内部。
+
+<details className="review">
+<summary><small>想一想</small><strong>排查单 Pod 热点先看哪些数据？</strong></summary>
+
+对照每个实例的连接数、每连接流数、在途 token、端点就绪时间和调用方重连行为。只看 Pod 数与平均 CPU 会掩盖长连接偏斜。
+
+</details>

@@ -1,0 +1,68 @@
+---
+id: "regional-dr"
+name: "Multi-Region DR"
+cn: "跨区域容灾与恢复目标"
+org: "AWS"
+date: "2021-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "拆开 RTO、RPO 和积压清空时间。"
+q: "灾备区已经能接请求，业务就算恢复了吗？"
+intro: "拆开 RTO、RPO 和积压清空时间，选择备份恢复、温备或分区双活。"
+related: ["wal-recovery","write-fence","failback-drill"]
+source: "https://aws.amazon.com/blogs/architecture/disaster-recovery-dr-architecture-on-aws-part-i-strategies-for-recovery-in-the-cloud/"
+further: ["温备架构","https://aws.amazon.com/blogs/architecture/disaster-recovery-dr-architecture-on-aws-part-iii-pilot-light-and-warm-standby/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+主区 A 在 09:00 无法处理工单。B 区的状态页还显示绿色，却没有最新的工具授权，也缺少一部分已受理记录。灾备方案需要事先定义什么叫恢复，否则不同团队会在完全不同的时间宣布成功。
+
+## 底层原理
+
+### 两个目标和一条积压曲线
+
+恢复时间目标 RTO 规定从业务中断到恢复约定服务水平允许花多久。恢复点目标 RPO 描述故障时可容忍的数据回退时间。它们都是目标，演练时还要记录实际中断时长和可证明恢复的数据边界。旧任务清空时间单独计算。
+
+备份恢复主要承担还原与重新配置时间。最小常驻环境保留核心数据服务，其余资源在事故中拉起。温备保留可运行但缩小的系统，切换时扩容。双活让多个区域承接流量，但同一钱包的并发写入仍需全局协调，或按租户划分唯一写区。
+
+## 业务场景
+
+### 按业务能力定义恢复线
+
+本例给在线工单设置 120 秒恢复目标，允许摘要投影回退 5 秒。发券和账本需要独立核对全部已确认结果，不能因为投影达标就允许再次发券。灾时可以先恢复查询与受理，冻结未决操作，分别披露受限服务和完整服务恢复时刻。
+
+假设检测用 15 秒。随后旧区隔离用 25 秒，备区准备并行用 40 秒。两者都完成后还需 30 秒核验与 10 秒流量切换。关键路径是 95 秒。如果存在未核实的复制缺口，95 秒只能算计划下界。
+
+## 工程实践
+
+下面把串行阶段与并行阶段分别计算。缺少连续恢复点时明确返回未知。
+
+```ts
+function assess(prepare:number,gap:number|null){
+ const seconds=15+Math.max(25,prepare)+30+10;
+ return {seconds,timeOK:seconds<=120,dataOK:gap===null?null:gap<=5};
+}
+console.log([assess(40,3),assess(80,2),assess(40,null)]);
+```
+
+<ExampleOutput topic="regional-dr" />
+
+第二组即使恢复点合格，时间也超标。第三组要继续找证据。一个探针成功只能证明某个接口响应过，演练结束前要用测试租户完成一次真实业务路径。
+
+## 局限与取舍
+
+副本会传播误删除，备份和按时间点恢复仍有必要。还要核对备区容量、配额、数据驻留、依赖服务、发布版本及授权配置。灾备环境长期无人使用时，配置漂移本身就会延长恢复。
+
+## 后续演进
+
+沿[数据库复制证据](/technology/wal-recovery/)和[旧主隔离](/technology/write-fence/)决定是否能开放写入。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能把数据库提升到主库的时刻直接作为 RTO 实测值？</strong></summary>
+
+应用可能仍连着旧地址，消息没有恢复，权限缺失或写入仍被冻结。要以预先约定的用户可见业务指标持续恢复为准。
+
+</details>

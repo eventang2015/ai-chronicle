@@ -1,0 +1,68 @@
+---
+id: "failback-drill"
+name: "Failback Drill"
+cn: "回切、对账与容灾演练"
+org: "AWS"
+date: "2021-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "从冻结旧主到重建副本。"
+q: "原区域恢复在线，什么时候可以把流量切回去？"
+intro: "从冻结旧主到重建副本，按业务证据判断恢复是否达标，复盘不可逆操作。"
+related: ["regional-dr","write-fence","platform-trace"]
+source: "https://aws.amazon.com/blogs/architecture/implementing-multi-region-disaster-recovery-using-event-driven-architecture/"
+further: ["时间点恢复","https://www.postgresql.org/docs/current/continuous-archiving.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+B 区接管后运行了两小时，期间已经结算几千张新单。A 区恢复联网，旧负载均衡器也重新通过健康检查。如果此刻自动把写请求切回去，A 可能既没有两小时内的新数据，又会重新执行旧队列里的命令。
+
+## 底层原理
+
+### 回切是一次新的受控迁移
+
+先保持 A 隔离，保存旧数据用于核对，记录时间线和分歧点。以当前权威区 B 为准，判断能否安全重新同步，否则从已验证的基线重新建副本并追日志。时间点恢复需要可用的基础备份和连续日志，先在隔离环境验证恢复链。不要让恢复出的旧调度器自行开始发消息。
+
+把受理清单与运行表按租户、请求号核对，把外部发券记录与结算表按操作号核对，把仍被冻结的余额与未完成步骤核对。区分已发未记、已记未发、相同编号不同金额。恢复缺失证据后才能判断某张单可否再执行。
+
+## 业务场景
+
+### 一份可复现的演练脚本
+
+选用隔离的演练租户。先保存一笔成功结算、一笔发券成功但本地未知、一笔仍排队的请求。模拟 A 失联，检查未隔离前 B 拒绝写入。在 B 接管后注入旧任期请求和重复消息，核对一张券、一笔账和一条可解释的拒绝记录。
+
+准备回切时冻结 B 的新写入，等最后一段日志赶齐，完成对账并确认 A 容量。隔离 B 后授予 A 新任期，从小流量恢复，逐步撤掉临时限额。出现差异就保持当前唯一权威，重新评估，不能把两个区一起放开。
+
+## 工程实践
+
+用显式条件评估回切许可。各项应由独立的演练证据支持，缺一项就列出阻塞原因。
+
+```ts
+function check(lag:number,unresolved:number,fenced:boolean,capacity:boolean){
+ return [lag!==0?"catch-up":"",unresolved!==0?"reconcile":"",
+ !fenced?"fence-old":"",!capacity?"capacity":""].filter(Boolean);
+}
+console.log([check(0,2,false,true),check(0,0,true,true)]);
+```
+
+<ExampleOutput topic="failback-drill" />
+
+第一组复制追平仍有两项阻塞。第二组返回空清单，表示这四项必要条件通过，仍需确认路由、依赖授权与业务探测。记录每个阶段的开始与结束才能复盘关键路径。
+
+## 局限与取舍
+
+演练要标明覆盖范围。进程内状态机能验证决策顺序，不能证明真实网络隔离、备份完整或跨区吞吐。复盘应记录目标与实测差距、异常样本、修复责任和下一次验证方法。
+
+## 后续演进
+
+到[高可用实验室](/availability/)切换隔离和数据条件，再回到[单元化架构](/technology/cell-layout/)思考如何缩小下次故障范围。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么回切之后需要新的任期，不能继续用 A 原来的 41？</strong></summary>
+
+原区中可能还有携带 41 的延迟命令。复用任期会把它们重新变成合法写入。回切后使用更高代次，并保留跨任期的业务去重记录。
+
+</details>

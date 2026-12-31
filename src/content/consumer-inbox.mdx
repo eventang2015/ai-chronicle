@@ -1,0 +1,78 @@
+---
+id: "consumer-inbox"
+name: "Transactional Inbox"
+cn: "事务收件箱与幂等消费"
+org: "PostgreSQL"
+date: "2016-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "让消费记录、业务变化与后续事件共用事务。"
+q: "扣款已提交，消息再次投递时该查哪个编号？"
+intro: "让消费记录、业务变化与后续事件共用事务，处理并发、重放和保留窗口。"
+related: ["outbox-relay","redis-streams","ordered-events"]
+source: "https://www.postgresql.org/docs/9.5/release-9-5.html"
+further: ["冲突处理","https://www.postgresql.org/docs/current/sql-insert.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+发件箱解决业务提交后忘记发消息的问题。另一端仍可能遇到结算已完成、确认尚未送达就进程退出。队列重新分配后，消费者需要证明本次业务效果是否已经提交。
+
+## 底层原理
+
+### 去重记录与业务效果共享提交点
+
+生产端为同一逻辑操作保留稳定编号。消费端按租户、消费职责和逻辑操作号建唯一约束。相同事件可以同时触发财务和搜索索引更新，二者应各有一份处理记录。若重放时消息队列换了传输编号，业务键仍然不变。
+
+在 PostgreSQL 里先插入 inbox，使用 ON CONFLICT DO NOTHING RETURNING 判断当前事务是否赢得处理权。赢者检查订单状态、写账本并登记下一条发件箱记录。任何一步失败必须回滚整个事务。遇到冲突时，读已提交隔离下可在下一条语句核对原记录与输入摘要，不一致应隔离调查。
+
+## 业务场景
+
+### 同一消息同时到达两个消费者
+
+消费者甲插入成功但尚未提交，乙会在唯一性检查中等待。甲回滚后乙可以继续插入，甲提交后乙走核对路径。这比先查询再写入多了一道并发保护。若先单独提交收件箱，再尝试扣款，扣款失败后所有重试都会误以为任务已经完成。
+
+下面的 SQL 是事务中的第一条写入。主键覆盖 tenant、handler、operation_id。只有返回行时才执行后续结算，更新受影响行数不符合预期时抛错回滚。
+
+```sql
+INSERT INTO inbox(tenant, handler, operation_id, payload_ref)
+VALUES ($1, 'settle', $2, $3)
+ON CONFLICT (tenant, handler, operation_id) DO NOTHING
+RETURNING operation_id;
+```
+
+## 工程实践
+
+用一张已提交记录表演示消费者对冲突的分类。实际事务和约束可在[本地演练](/availability/#source)中运行。
+
+```ts
+const history=new Map<string,number>();
+function receive(tenant:string,op:string,points:number){
+ const key=JSON.stringify([tenant,"settle",op]);
+ if(history.has(key))return history.get(key)===points?"duplicate":"conflict";
+ history.set(key,points);
+ return "apply";
+}
+console.log([receive("A","R9",8),receive("A","R9",8),receive("A","R9",9),receive("B","R9",8)]);
+```
+
+<ExampleOutput topic="consumer-inbox" />
+
+业务编号相同而金额不同必须报警，不能返回一个看似成功的重复结果。真实摘要应覆盖币种、收款方、金额与操作类型等语义字段。
+
+## 局限与取舍
+
+去重窗口至少覆盖允许的最晚重放。财务流水可以保留长期唯一键。收件箱只能保护本地事务，远端发券仍要传递操作号并核对结果。
+
+## 后续演进
+
+继续看[顺序与缺口](/technology/ordered-events/)，解决两个不同操作乱序到达的问题。
+
+<details className="review">
+<summary><small>想一想</small><strong>先确认队列再提交事务能减少重复，为什么仍不可取？</strong></summary>
+
+确认后进程可能在提交前退出，队列已无待确认项，数据库又没有效果。应先提交业务结果，再允许传输层重复并用持久记录消除重复效果。
+
+</details>

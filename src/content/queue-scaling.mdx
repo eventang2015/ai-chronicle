@@ -1,0 +1,70 @@
+---
+id: "queue-scaling"
+name: "Horizontal Pod Autoscaler"
+cn: "队列驱动的弹性伸缩"
+org: "Kubernetes"
+date: "2021-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "将排队时间目标换成有效吞吐。"
+q: "CPU 只有一成，积压却持续增长，该扩多少个 Pod？"
+intro: "将排队时间目标换成有效吞吐，检查外部指标、扩容延迟与供应商配额。"
+related: ["capacity-drain","k8s-rollout","rate-limit"]
+source: "https://kubernetes.io/blog/2021/12/07/kubernetes-1-23-release-announcement/"
+further: ["HPA 控制算法","https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+每台 Worker 同时发出多次模型请求，大部分时间都在等网络。CPU 只有 10%，最老工单却等了三分钟。以 CPU 为唯一信号的扩容策略看不到这类等待。
+
+## 底层原理
+
+### 伸缩控制器读取什么信号
+
+水平自动伸缩器 HPA 周期性读取指标，再更新目标工作负载的副本数。直观估算是当前副本数乘当前指标与目标之比，结果向上取整。真实控制还处理容差、尚未就绪的副本、缺失指标和稳定窗口。多个指标共同使用时通常选择较大的建议值。
+
+队列深度属于外部信号，需要指标适配器向集群提供。以全局可领取数量配合每 Pod 的 AverageValue 为例，8,000 张等待，每份目标 200 张，理想结果约 40 份。不要把全局总量既当作每实例指标，又额外乘一次当前副本数。生产前核对单位和聚合标签。
+
+## 业务场景
+
+### 从时限反推需要多少副本
+
+当前积压 24,000 张，期望 60 秒消化，同时每秒新增 600 张。需要每秒完成 1,000 张。每 Pod 稳定完成 50 张，至少需要 20 个。若模型只允许每秒 800 张，增加副本也不能兑现 60 秒目标。
+
+采样、拉取镜像与就绪都有延迟。已知整点会到期的大批量任务适合提前预热。降容时维持观察窗口，避免刚完成一次批次就终止仍握有消息的 Worker。
+
+## 工程实践
+
+假设扩容准备期内已有副本只能跟上新流量，积压保持不变。计算剩余时间需要的稳态吞吐。
+
+```ts
+function plan(delay:number,limit:number){
+ const window=60-delay;
+ if(window<=0)return null;
+ const demand=600+24000/window;
+ return {pods:Math.ceil(demand/50),possible:demand<=limit};
+}
+console.log([plan(0,1200),plan(30,1200),plan(0,800)]);
+```
+
+<ExampleOutput topic="queue-scaling" />
+
+若启动占去 30 秒，需求变成每秒 1,400 张，28 个副本也会受 1,200 的限制。控制器需要把不可行状态暴露给调度器，暂停低优先级流量或重新协商时限。
+
+## 局限与取舍
+
+区分等待、执行中、延迟重试与死信。把明天才可执行的任务计入当前积压会导致长期过度扩容。监控指标断流，避免将未知值当成零。为数据库连接和模型账户设置总并发硬上限。
+
+## 后续演进
+
+在[积压恢复](/technology/capacity-drain/)比较副本瓶颈和共享配额，回到[部署策略](/technology/k8s-rollout/)检查集群能否容纳新副本。
+
+<details className="review">
+<summary><small>想一想</small><strong>每个 Pod 都报告同一条全局队列深度，直接求和会怎样？</strong></summary>
+
+副本越多，重复计数越多，控制器可能持续扩容。按队列从权威来源读取，或先按队列去重再对不同分区求和。
+
+</details>

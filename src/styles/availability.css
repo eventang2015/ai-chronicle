@@ -1,0 +1,281 @@
+.ha h1 {
+  margin-bottom: 14px;
+}
+.ha p,
+.ha li {
+  color: var(--sub);
+  line-height: 1.8;
+}
+.ha a,
+.ha article summary {
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ha-links,
+.ha-line,
+.ha-budget span,
+.ha-settings label,
+.ha-report {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ha-links {
+  justify-content: flex-start;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  margin: 18px 0 22px;
+}
+.ha small {
+  font-size: 13px;
+  color: var(--sub);
+}
+.ha-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--rule);
+}
+.ha-tabs button {
+  font-size: 15px;
+  font-weight: 650;
+  padding: 15px 0;
+  justify-content: center;
+  border-bottom: 3px solid transparent;
+}
+.ha-tabs button[aria-pressed="true"] {
+  color: var(--blue);
+  background: linear-gradient(transparent, var(--tint));
+  border-color: var(--blue);
+}
+
+.ha-console {
+  display: grid;
+  grid-template-columns: minmax(0, 0.83fr) minmax(0, 1.17fr);
+  border: 1px solid var(--rule);
+  border-radius: 15px;
+  margin: 18px 0 32px;
+  overflow: hidden;
+}
+.ha-console aside,
+.ha-panel {
+  padding: 24px;
+}
+.ha-console aside {
+  background: var(--surface);
+  border-right: 1px solid var(--rule);
+}
+.ha-row,
+.ha-switches,
+.ha-metrics {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ha-console button,
+.ha-console b {
+  color: var(--blue);
+}
+.ha-console button,
+.ha-switches,
+.ha-sliders,
+.ha-tip {
+  font-size: 14px;
+}
+.ha-switches {
+  gap: 6px 14px;
+  justify-content: flex-start;
+  margin: 18px 0;
+}
+.ha-switches label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ha input {
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.ha input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+}
+.ha input[type="range"] {
+  display: block;
+  width: 100%;
+  height: 23px;
+  margin-top: 5px;
+}
+.ha :is(input, button, summary):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.ha-sliders {
+  display: grid;
+  gap: 14px;
+}
+.ha-sliders label {
+  min-width: 0;
+}
+.ha-sliders b {
+  font-variant-numeric: tabular-nums;
+}
+.ha-verdict {
+  background: #11203b;
+  padding: 16px 18px;
+  border-radius: 10px;
+}
+.ha-verdict small {
+  color: #c8dafc;
+}
+.ha-verdict strong {
+  color: #76ecc5;
+}
+.ha-verdict .ha-alert {
+  color: #ffd184;
+}
+.ha-verdict p {
+  color: #edf4ff;
+  font-size: 14px;
+  margin-top: 8px;
+  min-height: 3.6em;
+}
+.ha-metrics {
+  margin: 18px 0;
+}
+.ha-metrics b {
+  display: block;
+  font: 600 21px/1.5 var(--mono);
+}
+.ha-chart {
+  padding-top: 15px;
+  border-top: 1px solid var(--rule);
+}
+.ha-chart svg {
+  display: block;
+  margin: 10px auto 2px;
+  width: 100%;
+  max-height: 156px;
+}
+.ha-chart input[type="range"] {
+  margin-top: 0;
+}
+.ha-tip {
+  margin-top: 16px;
+}
+.ha article h2 {
+  margin: 36px 0 12px;
+}
+.ha details {
+  border-top: 1px solid var(--rule);
+}
+.ha summary {
+  cursor: pointer;
+}
+
+.ha article {
+  max-width: 800px;
+  margin: 45px auto;
+}
+.ha article p,
+.ha article li {
+  margin: 14px 0;
+}
+.ha article ol {
+  padding-left: 1.4em;
+}
+.ha article strong {
+  color: var(--text);
+}
+.ha pre {
+  overflow: auto;
+  max-width: 100%;
+  font: 14px/1.7 var(--mono);
+  border-radius: 10px;
+  padding: 16px;
+}
+.ha article summary {
+  padding: 14px 0;
+}
+
+@media (max-width: 980px) {
+  .ha-console aside,
+  .ha-panel {
+    padding: 16px;
+  }
+}
+@media (max-width: 800px) {
+  .ha-console {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ha-console aside {
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .ha-sliders {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 18px;
+  }
+}
+@media (max-width: 600px) {
+  .ha h1 {
+    font-size: 8vw;
+  }
+  .ha-links {
+    gap: 8px 14px;
+    margin: 14px 0;
+  }
+  .ha a,
+  .ha small,
+  .ha pre,
+  .ha-tabs button,
+  .ha article summary,
+  .ha-switches,
+  .ha-sliders,
+  .ha-console button {
+    font-size: 12px;
+  }
+  .ha-tabs button {
+    padding: 12px 0;
+  }
+  .ha-console aside,
+  .ha-panel,
+  .ha-verdict {
+    padding: 12px;
+  }
+  .ha-console {
+    margin: 12px 0;
+  }
+  .ha-row,
+  .ha-metrics {
+    gap: 4px;
+  }
+  .ha-switches {
+    margin: 12px 0;
+  }
+  .ha-sliders {
+    gap: 6px 14px;
+  }
+  .ha-sliders .ha-row {
+    display: block;
+  }
+  .ha-sliders b {
+    display: block;
+  }
+  .ha input[type="range"] {
+    margin-top: 0;
+  }
+  .ha-metrics b {
+    font-size: 16px;
+  }
+  .ha-chart .ha-row {
+    font-size: 13px;
+  }
+  .ha h2 {
+    font-size: 21px;
+  }
+}

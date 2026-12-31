@@ -1,0 +1,71 @@
+---
+id: "write-fence"
+name: "Fencing Token"
+cn: "写入隔离、租约与脑裂防护"
+org: "Google Chubby"
+date: "2006-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "用单调递增的任期限制旧写入。"
+q: "主区断网后又恢复，旧进程还能提交账单吗？"
+intro: "用单调递增的任期限制旧写入，区分仲裁、租约与存储侧校验。"
+related: ["task-lease","wal-recovery","regional-dr"]
+source: "https://research.google/pubs/the-chubby-lock-service-for-loosely-coupled-distributed-systems/"
+further: ["主备切换","https://www.postgresql.org/docs/current/warm-standby-failover.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+A 区执行器暂停后失去租约，B 区接管。几秒后 A 恢复运行，仍握着一条尚未发出的扣费命令。网络超时只能说明暂时没有响应，无法证明对方已经停止写入。
+
+## 底层原理
+
+### 谁在最后一道写入边界检查任期
+
+仲裁服务决定某个资源的当前持有者，并为每次重新授予生成单调增加的任期。三成员多数派需要两票，任意两个多数派至少有一个共同成员。还需依靠正确的共识协议、持久状态和投票规则，单纯统计健康检查通过数不能代替仲裁。
+
+持有者每次提交都携带任期。实际存储或受保护网关在同一原子操作中检查资源、任期和写入前提。新任期要先在权威写入边界生效，再允许新执行者工作。旧持有者即使尚未观察到失效，也会被资源拒绝。这种隔离令牌常称为 fencing token。
+
+## 业务场景
+
+### 区域切换不能只依赖数据库里的一列
+
+若 A、B 各有一个可独立写的数据库，A 仍可能看见旧任期 41。仅在 B 更新为 42 不会自动阻止 A。需先通过可验证的基础设施或存储控制隔离旧主写入，检查外部工具通道，再由唯一授权路径开放新写入。缺少证据时维持只读。
+
+即使旧写入都被拦住，任期 41 期间可能已经发过券。任期保护写入者资格，业务操作号保护同一意图不重复生效，两者需要同时存在。
+
+## 工程实践
+
+在单一权威存储上模拟条件提交。先安装任期 42，随后收到旧主、新主和重复的新主请求。
+
+```ts
+const authority={owner:"B",epoch:42};
+const applied=new Set<string>();
+function submit(owner:string,epoch:number,id:string){
+ if(owner!==authority.owner||epoch!==authority.epoch)return "fenced";
+ if(applied.has(id))return "duplicate";
+ applied.add(id);return "committed";
+}
+console.log([submit("A",41,"R9"),submit("B",42,"R9"),submit("B",42,"R9")]);
+```
+
+<ExampleOutput topic="write-fence" />
+
+真实实现可在同一事务锁定资源归属行、校验任期再写唯一流水。归属切换也要竞争同一把锁。先读任期、释放锁、随后无条件写入会留下竞态。
+
+## 局限与取舍
+
+只接受幂等键的外部服务未必支持任期。限制旧区的外部调用能力并保留审计证据。若无法证明隔离成功，宁可暂停高风险操作，保留不产生副作用的查询能力。
+
+## 后续演进
+
+在[回切演练](/technology/failback-drill/)把 B 切回 A 时再递增一次任期，比较[任务租约](/technology/task-lease/)的局部责任。
+
+<details className="review">
+<summary><small>想一想</small><strong>任期能否用机器的当前时间戳代替？</strong></summary>
+
+时钟回拨、不同机器偏差和并发发放都可能破坏顺序。需要由同一个可信授权机制提供可持久恢复且不会倒退的代次。
+
+</details>

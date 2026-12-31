@@ -1,0 +1,69 @@
+---
+id: "ordered-events"
+name: "Message Groups"
+cn: "消息分区、顺序与缺口恢复"
+org: "Amazon SQS"
+date: "2016-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "以租户与工单划分顺序范围。"
+q: "取消事件先到，迟来的执行消息会让工单复活吗？"
+intro: "以租户与工单划分顺序范围，按业务版本识别重复、缺口和冲突。"
+related: ["consumer-inbox","dlq-redrive","redis-streams"]
+source: "https://aws.amazon.com/blogs/aws/new-for-amazon-simple-queue-service-fifo-queues-with-exactly-once-delivery-deduplication/"
+further: ["FIFO 分区","https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/high-throughput-fifo.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+工单 R9 先批准、后取消。两个转发进程各拿一批发件箱记录，取消先发到队列。即使队列严格按发送顺序交付，消费者看到的也可能与数据库提交顺序相反。去重只能判断某个操作是否处理过，无法证明前置步骤都已发生。
+
+## 底层原理
+
+### 把顺序限制在需要它的范围
+
+按租户与工单号选择消息组，同一张单的状态变化需要顺序，不同单可以并行。Amazon SQS FIFO 的消息组提供了一个例子。分组并不会修复生产端乱序，也不会阻止消费者把同一批次中的操作并发完成。
+
+由权威写入者在更新工单时递增业务版本，并在同一事务写入事件。投影端保存已经连续应用到的版本。下一版可以应用，更高的版本代表缺口，较低的版本需要核对历史身份。该方法要求订阅者看到完整版本流，过滤掉中间事件时要另设订阅序号。
+
+## 业务场景
+
+R9 当前为第 4 版。先收到第 6 版取消，将其持久化到待补区并触发按版本补查。第 5 版批准到达后，投影可以连续追到第 6 版。外部发券执行器必须再检查最新权威状态，不能因为刚刚回放了历史批准事件就给已取消的订单发券。
+
+若始终等不到第 5 版，可以用带版本的权威快照重建展示投影。涉及结算的流水需要逐笔核对，不能简单跳过。
+
+## 工程实践
+
+示例只重建只读投影。相同版本携带不同事件时应在入缓冲区前核对身份，此处假设已经验证。
+
+```ts
+let version=4;
+const pending=new Set<number>();
+function project(v:number){
+ if(v>version)pending.add(v);
+ while(pending.delete(version+1))version++;
+ return version;
+}
+console.log([6,6,5,4,7].map(project));
+```
+
+<ExampleOutput topic="ordered-events" />
+
+前两次都停在 4，补齐后直接到 6。若等待区只在内存里就提前确认，重启会丢掉第 6 版。持久化待补记录、标记缺口与确认顺序需要共同设计。
+
+## 局限与取舍
+
+一个热门租户使用单组可能拖慢全部工单，改为工单粒度后又不能保证租户钱包的跨单顺序。钱包余额仍应使用自己的事务条件约束。限制等待区大小、最老缺口和补查次数。
+
+## 后续演进
+
+进入[死信回放](/technology/dlq-redrive/)考虑旧事件重新混入实时流的情况。
+
+<details className="review">
+<summary><small>想一想</small><strong>用事件时间戳代替版本有什么问题？</strong></summary>
+
+机器时钟可能漂移，两次写入也可能同毫秒发生。时间戳不保证与提交顺序一致，且无法直接判断是否缺了一个版本。
+
+</details>

@@ -1,0 +1,118 @@
+---
+import Layout from "../components/Layout.astro";
+import { AvailabilityLab } from "../components/AvailabilityLab";
+import { Code } from "astro:components";
+import demo from "../../examples/availability/demo.ts?raw";
+import server from "../../examples/availability/server.ts?raw";
+import manifest from "../../examples/availability/k8s.yaml?raw";
+import forecast from "../availability.ts?raw";
+---
+
+<Layout
+  title="跨区容灾实验室"
+  desc="模拟企业 Agent 平台主区失联后的写入隔离、恢复点核对和百万任务积压。附带 TypeScript 演练与 Kubernetes 清单。"
+  page="lab"
+>
+  <section class="wrap inner ha">
+    <div class="eyebrow">HIGH AVAILABILITY　/　REGION FAILOVER</div>
+    <h1>跨区容灾实验室</h1>
+    <p>
+      09:00
+      主区失联。一笔发券请求没有回执，另有一百万张摘要单等待处理。备区什么时候能接单？调大副本数，能在十分钟内清完积压吗？
+    </p>
+    <nav class="ha-links" aria-label="高可用实验导航">
+      <a href="/paths/#availability">学习路线 ↗</a>
+      <a href="#guide">实验指南 ↓</a>
+      <a href="#math">计算原理 ↓</a>
+      <a href="#source">源码与部署 ↓</a>
+    </nav>
+    <AvailabilityLab client:load />
+    <article>
+      <h2 id="guide">先判断能不能写，再判断能不能追平</h2>
+      <ol>
+        <li>
+          <strong>旧主未隔离。</strong>
+          观察切换暂停时的说明。即使备区准备完成，旧进程仍可能提交。勾选「已隔离
+          A 区写入」模拟取得隔离证据。实际接管还要在权威存储安装更高的
+          <a href="/technology/write-fence/">写入任期</a>。
+        </li>
+        <li>
+          <strong>复制落后。</strong>把投影回退从 12 秒调到 5
+          秒。为什么仍有阻塞？投影满足恢复点目标，不代表已发券的结果可以丢弃。按原操作号查到券号、核对本地流水后，再勾选「发券已对账」。
+        </li>
+        <li>
+          <strong>积压失控。</strong>
+          先把执行副本调到最大，再调高模型配额。对比两次调整后的净消化速度。用图下的滑块查看不同分钟剩下多少任务。
+        </li>
+        <li>
+          <strong>确认回切条件。</strong>
+          主区恢复后先保持隔离，补齐备区接管期间的新提交，再按
+          <a href="/technology/failback-drill/">回切清单</a>
+          验证写入权、账本和外部操作。
+        </li>
+      </ol>
+      <h2 id="math">一百万张工单的两只时钟</h2>
+      <p>
+        <strong>恢复受理。</strong>本例采用温备。检测 15
+        秒，旧区隔离与备区准备并行，取 25 秒与准备时间的较大值，再加 30
+        秒核验、10 秒切流。默认共 95
+        秒。若关键条件缺失就不报告完成时间。这里假设所有条件满足后，在切流前授予唯一写入权。
+      </p>
+      <p>
+        <strong>清空积压。</strong>以接管时刻为起点，固定有 100
+        万张待处理摘要。每个副本每秒最多尝试 50
+        次，总尝试还受共享配额约束。每百张额外尝试 20 次时，平均每张要 1.2
+        次。用较小的尝试上限除以 1.2，向下取整，再减去新增流量。
+      </p>
+      <p>
+        默认每秒 2,400 次尝试，完成 2,000 张，新增 1,000 张，净消化 1,000
+        张。十分钟后还剩 40 万张，接管后第 1,000 秒清零。若想缩短到 600
+        秒，每秒至少要净消化 1,667
+        张。图中按固定速率推算，实际还受预热、长尾任务与分片偏斜影响。
+      </p>
+      <p>
+        演练把两类业务放在同一个恢复门槛下。生产中可以先恢复不产生副作用的查询和摘要，把未决发券单独冻结。
+        <a href="/technology/regional-dr/">恢复时间目标与恢复点目标</a>
+        应按业务分别制定。
+      </p>
+      <h2 id="source">本地验证与 Kubernetes 部署</h2>
+      <p>
+        使用 Node.js 26，在仓库根目录运行第一条命令。它在 SQLite
+        中验证旧主拒写、登记后回滚、重投和金额冲突，再分批领取一百万个合成编号。第二条启动独立的
+        HTTP 演练服务。
+      </p>
+      <Code
+        lang="bash"
+        code={"npm run demo:availability\nnode examples/availability/server.ts"}
+      />
+      <p>
+        访问本机 8080 端口的 /plan
+        查看默认测算。服务收到结束信号时停止接新工作，保留已接收请求的完成时间。展开下方文件，按启动、就绪、存活和退出的顺序核对探针。
+      </p>
+      <details>
+        <summary>demo.ts · 收件箱事务与百万任务分片</summary>
+        <Code lang="ts" code={demo} />
+      </details>
+      <details>
+        <summary>availability.ts · 恢复门槛和容量公式</summary>
+        <Code lang="ts" code={forecast} />
+      </details>
+      <details>
+        <summary>server.ts · 探针、在途请求和停止接单</summary>
+        <Code lang="ts" code={server} />
+      </details>
+      <details>
+        <summary>k8s.yaml · Deployment、Service 和 PDB</summary>
+        <Code lang="yaml" code={manifest} />
+      </details>
+      <p>
+        网页仅在本地计算。示例服务不访问真实模型，SQLite
+        也不模拟跨区共识。镜像准备、集群前提和验证命令见
+        <a href="https://github.com/eventang2015/ai-chronicle/tree/main/examples/availability">
+          GitHub 部署说明 ↗
+        </a>
+        。
+      </p>
+    </article>
+  </section>
+</Layout>

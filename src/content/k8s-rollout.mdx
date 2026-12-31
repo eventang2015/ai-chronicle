@@ -1,0 +1,69 @@
+---
+id: "k8s-rollout"
+name: "Topology Spread"
+cn: "Kubernetes 部署与可用区分散"
+org: "Kubernetes"
+date: "2020-05"
+kind: "工程实践"
+category: "工程系统"
+headline: "从 Deployment、拓扑约束和中断预算推导发布期间的可用容量。。"
+q: "三个副本是否真能扛住一个可用区故障？"
+intro: "从 Deployment、拓扑约束和中断预算推导发布期间的可用容量。"
+related: ["pod-drain","queue-scaling","cell-layout"]
+source: "https://kubernetes.io/blog/2020/05/introducing-podtopologyspread/"
+further: ["部署策略","https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+三个 Worker 都显示 Running，一台宿主机维护后却同时离线。副本数说明有多少份进程，不能解释这些进程共享了哪些电源、网络和存储。部署设计要同时回答放在哪里、怎样更新和丢掉一个区还能处理多少请求。
+
+## 底层原理
+
+### 把声明式对象连成一条链
+
+Deployment 声明期望模板，发布时通过新旧 ReplicaSet 调整 Pod 数。Service 用稳定标签选择就绪后端，发布版本号不应成为两个版本无法同时匹配的必需条件。requests 用于调度资源核算，limits 约束使用上限。只有镜像变更且新副本真的就绪，旧副本退出才不会提前损失容量。
+
+拓扑分散约束按标签选择本组 Pod，按 topology.kubernetes.io/zone 计算符合条件的域。maxSkew 限制偏斜。DoNotSchedule 可以阻止不符合规则的放置，却不会凭空创造第三个可用区。核对节点标签、亲和条件和资源余量。还要评估同区内是否集中在一台节点。
+
+## 业务场景
+
+### 发布预算和维护预算各管一件事
+
+以三个副本为例，滚动更新设置 maxUnavailable 为 0、maxSurge 为 1，意味着先争取多起一个就绪副本。没有空余资源时发布会卡住，应观察 Pending 原因。旧 Pod 终止期间仍可能占用资源，预算要覆盖排空期。
+
+PodDisruptionBudget 简称 PDB。minAvailable 设为 2，主要约束通过驱逐接口发起的自愿中断，不能阻止机房故障，也不能代替 Deployment 自己的更新策略。详见[中断管理](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/)。
+
+## 工程实践
+
+用一个保守筛选器核对可用区分布和额外容量。假设每份副本每秒能完成 100 张，峰值为 180。
+
+```ts
+function layout(zones:number[],spare:number){
+ const total=zones.reduce((x,y)=>x+y,0);
+ const after=(total-Math.max(...zones))*100;
+ return {after,zoneLoss:after>=180,surge:spare>=1};
+}
+console.log([layout([1,1,1],0),layout([2,1,0],1)]);
+```
+
+<ExampleOutput topic="k8s-rollout" />
+
+第一组扛得住单区损失，但没有额外发布槽位。第二组能滚动发布，丢失最大区后却只剩每秒 100 张。两种能力必须分开检验。
+
+## 局限与取舍
+
+严格约束可能让灾时扩容长期等待。设置明确的降级条件，按实际集群版本检查调度行为。发布时先保持数据库和消息结构向后兼容，待旧消费者退出再移除旧字段。
+
+## 后续演进
+
+在[演练源码](/availability/#source)查看 Deployment、Service 与 PDB，再用[探针与停机](/technology/pod-drain/)检查应用生命周期。
+
+<details className="review">
+<summary><small>想一想</small><strong>把副本数从三改成六，就能把吞吐翻倍吗？</strong></summary>
+
+需要确认节点可调度、各区负载均衡、数据库连接池和供应商额度都有余量。若所有副本共享每秒 200 次的配额，继续扩容只会增加争用。
+
+</details>

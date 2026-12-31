@@ -118,6 +118,11 @@ export function Study() {
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        {route.id === "availability" && (
+          <a className="sim-cta" href="/availability/">
+            演练跨区接管与百万积压 ↗
+          </a>
+        )}
         {route.id === "platform" && (
           <a className="sim-cta" href="/platform/">
             重放工单与账本 · 企业 Agent 平台实验室 ↗

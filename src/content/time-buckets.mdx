@@ -1,0 +1,75 @@
+---
+id: "time-buckets"
+name: "Distributed Scheduling"
+cn: "百万级定时任务与分片调度"
+org: "Amazon EventBridge"
+date: "2022-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "按到期时间和虚拟分片组织任务。"
+q: "一百万个任务在整点到期，怎样避免扫描全表？"
+intro: "按到期时间和虚拟分片组织任务，用索引、批量领取与版本控制限制每次扫描量。"
+related: ["pg-claims","fair-scheduler","capacity-drain"]
+source: "https://aws.amazon.com/blogs/compute/introducing-amazon-eventbridge-scheduler/"
+further: ["分区裁剪","https://www.postgresql.org/docs/current/ddl-partitioning.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一百万家门店预约同一时间生成摘要。给每条预约设置一个进程内计时器，重启后就要恢复全部计时器。每秒扫描一次所有未来任务，又会让数据库的大部分工作花在尚未到期的数据上。
+
+## 底层原理
+
+### 将何时到期、归谁处理、允许执行多少分开
+
+按 due_at 把预约划入时间桶，粗粒度分区用于保留与裁剪，桶内用精确到期时间过滤。再把稳定任务号分配给固定数量的虚拟分片。调度器领取分片租约，扩容时重新分配虚拟分片，避免每次改变进程数都重算全表。任务号需要分布均匀，热点租户不能全部集中在一个分片。
+
+每个分片按到期时间和唯一任务号排序，用索引取小批就绪行。选中、更新租约和写待投递记录要共同提交。到期记录允许迟到写入，不能仅依赖一个永远向前的游标。定期扫回仍有待处理行的旧桶，保留水位和未完成计数。
+
+## 业务场景
+
+### 同一桶里也可能有一百万条
+
+若一百万张全在 09:00 到期，单按分钟分桶不会削平峰值。分成 64 个虚拟片后均匀情况下每片 15,625 张。每批取 250 张，每片要 63 批。每轮仍要服从数据库和执行队列余量。对允许浮动的摘要任务可以协商投递窗口，严格到期任务不能偷偷提前。
+
+示意索引服务于分片内按时间取下一批。实际查询带分片、就绪状态和到期上界，并采用与索引一致的排序。
+
+```sql
+CREATE INDEX pending_by_shard
+ON scheduled_jobs (shard, due_at, id)
+WHERE state = 'ready';
+```
+
+## 工程实践
+
+估算同一时刻到期的工作量。最后一批不足 250 条时也占一次领取。
+
+```ts
+function batches(total:number,shards:number){
+ const counts=Array.from({length:shards},(_,i)=>
+  Math.floor(total/shards)+Number(i<total%shards));
+ return {max:Math.max(...counts),reads:counts.reduce((n,x)=>n+Math.ceil(x/250),0)};
+}
+console.log([batches(1000000,1),batches(1000000,64)]);
+```
+
+<ExampleOutput topic="time-buckets" />
+
+分片后需要 4,032 个非空批次，略多于单片的 4,000 次。收益是可以分摊领取工作，代价是尾批和协调开销。[本地演练](/availability/#source)会实际生成一百万个合成编号，核对每条是否被领取一次。
+
+## 局限与取舍
+
+计划变更要递增预约版本，消费者执行前检查取消和版本。重复周期任务用计划标识与本次计划发生时间组合去重，另定时区、夏令时和错过多次时的补跑策略。分区过细会增加元数据和维护压力。
+
+## 后续演进
+
+结合[并发领取](/technology/pg-claims/)落实行锁，再到[恢复容量](/technology/capacity-drain/)计算后续执行时间。
+
+<details className="review">
+<summary><small>想一想</small><strong>调度器进程数从 8 变成 12，为什么不直接按进程数对任务号取余？</strong></summary>
+
+大量旧任务的归属会改变。固定虚拟分片后只调整分片到进程的映射，交接时递增任期，在存储端拒绝旧持有者的迟到提交。
+
+</details>
