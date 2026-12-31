@@ -1,9 +1,16 @@
 import { useState, useEffect } from "react";
 import { ArrowRight, ArrowUpRight, Check } from "lucide-react";
 import { at, read, save, url } from "../data";
+import plan from "../study-plan.json";
 import paths from "../paths.json";
 import "../styles/study.css";
 
+const ordered = plan.flatMap((group) =>
+  group.units.map((unit) => ({ ...unit, group: group.label })),
+);
+const fallback = paths.find((r) => r.id === ordered[0].route)!;
+const getRoute = (id: string) => paths.find((r) => r.id === id)!;
+const level = (id: string) => ordered.find((unit) => unit.route === id)!;
 type Route = (typeof paths)[number];
 const label = (i: number) => String(i + 1).padStart(2, "0");
 const href = (r: Route, id: string) => url(id) + "?path=" + r.id;
@@ -74,20 +81,56 @@ function Quiz({ r }: { r: Route }) {
   );
 }
 
-export function Study() {
-  const [route, setRoute] = useState(paths[0]);
+export function Study({
+  lessonTitles,
+}: {
+  lessonTitles: Record<string, string>;
+}) {
+  const [route, setRoute] = useState(fallback);
+  const [expanded, expand] = useState(false);
+  const [query, search] = useState("");
+  const [group, filter] = useState("");
+  const [hide, onlyUnread] = useState(false);
+  const unit = level(route.id),
+    position = ordered.indexOf(unit);
+  const next = ordered[position + 1];
+  const shown = ordered.filter((u) => {
+    if (group && group !== u.group) return false;
+    const r = getRoute(u.route);
+    const terms = [
+      u.group,
+      r.title,
+      r.label,
+      u.goal,
+      r.desc,
+      ...r.steps.map(([k]) => k + " " + at(k).cn + " " + at(k).name),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .every((s) => terms.includes(s));
+  });
   const { done, toggle, failed } = useProgress();
   useEffect(() => {
     const load = () => {
       const key = location.hash.slice(1) || read("route");
-      const found = paths.find((p) => p.id === key) ?? paths[0];
+      const found = paths.find((p) => p.id === key) ?? fallback;
       save("route", found.id);
-      if (
-        innerWidth > 820 &&
-        document.querySelector(".study-grid")!.getBoundingClientRect().top < 0
-      )
-        document.querySelector(".study-grid")?.scrollIntoView();
       setRoute(found);
+      expand(false);
+      onlyUnread(false);
+      if (location.hash)
+        requestAnimationFrame(() => {
+          document.querySelector(".study-grid")?.scrollIntoView();
+          const current = document.querySelector<HTMLElement>(
+            ".routes a[aria-current]",
+          );
+          if (current && current.offsetParent)
+            current.scrollIntoView({ block: "nearest" });
+        });
     };
     load();
     window.addEventListener("hashchange", load);
@@ -97,44 +140,124 @@ export function Study() {
   const count = progress(route, done);
   return (
     <div className="study-grid">
-      <div className="routes" aria-label="切换学习路线">
-        {paths.map((p, i) => (
-          <a
-            key={p.id}
-            href={"#" + p.id}
-            aria-current={route === p ? "page" : undefined}
-          >
-            <span>{label(i)}</span>
-            {p.label}
-            <small>
-              {progress(p, done)}/{p.steps.length}
-            </small>
-          </a>
-        ))}
+      <div className="route-picker">
+        <button
+          className="route-switch"
+          aria-expanded={expanded}
+          aria-controls="route-list"
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? "收起路线目录" : "切换路线 · " + route.label}
+          <span>{expanded ? "−" : "＋"}</span>
+        </button>
+        <div id="route-list" className={expanded ? "opened" : ""}>
+          <div className="route-search">
+            <input
+              type="search"
+              placeholder="搜路线或专题，如 RAG"
+              aria-label="搜路线或专题"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+            <select
+              aria-label="按学习目标筛选"
+              value={group}
+              onChange={(e) => filter(e.target.value)}
+            >
+              <option value="">全部学习目标</option>
+              {plan.map((g) => (
+                <option key={g.label}>{g.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="routes" aria-label="切换学习路线">
+            {plan.map((g) => {
+              const units = shown.filter((u) => u.group === g.label);
+              if (!units.length) return null;
+              return (
+                <div className="route-group" key={g.label}>
+                  <h3>{g.label}</h3>
+                  {units.map((u) => {
+                    const p = getRoute(u.route);
+                    return (
+                      <a
+                        key={p.id}
+                        href={"#" + p.id}
+                        onClick={() => {
+                          expand(false);
+                          if (p.id === route.id)
+                            document
+                              .querySelector(".study-grid")
+                              ?.scrollIntoView();
+                        }}
+                        aria-current={route === p ? "page" : undefined}
+                      >
+                        {p.label}
+                        <small>
+                          {progress(p, done)}/{p.steps.length}
+                        </small>
+                      </a>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            {!shown.length && (
+              <button
+                className="route-clear"
+                onClick={() => {
+                  filter("");
+                  search("");
+                }}
+              >
+                没有匹配项，清空筛选
+              </button>
+            )}
+          </div>
+        </div>
       </div>
       <section className="plan" key={route.id}>
         <div className="eyebrow">
-          PATH {label(paths.indexOf(route))}　/　{route.label}
+          {unit.group}　/　{route.label}
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        <div className="route-goal">
+          <b>学完试一试</b>
+          <p>{unit.goal}</p>
+          <a href={"/course/" + unit.lesson + "/"}>
+            先补基础 · {lessonTitles[unit.lesson]} ↗
+          </a>
+        </div>
         {route.id === "unified" && (
-          <a className="sim-cta" href="/unified/">打开统一网关实验室 · 拆解用量、降级与配额 ↗</a>
+          <a className="sim-cta" href="/unified/">
+            打开统一网关实验室 · 拆解用量、降级与配额 ↗
+          </a>
         )}
         {route.id === "desk-graph" && (
-          <a className="sim-cta" href="/graph-lab/">打开 LangGraph 实验室 · 重启、中断与恢复 ↗</a>
+          <a className="sim-cta" href="/graph-lab/">
+            打开 LangGraph 实验室 · 重启、中断与恢复 ↗
+          </a>
         )}
         {route.id === "tool-flow" && (
-          <a className="sim-cta" href="/tool-lab/">打开工具实验室 · 审批与故障恢复 ↗</a>
+          <a className="sim-cta" href="/tool-lab/">
+            打开工具实验室 · 审批与故障恢复 ↗
+          </a>
         )}
         {route.id === "enterprise-rag" && (
-          <a className="sim-cta" href="/enterprise-rag/">打开知识库实验室 · 比较候选与最终引文 ↗</a>
+          <a className="sim-cta" href="/enterprise-rag/">
+            打开知识库实验室 · 比较候选与最终引文 ↗
+          </a>
         )}
         {route.id === "gateway" && (
-          <a className="sim-cta" href="/gateway/">打开双模型实验室 · 路由和故障切换 ↗</a>
+          <a className="sim-cta" href="/gateway/">
+            打开双模型实验室 · 路由和故障切换 ↗
+          </a>
         )}
         {route.id === "desk-live" && (
-          <a className="sim-cta" href="/production/">打开生产化工作台 · 权限与部署验收 ↗</a>
+          <a className="sim-cta" href="/production/">
+            打开生产化工作台 · 权限与部署验收 ↗
+          </a>
         )}
         {route.id === "project" && (
           <a className="sim-cta" href="/project/">
@@ -247,9 +370,16 @@ export function Study() {
           </div>
         </div>
         {failed && warning}
+        <div className="step-head">
+          <b>学习顺序</b>
+          <button aria-pressed={hide} onClick={() => onlyUnread(!hide)}>
+            {hide ? "显示全部" : "只看未读"}
+          </button>
+        </div>
+        {hide && !first && <p>这一条已读完，可以做下方的场景自测。</p>}
         <ol className="steps">
           {route.steps.map(([id, why], i) => (
-            <li key={id}>
+            <li key={id} hidden={hide && done.has(id)}>
               <button
                 aria-label={at(id).name + " 已读"}
                 aria-pressed={done.has(id)}
@@ -269,6 +399,18 @@ export function Study() {
           ))}
         </ol>
         <Quiz r={route} />
+        <div className="route-forward">
+          <a
+            href={next ? "#" + next.route : "/course/roadmap/"}
+            onClick={() => {
+              filter("");
+              search("");
+            }}
+          >
+            {next ? "接着学 · " + getRoute(next.route).label : "做结课项目"} →
+          </a>
+          <a href="/course/interviews/">面试自测 ↗</a>
+        </div>
       </section>
     </div>
   );
@@ -296,13 +438,40 @@ export function ContinueReading({ id }: { id: string }) {
         学习路线　/　{r.label}　{label(i)} / {r.steps.length} ↗
       </a>
       <p>{r.steps[i][1]}</p>
+      {available.length > 1 && (
+        <label className="route-context">
+          也可以沿这条路线读
+          <select
+            value={r.id}
+            onChange={(e) => {
+              const id = e.target.value;
+              set(getRoute(id));
+              save("route", id);
+              const here = new URL(location.href);
+              here.searchParams.set("path", id);
+              history.replaceState(null, "", here);
+            }}
+          >
+            {available.map((p) => (
+              <option value={p.id} key={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {i > 0 && (
+        <a className="route-back" href={href(r, r.steps[i - 1][0])}>
+          ← 上一篇 · {at(r.steps[i - 1][0]).cn}
+        </a>
+      )}
       <div>
         <button aria-pressed={done.has(id)} onClick={() => toggle(id)}>
           <Check size={18} />
           {done.has(id) ? "已读 · 撤销" : "标为已读"}
         </button>
         <a href={next ? href(r, next) : "/paths/#" + r.id}>
-          {next ? "下一篇 · " + at(next).name : "返回路线与自测"} →
+          {next ? "下一篇 · " + at(next).cn : "返回路线与自测"} →
         </a>
       </div>
       {failed && warning}

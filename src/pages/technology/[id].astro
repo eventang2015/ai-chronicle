@@ -17,28 +17,184 @@ export function getStaticPaths() {
   }));
 }
 const { t, i, doc } = Astro.props;
-import {labFor} from "../../experiments";
+import { labFor } from "../../experiments";
 import paths from "../../paths.json";
-const caseStudy = paths.find(r=>r.id==="production")?.steps.some(([id])=>id===t.id);
-const reliability = paths.find(r=>r.id==="resilience")?.steps.some(([id])=>id===t.id);
-const knowledge = paths.find(r=>r.id==="knowledge")?.steps.some(([id])=>id===t.id);
-const workbench = paths.find(r=>r.id==="harness-lab")?.steps.some(([id])=>id===t.id);
-const coordination = paths.find(r=>r.id==="coordination")?.steps.some(([id])=>id===t.id);
-const workflow = paths.find(r=>r.id==="workflow")?.steps.some(([id])=>id===t.id);
-const llmops = paths.find(r=>r.id==="llmops")?.steps.some(([id])=>id===t.id);
-const security = paths.find(r=>r.id==="security")?.steps.some(([id])=>id===t.id);
-const capacity = paths.find(r=>r.id==="capacity")?.steps.some(([id])=>id===t.id);
-const training = paths.find(r=>r.id==="training")?.steps.some(([id])=>id===t.id);
-const multimodal = paths.find(r=>r.id==="multimodal")?.steps.some(([id])=>id===t.id);
-const continuity = paths.find(r=>r.id==="continuity")?.steps.some(([id])=>id===t.id);
-const coding = paths.find(r=>r.id==="coding")?.steps.some(([id])=>id===t.id);
-const platform = paths.find(r=>r.id==="platform")?.steps.some(([id])=>id===t.id);
-const availability = paths.find(r=>r.id==="availability")?.steps.some(([id])=>id===t.id);
-const performanceLab = paths.find(r=>r.id==="performance")?.steps.some(([id])=>id===t.id);
-const project = paths.find(r=>r.id==="project")?.steps.some(([id])=>id===t.id);
+const caseStudy = paths
+  .find((r) => r.id === "production")
+  ?.steps.some(([id]) => id === t.id);
+const reliability = paths
+  .find((r) => r.id === "resilience")
+  ?.steps.some(([id]) => id === t.id);
+const knowledge = paths
+  .find((r) => r.id === "knowledge")
+  ?.steps.some(([id]) => id === t.id);
+const workbench = paths
+  .find((r) => r.id === "harness-lab")
+  ?.steps.some(([id]) => id === t.id);
+const coordination = paths
+  .find((r) => r.id === "coordination")
+  ?.steps.some(([id]) => id === t.id);
+const workflow = paths
+  .find((r) => r.id === "workflow")
+  ?.steps.some(([id]) => id === t.id);
+const llmops = paths
+  .find((r) => r.id === "llmops")
+  ?.steps.some(([id]) => id === t.id);
+const security = paths
+  .find((r) => r.id === "security")
+  ?.steps.some(([id]) => id === t.id);
+const capacity = paths
+  .find((r) => r.id === "capacity")
+  ?.steps.some(([id]) => id === t.id);
+const training = paths
+  .find((r) => r.id === "training")
+  ?.steps.some(([id]) => id === t.id);
+const multimodal = paths
+  .find((r) => r.id === "multimodal")
+  ?.steps.some(([id]) => id === t.id);
+const continuity = paths
+  .find((r) => r.id === "continuity")
+  ?.steps.some(([id]) => id === t.id);
+const coding = paths
+  .find((r) => r.id === "coding")
+  ?.steps.some(([id]) => id === t.id);
+const platform = paths
+  .find((r) => r.id === "platform")
+  ?.steps.some(([id]) => id === t.id);
+const availability = paths
+  .find((r) => r.id === "availability")
+  ?.steps.some(([id]) => id === t.id);
+const performanceLab = paths
+  .find((r) => r.id === "performance")
+  ?.steps.some(([id]) => id === t.id);
+const project = paths
+  .find((r) => r.id === "project")
+  ?.steps.some(([id]) => id === t.id);
 const experiment = labFor(t.id);
-import {lessons,path as lessonPath} from "../../lessons/catalog";
-const shortLesson=lessons.find(l=>l.links.includes(t.id));
+import { lessons, path as lessonPath } from "../../lessons/catalog";
+import directory from "../../plain.json";
+import plan from "../../study-plan.json";
+import "../../styles/plain.css";
+const plain = directory[t.id as keyof typeof directory];
+const routes = paths.filter((p) => p.steps.some(([id]) => id === t.id));
+const suggest = plan
+  .flatMap((g) => g.units)
+  .find((u) => u.route === routes[0]?.id);
+const shortLesson =
+  lessons.find((l) => l.links.includes(t.id)) ??
+  lessons.find((l) => l.slug === suggest?.lesson);
+const resources = [
+  ...(experiment ? [{ href: experiment.href, label: experiment.label }] : []),
+  ...(caseStudy
+    ? [{ href: "/agent/", label: "Agent 工程实战 · 订单改址与故障恢复" }]
+    : []),
+  ...(reliability
+    ? [{ href: "/reliability/", label: "AI 高可用演练 · 模型故障与服务恢复" }]
+    : []),
+  ...(knowledge
+    ? [
+        {
+          href: "/knowledge/",
+          label: "企业知识库实验室 · 对照召回、重排与引用",
+        },
+      ]
+    : []),
+  ...(workbench
+    ? [
+        {
+          href: "/workbench/",
+          label: "提示词与 Harness 实验室 · 预约助手的执行轨迹",
+        },
+      ]
+    : []),
+  ...(coordination
+    ? [
+        {
+          href: "/coordination/",
+          label: "多智能体协作实验室 · MCP 与 A2A 报文回放",
+        },
+      ]
+    : []),
+  ...(workflow
+    ? [{ href: "/workflow/", label: "工作流实验室 · 回放 LangGraph 换货工单" }]
+    : []),
+  ...(llmops
+    ? [{ href: "/llmops/", label: "LLMOps 发布实验室 · 评估开票助手" }]
+    : []),
+  ...(security
+    ? [{ href: "/security/", label: "AI 安全实验室 · 检查报销送审流程" }]
+    : []),
+  ...(capacity
+    ? [{ href: "/capacity/", label: "GPU 容量实验室 · 计算显存与并发" }]
+    : []),
+  ...(training
+    ? [{ href: "/training/", label: "训练实验室 · 对照 RAG 与微调" }]
+    : []),
+  ...(multimodal
+    ? [{ href: "/multimodal/", label: "多模态实验室 · 视频取证与语音打断" }]
+    : []),
+  ...(continuity
+    ? [{ href: "/continuity/", label: "记忆实验室 · 回放偏好与任务恢复" }]
+    : []),
+  ...(coding
+    ? [
+        {
+          href: "/coding/",
+          label: "Coding Agent 实验室 · 从失败用例到最小补丁",
+        },
+      ]
+    : []),
+  ...(platform
+    ? [{ href: "/platform/", label: "企业 Agent 平台实验室 · 重放工单与计费" }]
+    : []),
+  ...(availability
+    ? [
+        {
+          href: "/availability/",
+          label: "跨区容灾实验室 · 检查写入权与恢复容量",
+        },
+      ]
+    : []),
+  ...(performanceLab
+    ? [
+        {
+          href: "/performance/",
+          label: "高并发性能实验室 · 比较瓶颈与达标成本",
+        },
+      ]
+    : []),
+  ...(project
+    ? [{ href: "/project/", label: "Agent Desk · 对照架构图与完整源码" }]
+    : []),
+  ...(t.id.startsWith("prod-")
+    ? [
+        {
+          href: "/production/",
+          label: "生产化工作台 · 对照身份、隔离与部署源码",
+        },
+      ]
+    : []),
+  ...(t.id.startsWith("gw-")
+    ? [{ href: "/gateway/", label: "双模型实验室 · 回放故障与阅读源码" }]
+    : []),
+  ...(t.id.startsWith("kb-")
+    ? [
+        {
+          href: "/enterprise-rag/",
+          label: "企业知识库实验室 · 调整预算与拒答门槛",
+        },
+      ]
+    : []),
+  ...(t.id.startsWith("act-")
+    ? [{ href: "/tool-lab/", label: "MCP 工具实验室 · 回放售后与人工审批" }]
+    : []),
+  ...(t.id.startsWith("lgd-")
+    ? [{ href: "/graph-lab/", label: "LangGraph 实验室 · 对照两种执行引擎" }]
+    : []),
+  ...(t.id.startsWith("ug-")
+    ? [{ href: "/unified/", label: "统一网关实验室 · 调整额度与回放账单" }]
+    : []),
+].filter((x, i, a) => a.findIndex((y) => x.href === y.href) === i);
 const Content = doc.Content;
 const sections = [
   "背景与问题",
@@ -69,38 +225,41 @@ const sections = [
           {t.org}　·　{t.category}
         </div>
         <blockquote>{t.q}</blockquote>
-        <h2 id="plain">通俗理解</h2>
+        <h2 id="plain">大白话讲解</h2>
+        <section class="plain-note" data-topic={t.id}>
+          <div class="plain-label">生活里的例子</div>
+          <p>{plain[0]}</p>
+          <div class="plain-label">放回技术里看</div>
+          <p>{plain[1]}</p>
+          {plain[2] && (
+            <details class="plain-check">
+              <summary>{plain[2]}</summary>
+              <p>{plain[3]}</p>
+            </details>
+          )}
+        </section>
+        <div class="plain-jump">
+          <a href="#底层原理">读底层原理 ↓</a>
+          <a href="#工程实践">看代码 ↓</a>
+          {shortLesson && (
+            <a href={lessonPath(shortLesson)}>补基础 · {shortLesson.title} ↗</a>
+          )}
+        </div>
         <p>{t.intro}</p>
-        {shortLesson && <details class="plain-lesson">
-          <summary>大白话与随堂实验 · {shortLesson.title}</summary>
-          <p>{shortLesson.story}</p>
-          <a class="sim-cta" href={lessonPath(shortLesson)}>动手试一试 →</a>
-        </details>}
         <Lab id={t.id} client:load />
-        {experiment && <a class="sim-cta" href={experiment.href}>动手实验 · {experiment.label} ↗</a>}
-        {caseStudy && <a class="sim-cta" href="/agent/">Agent 工程实战 · 订单改址与故障恢复 ↗</a>}
-        {reliability && <a class="sim-cta" href="/reliability/">AI 高可用演练 · 模型故障与服务恢复 ↗</a>}
-        {knowledge && <a class="sim-cta" href="/knowledge/">企业知识库实验室 · 对照召回、重排与引用 ↗</a>}
-        {workbench && <a class="sim-cta" href="/workbench/">提示词与 Harness 实验室 · 预约助手的执行轨迹 ↗</a>}
-        {coordination && <a class="sim-cta" href="/coordination/">多智能体协作实验室 · MCP 与 A2A 报文回放 ↗</a>}
-        {workflow && <a class="sim-cta" href="/workflow/">工作流实验室 · 回放 LangGraph 换货工单 ↗</a>}
-        {llmops && <a class="sim-cta" href="/llmops/">LLMOps 发布实验室 · 评估开票助手 ↗</a>}
-        {security && <a class="sim-cta" href="/security/">AI 安全实验室 · 检查报销送审流程 ↗</a>}
-        {capacity && <a class="sim-cta" href="/capacity/">GPU 容量实验室 · 计算显存与并发 ↗</a>}
-        {training && <a class="sim-cta" href="/training/">训练实验室 · 对照 RAG 与微调 ↗</a>}
-        {multimodal && <a class="sim-cta" href="/multimodal/">多模态实验室 · 视频取证与语音打断 ↗</a>}
-        {continuity && <a class="sim-cta" href="/continuity/">记忆实验室 · 回放偏好与任务恢复 ↗</a>}
-        {coding && <a class="sim-cta" href="/coding/">Coding Agent 实验室 · 从失败用例到最小补丁 ↗</a>}
-        {platform && <a class="sim-cta" href="/platform/">企业 Agent 平台实验室 · 重放工单与计费 ↗</a>}
-        {availability && <a class="sim-cta" href="/availability/">跨区容灾实验室 · 检查写入权与恢复容量 ↗</a>}
-        {performanceLab && <a class="sim-cta" href="/performance/">高并发性能实验室 · 比较瓶颈与达标成本 ↗</a>}
-        {project && <a class="sim-cta" href="/project/">Agent Desk · 对照架构图与完整源码 ↗</a>}
-        {t.id.startsWith("prod-") && <a class="sim-cta" href="/production/">生产化工作台 · 对照身份、隔离与部署源码 ↗</a>}
-        {t.id.startsWith("gw-") && <a class="sim-cta" href="/gateway/">双模型实验室 · 回放故障与阅读源码 ↗</a>}
-        {t.id.startsWith("kb-") && <a class="sim-cta" href="/enterprise-rag/">企业知识库实验室 · 调整预算与拒答门槛 ↗</a>}
-        {t.id.startsWith("act-") && <a class="sim-cta" href="/tool-lab/">MCP 工具实验室 · 回放售后与人工审批 ↗</a>}
-        {t.id.startsWith("lgd-") && <a class="sim-cta" href="/graph-lab/">LangGraph 实验室 · 对照两种执行引擎 ↗</a>}
-        {t.id.startsWith("ug-") && <a class="sim-cta" href="/unified/">统一网关实验室 · 调整额度与回放账单 ↗</a>}
+        {resources.length === 1 && (
+          <a class="sim-cta" href={resources[0].href}>
+            {resources[0].label} ↗
+          </a>
+        )}
+        {resources.length > 1 && (
+          <details class="plain-resources">
+            <summary>动手实验与源码 · {resources.length} 个入口</summary>
+            {resources.map((l) => (
+              <a href={l.href}>{l.label} ↗</a>
+            ))}
+          </details>
+        )}
         <Content />
 
         <section class="sources" id="source">
@@ -131,7 +290,7 @@ const sections = [
         <div class="sticky">
           <h3>本篇目录</h3>
           <div class="toc">
-            <a href="#plain">通俗理解</a>
+            <a href="#plain">大白话</a>
             {sections.map((title) => (
               <a href={"#" + title}>{title}</a>
             ))}

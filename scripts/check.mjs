@@ -2,6 +2,8 @@ import fs from "node:fs";
 import ts from "typescript";
 import vm from "node:vm";
 import assert from "node:assert/strict";
+const plain = JSON.parse(fs.readFileSync("src/plain.json", "utf8"));
+const unique = new Set();
 const links = [];
 const required = [
   "背景与问题",
@@ -31,6 +33,21 @@ for (const file of fs
       }),
   );
   const { id, source, date } = doc;
+  const note = plain[id];
+  assert(
+    Array.isArray(note) && [2, 4].includes(note.length),
+    file + ": missing story or explanation",
+  );
+  for (const line of note) {
+    assert(
+      typeof line === "string" &&
+        line.trim() &&
+        !unique.has(line) &&
+        !line.includes("占位"),
+      file + ": empty or duplicate text",
+    );
+    unique.add(line);
+  }
   assert(
     id + ".mdx" === file &&
       new URL(source).protocol === "https:" &&
@@ -50,7 +67,10 @@ for (const file of fs
   ])
     assert(doc[key]?.length, file + ": " + key);
   for (const url of [source, doc.further?.[1]].filter(Boolean)) {
-    assert(!/\b(undefined|null)\b/.test(url), file + ": invalid reference " + url);
+    assert(
+      !/\b(undefined|null)\b/.test(url),
+      file + ": invalid reference " + url,
+    );
   }
   const parts = body.split(/^## /m).slice(1);
   assert.deepEqual(
@@ -96,13 +116,29 @@ for (const file of fs
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
-  records.push({ ...doc, terms });
+  records.push({ ...doc, terms: [terms, ...note].join(" ") });
 }
 for (const [id, key] of links)
   assert(samples[key] && key !== id, id + " -> " + key);
 for (const d of records)
   for (const key of d.related) assert(samples[key], d.id + " -> " + key);
+assert.equal(Object.keys(plain).length, records.length);
 const routes = JSON.parse(fs.readFileSync("src/paths.json", "utf8").trim());
+const plan = JSON.parse(fs.readFileSync("src/study-plan.json", "utf8"));
+const units = plan.flatMap((g) => g.units);
+assert.deepEqual(
+  units.map((u) => u.route).sort(),
+  routes.map((r) => r.id).sort(),
+  "study plan coverage",
+);
+const lessons = [37, 38, 39, 40].flatMap((n) =>
+  JSON.parse(fs.readFileSync("src/lessons/v" + n + ".json", "utf8")),
+);
+for (const u of units)
+  assert(
+    u.goal && lessons.some((l) => l.slug === u.lesson),
+    u.route + ": missing prep lesson",
+  );
 const covered = new Set();
 assert.equal(new Set(routes.map((r) => r.id)).size, routes.length);
 for (const r of routes) {

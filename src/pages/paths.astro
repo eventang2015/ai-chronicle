@@ -2,6 +2,7 @@
 import Layout from "../components/Layout.astro";
 import { Study } from "../components/Study";
 import paths from "../paths.json";
+import { lessons } from "../lessons/catalog";
 import { all } from "../data";
 ---
 
@@ -15,9 +16,17 @@ import { all } from "../data";
     <h1>学习路线</h1>
     <p class="study-lead">
       {paths.length} 条路线，{all.length}{" "}
-      篇专题。按问题选一条，读完后做一道场景题。进度仅保存在当前浏览器。
+      篇专题。分成六个学习方向。选一条路线，先看生活例子，再做场景自测。相同专题共享已读进度，保存在当前浏览器。
     </p>
-    <a class="sim-cta" href="/course/">从基础学起 · 46 节短课与随堂实验 →</a>
-    <Study client:load />
+    <div class="route-start">
+      <a href="/course/">零基础 · 先读 46 节短课 ↗</a>
+      <a href="#retrieval">做第一个知识助手 →</a>
+      <a href="#resilience">后端架构与高可用 →</a>
+      <a href="/course/interviews/">面试复习 ↗</a>
+    </div>
+    <Study
+      client:load
+      lessonTitles={Object.fromEntries(lessons.map((l) => [l.slug, l.title]))}
+    />
   </section>
 </Layout>

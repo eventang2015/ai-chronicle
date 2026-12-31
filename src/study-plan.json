@@ -1,0 +1,202 @@
+[
+  {
+    "label": "认识模型",
+    "units": [
+      {
+        "route": "origins",
+        "lesson": "families",
+        "goal": "用同一句话比较规则匹配和学习出来的回答。"
+      },
+      {
+        "route": "reasoning",
+        "lesson": "blocks",
+        "goal": "解释模型怎样接出下一个词，以及为什么可能算错。"
+      },
+      {
+        "route": "alignment",
+        "lesson": "learning",
+        "goal": "用两份答案说明人类偏好怎样变成训练信号。"
+      },
+      {
+        "route": "vision",
+        "lesson": "vectors",
+        "goal": "说明图像和文字怎样在同一张地图上相遇。"
+      },
+      {
+        "route": "systems",
+        "lesson": "cache",
+        "goal": "算出一段长对话要占多少缓存。"
+      },
+      {
+        "route": "serving",
+        "lesson": "estimate",
+        "goal": "比较首字等待和持续输出速度，判断排队原因。"
+      }
+    ]
+  },
+  {
+    "label": "做出 AI 助手",
+    "units": [
+      {
+        "route": "retrieval",
+        "lesson": "vectors",
+        "goal": "追踪一段资料从入库到成为答案依据的过程。"
+      },
+      {
+        "route": "actions",
+        "lesson": "calling",
+        "goal": "分清模型的调用建议与系统的实际回执。"
+      },
+      {
+        "route": "harness-lab",
+        "lesson": "budget",
+        "goal": "把一句含糊预约拆成可检查的步骤。"
+      },
+      {
+        "route": "production",
+        "lesson": "react-loop",
+        "goal": "为订单改址列出必须确认的条件。"
+      },
+      {
+        "route": "recovery",
+        "lesson": "mini-graph",
+        "goal": "说明任务中断后该读哪份记录。"
+      },
+      {
+        "route": "teams",
+        "lesson": "team",
+        "goal": "给多个智能体分工并指定最后的验收人。"
+      },
+      {
+        "route": "quality",
+        "lesson": "mini-harness",
+        "goal": "用真实任务状态验证代理是否做完。"
+      }
+    ]
+  },
+  {
+    "label": "深入应用原理",
+    "units": [
+      {
+        "route": "knowledge",
+        "lesson": "mini-rag",
+        "goal": "定位错答究竟出在解析、召回、重排还是生成。"
+      },
+      {
+        "route": "coordination",
+        "lesson": "mcp-pair",
+        "goal": "判断一次协作该调工具还是委托另一个智能体。"
+      },
+      {
+        "route": "workflow",
+        "lesson": "mini-graph",
+        "goal": "设计能等待人工审批并在重启后恢复的流程。"
+      },
+      {
+        "route": "continuity",
+        "lesson": "turns",
+        "goal": "区分这次临时要求和长期偏好，处理过期信息。"
+      },
+      {
+        "route": "multimodal",
+        "lesson": "grounding",
+        "goal": "核对图像、文档和语音里的证据冲突。"
+      },
+      {
+        "route": "coding",
+        "lesson": "mini-harness",
+        "goal": "证明一次代码修改解决了原问题且没有引入回归。"
+      }
+    ]
+  },
+  {
+    "label": "评估与优化",
+    "units": [
+      {
+        "route": "llmops",
+        "lesson": "interviews",
+        "goal": "用同一批工单判断新版能不能扩大流量。"
+      },
+      {
+        "route": "security",
+        "lesson": "boundary",
+        "goal": "画出资料可见、允许执行和允许外发的边界。"
+      },
+      {
+        "route": "training",
+        "lesson": "tuning",
+        "goal": "给同一组错答选择补资料、改提示或微调。"
+      },
+      {
+        "route": "capacity",
+        "lesson": "cache",
+        "goal": "从模型权重和缓存估算可用并发。"
+      }
+    ]
+  },
+  {
+    "label": "后端架构",
+    "units": [
+      {
+        "route": "resilience",
+        "lesson": "failures",
+        "goal": "判断故障时该重试、切换、降级还是暂停。"
+      },
+      {
+        "route": "platform",
+        "lesson": "design",
+        "goal": "画清多租户平台中的身份、任务和计费责任。"
+      },
+      {
+        "route": "availability",
+        "lesson": "systems-review",
+        "goal": "说明主区失联时怎样避免两边同时写入。"
+      },
+      {
+        "route": "performance",
+        "lesson": "estimate",
+        "goal": "估算高峰容量，并用压测判断第一个瓶颈。"
+      }
+    ]
+  },
+  {
+    "label": "项目实战",
+    "units": [
+      {
+        "route": "project",
+        "lesson": "design",
+        "goal": "从需求和表结构开始，实现一张工单的完整生命周期。"
+      },
+      {
+        "route": "desk-live",
+        "lesson": "boundary",
+        "goal": "验证两家门店的数据不会混在一起。"
+      },
+      {
+        "route": "gateway",
+        "lesson": "chat",
+        "goal": "让小模型停机一次，观察备用模型何时接管。"
+      },
+      {
+        "route": "enterprise-rag",
+        "lesson": "fusion",
+        "goal": "用售后条款定位知识库检索失误。"
+      },
+      {
+        "route": "tool-flow",
+        "lesson": "mcp-pair",
+        "goal": "在申请售后前完成查单、查件和审批。"
+      },
+      {
+        "route": "desk-graph",
+        "lesson": "mini-graph",
+        "goal": "比较手写状态机与图工作流的恢复方式。"
+      },
+      {
+        "route": "unified",
+        "lesson": "topology",
+        "goal": "核对一张工单的三笔模型用量与外发范围。"
+      }
+    ]
+  }
+]

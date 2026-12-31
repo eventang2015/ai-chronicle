@@ -2,6 +2,8 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
+[v4.1 大白话与学习路线](https://ai-chronicle-3tl.pages.dev/paths/)　369 篇技术专题都配有独立的生活情景和技术解释，73 篇另附随堂自测。34 条路线按 6 个学习方向分组。专题已读状态跨路线复用，基础课的掌握与复习标记独立保存。
+
 [v4.0 基础与实验 46 课](https://ai-chronicle-3tl.pages.dev/course/) · [本地四模型与 MCP 实验](examples/agent-desk/COURSE.md) · 在仓库根目录使用 Node 26 执行 `npm run demo:course -- 08 2`，复现第 8 课第 2 组。
 
 [Agent Desk 项目实战](https://ai-chronicle-3tl.pages.dev/project/) · [高并发性能实验室](https://ai-chronicle-3tl.pages.dev/performance/) · [跨区容灾实验室](https://ai-chronicle-3tl.pages.dev/availability/) · [企业 Agent 平台实验室](https://ai-chronicle-3tl.pages.dev/platform/) · [Coding Agent 实验室](https://ai-chronicle-3tl.pages.dev/coding/) · [记忆与长任务实验室](https://ai-chronicle-3tl.pages.dev/continuity/) · [多模态工程实验室](https://ai-chronicle-3tl.pages.dev/multimodal/) · [训练与微调实验室](https://ai-chronicle-3tl.pages.dev/training/) · [GPU 容量实验室](https://ai-chronicle-3tl.pages.dev/capacity/) · [AI 安全实验室](https://ai-chronicle-3tl.pages.dev/security/) · [LLMOps 发布实验室](https://ai-chronicle-3tl.pages.dev/llmops/) · [工作流实验室](https://ai-chronicle-3tl.pages.dev/workflow/) · [多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
@@ -164,3 +166,9 @@ Cloudflare Pages 已连接本仓库。推送到 `main` 后，Cloudflare 会在�
 5. 修改元数据后运行 `npm run check` 或重启开发服务，再运行 `npm run build`。自动生成的 `src/records.json`、`src/samples.json` 不提交。
 
 精选里程碑由 [data.ts](src/data.ts) 维护，原理动画在 [Figure.tsx](src/components/Figure.tsx)，分步演示在 [Lab.tsx](src/components/Lab.tsx)，趋势假设在 [future.astro](src/pages/future.astro)。
+
+## 维护大白话和学习路线
+
+- 在 `src/plain.json` 以专题 id 为键，依序写生活例子、对应机制。可再补一对问题和答案。原专题正文保存在 `src/content/`。
+- `src/study-plan.json` 维护路线的分组和阅读次序。每条路线引用一节先修课并给出可操作的学习目标。路线本身和自测仍由 `src/paths.json` 提供。
+- `npm run check` 核对内容绑定、去重和先修课。`npm run build` 还会在静态输出中逐页查验例子、原理、自测与课程链接。

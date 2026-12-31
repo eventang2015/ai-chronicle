@@ -1,0 +1,78 @@
+.plain-note {
+  padding: 22px 26px;
+  border-left: 3px solid var(--blue);
+  background: var(--surface);
+  border-radius: 0 10px 10px 0;
+}
+.plain-label {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--blue);
+  letter-spacing: 0.035em;
+}
+.plain-note p {
+  margin: 6px 0 16px;
+  color: var(--text);
+  line-height: 1.85;
+}
+.plain-note p:last-child {
+  margin-bottom: 0;
+}
+.plain-note .plain-check p {
+  font-size: 16px;
+  margin: 0;
+  color: var(--sub);
+}
+.plain-check {
+  margin-top: 18px;
+}
+.plain-resources {
+  border-bottom: 1px solid var(--rule);
+  margin-top: 18px;
+}
+.plain-check summary,
+.plain-resources summary {
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--blue);
+  padding: 12px 0;
+  gap: 12px;
+  justify-content: space-between;
+  font-weight: 600;
+}
+.plain-jump {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 18px;
+  flex-wrap: wrap;
+  margin: 12px 0 22px;
+}
+.plain-jump a,
+.plain-resources a {
+  color: var(--blue);
+  font-size: 15px;
+  line-height: 1.65;
+  display: block;
+  padding: 6px 0;
+}
+.plain-jump a:hover,
+.plain-resources a:hover {
+  text-decoration: underline;
+}
+.plain-resources a:last-child {
+  padding-bottom: 18px;
+}
+@media (max-width: 740px) {
+  .plain-note {
+    padding: 16px;
+  }
+  .plain-jump {
+    gap: 0 18px;
+  }
+  .plain-jump a {
+    padding: 9px 0;
+  }
+  .plain-check summary {
+    font-size: 15px;
+  }
+}
