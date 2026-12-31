@@ -1,0 +1,131 @@
+.gw-demo {
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  margin: 22px 0 14px;
+  overflow: hidden;
+}
+.gw-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px 34px;
+  padding: 22px;
+  background: var(--tint);
+}
+.gw-settings fieldset {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  margin: 0;
+}
+.gw-settings :is(legend, label) {
+  font-size: 14px;
+  font-weight: 600;
+}
+.gw-settings label {
+  flex: 1;
+  min-width: 140px;
+}
+.gw-settings label b {
+  color: var(--blue);
+  float: right;
+}
+.gw-settings input {
+  display: block;
+  margin-top: 12px;
+  width: 100%;
+  accent-color: var(--blue);
+}
+.gw-demo button {
+  font-size: 14px;
+  min-height: 40px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--rule);
+  margin: 7px 5px 0 0;
+  display: inline-flex;
+  justify-content: center;
+}
+.gw-demo button[aria-pressed="true"] {
+  background: #2959b8;
+  color: #fff;
+  border-color: #2959b8;
+}
+.gw-chart,
+.gw-requests {
+  padding: 20px 22px 0;
+}
+.gw-axis {
+  margin-left: 60px;
+  display: flex;
+  justify-content: space-between;
+  font: 12px var(--mono);
+  color: var(--sub);
+}
+.gw-lane {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: center;
+  margin: 12px 0;
+  font: 600 15px var(--mono);
+}
+.gw-lane > div {
+  position: relative;
+  background: var(--tint);
+  border-radius: 7px;
+  height: 42px;
+}
+.gw-lane i {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  height: 100%;
+  background: #2959b8;
+  color: white;
+  font-size: 13px;
+  font-style: normal;
+  min-width: 3px;
+  border-right: 1px solid #ffffffa8;
+  overflow: hidden;
+}
+.gw-lane i[data-fault="true"] {
+  background: #ae4d14;
+}
+.gw-lane i[data-active="false"] {
+  opacity: 0.62;
+}
+.gw-demo .ad-step {
+  margin: 20px 22px;
+}
+.gw-demo .ad-step small {
+  display: block;
+  line-height: 1.7;
+}
+.gw-demo .ad-step p {
+  min-height: 0;
+}
+@media (max-width: 620px) {
+  .gw-settings {
+    padding: 14px;
+    gap: 14px;
+  }
+  .gw-settings fieldset {
+    width: 100%;
+  }
+  .gw-chart,
+  .gw-requests {
+    padding: 14px 14px 0;
+  }
+  .gw-demo .ad-step {
+    margin: 14px;
+    padding: 14px;
+  }
+  .gw-demo button {
+    font-size: 13px;
+    padding: 6px 8px;
+  }
+  .gw-demo .ad-step b {
+    font-size: 13px;
+  }
+}

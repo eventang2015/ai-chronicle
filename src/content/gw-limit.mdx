@@ -1,0 +1,66 @@
+---
+id: "gw-limit"
+name: "Admission Control"
+cn: "并发控制与排队上限"
+org: "IETF"
+date: "2012-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 05 · 并发控制与排队上限"
+q: "十个请求同时到，两台模型如何保护响应时间？"
+intro: "计算执行槽与有限队列，验证取消归还容量。"
+related: ["prod-pg","gw-stream","gw-balance"]
+source: "https://www.rfc-editor.org/rfc/rfc6585.html"
+further: ["过载保护","https://sre.google/sre-book/handling-overload/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+两个 Worker 各有四个草稿回调，再加坐席预览，调用方的并发数量可能远大于本机两个推理槽。让所有请求进入模型内部排队，会使取消、剩余时间与过载原因难以观察。
+
+## 底层原理
+
+### 一个许可覆盖整条流
+
+Slots 只允许每个别名占用一次。待处理区最多容纳四项，额外请求在未发正文时收到 429。等待最多三秒，取消监听器会把等待项移除。拿到许可后，直到流消费结束、请求失败或取消，才在 finally 释放。只等 fetch 返回响应头就释放会漏掉最耗时的解码阶段。
+
+释放函数带有一次性标记。旧调用方即使重复执行释放，也不能清掉新请求已占用的槽。分配新许可时先从等待表删除回调并解除 abort 监听，避免后来触发的旧取消误伤新持有者。
+
+## 业务场景
+
+一次同时到达十个预览。假定分派过程中无请求完成，两个进入模型，四个等待，四个快速拒绝。等待的四个能否最终得到文本，取决于三秒内有多少槽被释放。队列满和已入队却等到超时是两种不同的故障。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-pool) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+下面计算同一时刻的容量切片。实际脚本用十个并发 HTTP 调用验证，读者可以调整队列上限后比较尾延迟。
+
+```ts
+function burst(total:number){
+ const active=Math.min(total,2),waiting=Math.min(4,total-active);
+ return {active,waiting,rejected:total-active-waiting};
+}
+console.log([burst(2),burst(10)]);
+```
+
+<ExampleOutput topic="gw-limit" />
+
+调大等待区不会增加单位时间的计算能力。近似稳定时，平均在途数等于平均到达率乘平均停留时间，还要检查 p95、p99 与被拒绝的比例。
+
+## 局限与取舍
+
+一个网关控制全局的前提是所有调用都经过这一份进程。水平扩容可按实例拆分所有权或使用中心化许可。当前预览与后台共享队列，需要专门的门店配额与交互保底才能避免热租户长期占用。
+
+## 后续演进
+
+下一步读[流式输出、断流与背压](/technology/gw-stream/)。正确解码跨网络分片的中文与 SSE 结束标志。
+
+<details className="review">
+<summary><small>面试追问</small><strong>BullMQ 的 concurrency 为什么不能代替网关限流？</strong></summary>
+
+它只约束对应 Worker 的作业回调，无法覆盖另一个进程或直接发起的 HTTP 预览，也不知道目标模型剩余多少槽。
+
+</details>

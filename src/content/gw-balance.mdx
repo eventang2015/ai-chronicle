@@ -1,0 +1,66 @@
+---
+id: "gw-balance"
+name: "Load Balancing"
+cn: "负载均衡与异构算力"
+org: "Google SRE"
+date: "2016-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 04 · 负载均衡与异构算力"
+q: "轮流首选是否意味着两台服务各完成一半？"
+intro: "比较轮询、忙闲判断与不同模型的服务时间。"
+related: ["prod-scheduler","gw-limit","gw-route"]
+source: "https://sre.google/sre-book/load-balancing-datacenter/"
+further: ["Envoy 负载均衡算法","https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/load_balancers"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+两台模型的解码速度不同，短提示也可能得到不同长度的回答。轮流发送相同数量的请求，看似公平，却可能让大模型的等待队列一直增长，而另一台已经空闲。
+
+## 底层原理
+
+### 首选轮转，实际分配看可用性
+
+Slots.take 给一次新的 balanced 调用选择一个轮转起点，另一台排在后面。drain 看当前冷却时间、排除名单和已占槽集合，选第一台合格且空闲的实例。把实例加入 active 发生在交出许可之前，中途没有 await，单进程里的下一次分配能看到它。
+
+如果首选繁忙，次选空闲，直接把本次请求交给次选，attempt 仍为 1。失败后重新领取则会排除刚失败的实例，attempt 变成 2。等待中的请求按入队顺序检查；只允许去某台的重试若暂时不能运行，其他可以运行的请求仍可前进。
+
+## 业务场景
+
+假设 0.5B 任务耗时 400 毫秒，1.5B 耗时 1200 毫秒，两者都只有一个槽。持续有请求时，前者有机会完成约三倍的工作。这个比值只在固定耗时且无资源争用的假设下成立。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-pool) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+比较三种调度结果。最后一例没有空位时进入准入队列。
+
+```ts
+const pick=(turn:number,busy:string[])=>{
+ const order=turn%2?["large","small"]:["small","large"];
+ return order.find(m=>!busy.includes(m))??"wait";
+};
+console.log([pick(0,[]),pick(1,[]),pick(1,["large"]),pick(0,["large","small"])]);
+```
+
+<ExampleOutput topic="gw-balance" />
+
+只看各模型的总请求比例无法判断轮换代码有没有执行。测试要分别覆盖两台空闲、首选繁忙、两台都忙和冷却跳过。
+
+## 局限与取舍
+
+并行槽数量增加后，二元忙闲不够细。可根据在途数除以有效容量、预估剩余输出 token 和近期延迟加权。先排除不合格节点，避免为了压低耗时牺牲业务条件。
+
+## 后续演进
+
+下一步读[并发控制与排队上限](/technology/gw-limit/)。计算执行槽与有限队列，验证取消归还容量。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么两个均衡请求没有严格一人一半？</strong></summary>
+
+轮转的是尝试顺序。排队、超时、冷却、取消以及空闲时刻都会改变最终分配。应结合模型利用率和等待时间判断。
+
+</details>

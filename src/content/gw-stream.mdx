@@ -1,0 +1,64 @@
+---
+id: "gw-stream"
+name: "Streaming SSE"
+cn: "流式输出、断流与背压"
+org: "W3C"
+date: "2015-02"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 06 · 流式输出、断流与背压"
+q: "网络一次收到的数据能直接当作一句回答吗？"
+intro: "正确解码跨网络分片的中文与 SSE 结束标志。"
+related: ["prod-jwt","gw-timeout","gw-limit"]
+source: "https://www.w3.org/TR/2015/REC-eventsource-20150203/"
+further: ["SSE 解析规范","https://html.spec.whatwg.org/multipage/server-sent-events.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+坐席希望边生成边阅读，后台审核却只能接收完整答复。两条路径可以共享一个解析器，但对“现在能不能显示”和“已经可以入账”要给出不同答案。
+
+## 底层原理
+
+### 从 TCP 字节到可以展示的增量
+
+HTTP body 的 read 返回任意长度字节块。中文字符可能被切在两个块里，一块也可能包含多条事件。frames 先让 TextDecoder 以流式模式保留未完成字节，再保留没有换行的文本。遇到 LF 取一行，兼容 CRLF，收集 data 字段，遇到空行才交出一条事件。
+
+llama.cpp 的第一个事件可能只有角色。路由器只把非空文本当作已输出，核对模型别名，检查 finish_reason 为 stop，最后还要看到协议标志 [DONE]。只有成功结束才向下一层写完成标志。输出因长度截断、异常断连或协议缺失时，不能把已有片段当完整草稿。
+
+## 业务场景
+
+客户手机网速变慢。ServerResponse.write 返回 false 表示写缓冲区已达到背压阈值。等待 drain 后才继续读取上游，可以限制进程内的堆积。用户离开时，close 事件触发取消，等待 drain 的异步操作也必须能被中止。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-frames) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+预览用 POST 携带授权与 JSON，客户端使用 fetch 读取响应。下面从已解码的半行拼出事件，完整的字节解码和异常处理在 frames.ts。
+
+```ts
+const parts=["data: 购","买\r\n\r","\ndata: 凭证\n\ndata: [DONE]\n\n"];
+const events=parts.join("").replaceAll("\r\n","\n").split("\n\n").filter(Boolean);
+console.log(events.map(s=>s.slice(6)));
+```
+
+<ExampleOutput topic="gw-stream" />
+
+router.test.ts 还把中文按每个字节拆开，覆盖注释、多行数据和不同换行。check-models.ts 只在收到完整结束标志后计为成功。分片数不能直接当成生成 token 数。
+
+## 局限与取舍
+
+这里实现的是当前上游使用的 SSE 子集，不处理仅 CR 的分行、事件 ID 恢复或浏览器自动重连。每次读取有累计字节上限。代理缓冲和压缩也可能延迟首片，验收要在真实客户端测量。
+
+## 后续演进
+
+下一步读[首片超时与取消传播](/technology/gw-timeout/)。把推理预算放进 Worker 的数据库租期。
+
+<details className="review">
+<summary><small>面试追问</small><strong>HTTP 已经返回 200，后面还能改成 502 吗？</strong></summary>
+
+响应头一旦提交就不能改状态码。本例发出 interrupted 错误事件并结束，客户端必须同时处理错误帧和没有完成标记的连接关闭。
+
+</details>

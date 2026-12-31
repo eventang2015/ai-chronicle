@@ -1,14 +1,15 @@
 {
   "name": "chronicle-agent-desk",
   "private": true,
-  "version": "3.1.0",
+  "version": "3.2.0",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "npm run build && node dist/main.js",
     "demo": "npm run build && node dist/demo.js",
-    "test": "npm run build && node --test dist/desk.test.js dist/access.test.js",
+    "test": "npm run build && node --test dist/desk.test.js dist/access.test.js dist/router.test.js",
     "smoke": "npm run build && node dist/smoke.js",
     "setup:secure": "npm run build && node dist/fixture.js",
+    "smoke:gateway": "npm run build && node dist/check-models.js",
     "smoke:secure": "npm run build && node dist/verify.js"
   },
   "dependencies": {

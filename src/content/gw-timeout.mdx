@@ -1,0 +1,63 @@
+---
+id: "gw-timeout"
+name: "Deadline Budget"
+cn: "首片超时与取消传播"
+org: "Node.js"
+date: "2023-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 07 · 首片超时与取消传播"
+q: "客户端已经离开，谁来释放仍在生成的请求？"
+intro: "把推理预算放进 Worker 的数据库租期。"
+related: ["desk-worker","gw-failover","gw-stream"]
+source: "https://nodejs.org/en/blog/release/v20.3.0"
+further: ["AbortSignal 组合","https://nodejs.org/api/globals.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+Worker 从数据库领取一份 30 秒租约。如果每轮调用都允许等待 30 秒，第二台模型刚开始推理，旧 Worker 就可能已经失去提交资格。超时必须围绕一次业务操作分配。
+
+## 底层原理
+
+### 计时从哪里开始
+
+本例每次等槽上限 3 秒。拿到槽后同时启动首个正文 5 秒与单次推理 9 秒两个计时器，首个正文到达即清理前者。首片时间包含在单次预算内，不能把两者相加。两次尝试和中间退避共享网关 22 秒总预算。
+
+客户端到网关另有 24 秒保护。用 AbortSignal.any 组合调用者取消、总期限、单次和首片期限。fetch 和读取响应体都能感知取消。若只是 Promise.race 提前返回一个错误，底层请求仍可能占用模型。网关在 finally 释放许可，数据库回写仍会检查过期与代次。
+
+## 业务场景
+
+假设第一次等了 3 秒，收到正文后卡住直到第 9 秒。此时已经发过正文，应中止该流。若第一次根本没有正文，第 5 秒触发切换，等待退避后再进入准入队列。不要在已经耗尽总时间的情况下重新发请求。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-router) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+下例把剩余时间和阶段上限取最小值，演算给定时刻还能花多少毫秒。线上代码用并行信号达到同样的截止效果。
+
+```ts
+const left=(used:number,cap:number)=>Math.max(0,Math.min(cap,22000-used));
+console.log([left(8100,9000),left(17800,9000),left(22300,3000)]);
+```
+
+<ExampleOutput topic="gw-timeout" />
+
+30 秒与 24 秒的差还要留给缓存、取数、排队前的业务工作和数据库结算。单条 SQL 自己的超时不保证这些阶段加起来足够短。
+
+## 局限与取舍
+
+取消本地 HTTP 不能证明远端计算立即停止。观察 llama.cpp 的活跃槽并结合过期结果计数。长任务需要传递剩余租约、续租或拆成可恢复步骤。本例保留过期拒写作为最后一道保护。
+
+## 后续演进
+
+下一步读[故障切换与重试边界](/technology/gw-failover/)。演练停机、卡顿、冷却恢复与中途断流。
+
+<details className="review">
+<summary><small>面试追问</small><strong>能把首片超时当成流式空闲超时吗？</strong></summary>
+
+它只在第一个正文前生效。首片之后由单次总期限兜底。如果允许很长回答，可增加每个有效正文到达后重置的空闲计时器。
+
+</details>

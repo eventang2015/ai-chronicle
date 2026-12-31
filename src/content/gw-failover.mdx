@@ -1,0 +1,67 @@
+---
+id: "gw-failover"
+name: "Model Failover"
+cn: "故障切换与重试边界"
+org: "IETF"
+date: "2022-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 08 · 故障切换与重试边界"
+q: "什么时候可以切换，什么时候必须停止输出？"
+intro: "演练停机、卡顿、冷却恢复与中途断流。"
+related: ["prod-lock","gw-review","gw-timeout"]
+source: "https://www.rfc-editor.org/rfc/rfc9110.html"
+further: ["AWS 超时、重试与随机退避","https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+两台模型对同一个问题可能给出不同措辞。如果第一台已经说出“请您提交”，第二台重新开始“您好”，把两段拼在一起会误导坐席。故障切换要以是否已经交付正文为边界。
+
+## 底层原理
+
+### 分类、退避与排除
+
+连接失败、上游 408、429、500、502、503、504 和单次超时，在还没输出正文且总预算未耗尽时，允许再试另一台。请求错误、别名不符、明确的长度截断不会在本次网关请求内重试。外部取消优先结束。首次失败后先还槽，再随机等待 60 到 149 毫秒，第二轮排除第一台。
+
+发生瞬时错误的别名冷却 6 秒。再次选路时跳过它；若候选都在冷却则直接返回 503。到期后恢复竞争。这里没有滑动窗口统计与半开探测配额，完整熔断器还需区分单次超时和持续故障。
+
+## 业务场景
+
+停止 small 时，服务连接会快速失败。暂停 small 则可能让连接一直等不到正文。这两次测试最终都由 1.5B 回答，但应分别看见 unavailable 和 timeout。日志同一个 id 下的 attempt 从 1 到 2 是追踪证据。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-router) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+把错误处理拆成可审查的决策表。业务层的重新领取是另一个计数器。
+
+```ts
+function action(sent:boolean,transient:boolean,attempt:number,cancelled=false){
+ if(cancelled)return "cancel";
+ if(sent)return "interrupt";
+ return transient&&attempt===1?"switch":"stop";
+}
+console.log([action(false,true,1),action(true,true,1),action(false,true,2),action(false,true,1,true)]);
+```
+
+<ExampleOutput topic="gw-failover" />
+
+在没有进程崩溃且每次领取只调用一次网关时，业务最多领取三次，每次网关最多接触两台，即最多六次模型尝试。BullMQ 重投不会自动获得新的业务代次。
+
+## 局限与取舍
+
+网关内不重试与整张工单不重试是两个决定。当前 Worker 对一般生成异常仍可能重跑整张工单。生产接入应贯通错误码、剩余预算和幂等键，并按过载原因控制重试速度。
+
+## 后续演进
+
+下一步读[草稿质量、审核与计费](/technology/gw-review/)。从一次真实错答建立业务验收和费用边界。
+
+<details className="review">
+<summary><small>面试追问</small><strong>模型服务和上游队列都报 429 时处理相同吗？</strong></summary>
+
+模型服务的 429 可能只影响该实例，可以尝试另一台。共享网关已经满时应让调用方退避，立即重打只会扩大拥塞。
+
+</details>

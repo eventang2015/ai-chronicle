@@ -1,0 +1,67 @@
+---
+id: "gw-route"
+name: "Model Routing"
+cn: "多模型路由与质量选择"
+org: "RouteLLM"
+date: "2024-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 03 · 多模型路由与质量选择"
+q: "如何决定一张工单应该交给哪个模型？"
+intro: "把工单类别映射成可验证的路由偏好。"
+related: ["desk-review","gw-balance","gw-contract"]
+source: "https://arxiv.org/abs/2406.18665"
+further: ["FrugalGPT 级联研究","https://arxiv.org/abs/2305.05176"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+把每张单都交给最大模型会占满有限资源，全部交给小模型则可能提高人工改稿率。路由设计的起点是区分必须满足的条件与可以放宽的偏好。
+
+## 底层原理
+
+### 从业务条件到候选顺序
+
+先检查硬条件，例如数据驻留、语言、工具能力和最大上下文。任何不符合条件的节点都不能进入候选表。随后才对可替换候选排序。本例只处理本机中文短草稿，两台都在允许集合内。
+
+fast 首选 0.5B，quality 首选 1.5B，balanced 轮换首选项。Worker 用 T1 代表简单的退换或咨询，其他练习编号走 quality。这是便于复核的教学规则，模型大小并不保证每条回复都更准确。预览允许坐席显式选择偏好，业务提交则由服务端决定。
+
+## 业务场景
+
+如果某类投诉必须使用经过专门评测的模型，就要让候选表里只剩合格实例。此时主模型忙应排队或转人工。把 quality 当成强制约束会造成误解，当前策略在主模型忙时可以直接用另一台。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-execution) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+下例把强制能力要求放在偏好排序之前，展示将来增加严格模式的方式。现有工程只对两台都可处理的工单启用替换。
+
+```ts
+type Target="small"|"large";
+function candidates(strict:boolean,prefer:Target){
+ const order:Target[]=prefer==="small"?["small","large"]:["large","small"];
+ return order.filter(m=>!strict||m==="large");
+}
+console.log([candidates(false,"large"),candidates(true,"small")]);
+```
+
+<ExampleOutput topic="gw-route" />
+
+给每次调用同时记下请求偏好、实际模型和尝试序号。quality 最终由小模型完成时，先看大模型是否忙，再判断是不是失败切换。
+
+## 局限与取舍
+
+规则路由便于解释。引入学习式路由前，准备按业务类型分层的配对答复和人工选择结果，用独立样本比较改稿率、耗时与单次通过成本。RouteLLM 提供了学习偏好的研究方向，工程没有加载路由分类器。
+
+## 后续演进
+
+下一步读[负载均衡与异构算力](/technology/gw-balance/)。比较轮询、忙闲判断与不同模型的服务时间。
+
+<details className="review">
+<summary><small>面试追问</small><strong>可以只根据模型输出的自信程度切换吗？</strong></summary>
+
+自信描述不等同于正确概率。先看可检查的业务事实、规则与人工评价，再用独立数据验证信号对错误的预测能力。
+
+</details>

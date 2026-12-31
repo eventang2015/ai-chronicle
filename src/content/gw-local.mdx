@@ -1,0 +1,64 @@
+---
+id: "gw-local"
+name: "Local Inference"
+cn: "双模型服务与推理边界"
+org: "Qwen"
+date: "2024-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 01 · 双模型服务与推理边界"
+q: "0.5B 和 1.5B 都能生成，为何还要分别部署？"
+intro: "把两个量化模型挂到独立的 llama.cpp 服务。"
+related: ["desk-draft","gw-contract","gw-test"]
+source: "https://qwenlm.github.io/blog/qwen2.5/"
+further: ["llama.cpp 服务参数","https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一张破损退换工单，坐席希望立刻看到一句提示，主管则希望从手册生成更完整的草稿。先把两个模型变成可分别启动、暂停与观测的服务，才有条件判断慢在网络、排队还是生成。
+
+## 底层原理
+
+### 从 GGUF 文件到两个常驻进程
+
+GGUF 保存推理所需的权重与元数据。Q4_K_M 是混合量化方案。文件体积还包含量化参数和元数据，不能直接把参数量乘四位当成进程占用。常驻模型还要为上下文、KV Cache 和计算缓冲区留空间。CPU 上同时运行两套模型会争用内存带宽。
+
+Compose 将权重只读挂载到各自容器的 /models/model.gguf。两个进程都监听容器内 8080，分别由 small 和 large 解析，模型别名分别是 desk-0.5b、desk-1.5b。上下文设为 2048，线程数为 4，单个实例只开一个并行槽。别名是请求契约，容器服务名才决定 HTTP 发往哪里。
+
+## 业务场景
+
+网关与模型共享 inference 内部网络，和 API、Worker 共享 clients 网络。两份模型不用开放宿主机端口。独立模型目录里的切换脚本另有自己的端口映射，跑这一章无需同时启动它。把 localhost 写进网关会把请求送回网关容器自己。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-compose) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+先读 Compose 的 bind 配置，再检查 /health。下例用两个文件的实际字节数计算磁盘占用，并为最多 96 个输出 token 留位置。
+
+```ts
+const bytes=[491400032,1117320736];
+const fits=(formattedPrompt:number)=>formattedPrompt+96<=2048;
+console.log([bytes.reduce((a,b)=>a+b),fits(1952),fits(1953)]);
+```
+
+<ExampleOutput topic="gw-local" />
+
+输入要按应用聊天模板后的 token 数计算。长度校验只能限制练习里的短字段，它无法精确替代模型分词器。
+
+## 局限与取舍
+
+两个进程仍共享宿主机，磁盘、CPU 和 Docker 引擎故障可能同时影响两者。扩展到多机时先给实例登记模型版本、分词器、能力和地域，再按这些条件筛选可用目标。
+
+## 后续演进
+
+下一步读[模型网关与调用契约](/technology/gw-contract/)。区分鉴权、取数、推理与结算的职责。
+
+<details className="review">
+<summary><small>面试追问</small><strong>切换模型是不是每次都重新加载权重？</strong></summary>
+
+两个服务同时常驻时，切换只改变目标地址。节约的是加载时间，付出的代价是两套模型共同占用资源。冷启动实验应单独记录。
+
+</details>

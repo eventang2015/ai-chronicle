@@ -1,0 +1,65 @@
+---
+id: "gw-test"
+name: "Inference Drills"
+cn: "双模型联调与故障演练"
+org: "Google SRE"
+date: "2016-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 10 · 双模型联调与故障演练"
+q: "怎样证明请求真的切换了模型，账本也没有多扣？"
+intro: "串联本地请求、网关日志、Worker 事件和数据库。"
+related: ["prod-drill","gw-local","gw-review"]
+source: "https://sre.google/sre-book/testing-reliability/"
+further: ["级联故障处置","https://sre.google/sre-book/addressing-cascading-failures/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+在浏览器看到一段中文回复，无法证明是谁生成、经过几次尝试或有没有重复扣费。把实验拆成可复现的输入、可观察的故障和独立的验收证据。
+
+## 底层原理
+
+### 将不同层的事件对齐
+
+先用普通请求验证身份边界，主管不能发起预览，B 店无权读取 A 店独有的 T2，未知路由被拒绝。再按 fast、quality 和一对 balanced 请求核对实际别名。客户端从请求前开始计时，网关 firstMs 从本轮取得许可后计时，后者没有包含前一轮失败、退避和等槽。
+
+故障演练按停机、恢复、暂停、恢复、取消和突发流量依次执行。客户端记录 model、attempt、正文分片数与完成标志。网关日志按 id 聚合，Worker 日志以 tenant 和 run 关联结算。当前 HTTP 请求号、网关 id 和业务编号仍是不同标识，需要结合时间与请求条件核对。
+
+## 业务场景
+
+示例使用同一业务编号 desk32-live 并发提交两次。首轮应看到真实生成日志，复跑会复用同一笔运行。核对数据库 ledger 中该店该编号只有一条 8 点流水，不能因为旧练习也占了额度就要求整个门店的 spent 必须等于 8。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-check-models) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+对照运行手册执行真实命令。这里演练同一批日志如何识别切换，先按调用分组再看尝试编号。
+
+```ts
+const logs:[string,number,string][]=[["a",1,"timeout"],["b",1,"done"],["a",2,"done"]];
+const switched=logs.filter(([id,n,state])=>n===2&&state==="done"&&
+ logs.some(([other,i,s])=>other===id&&i===1&&s!=="done"));
+console.log(switched.map(([id])=>id));
+```
+
+<ExampleOutput topic="gw-test" />
+
+在本机一次十并发演练中，六项成功，四项因准入已满返回 429。这是固定模型、输入、硬件和策略下的一次观察。改变提示长度或同时启动其他推理进程，实际结果可能不同。
+
+## 局限与取舍
+
+若用这套演练评估上线容量，需要另做预热、固定到达率、长时间稳态和混合提示长度测试。把成功率、首片分位数、完整时间、拒绝率与内容通过率一起作为发布条件。
+
+## 后续演进
+
+继续读[成本与质量门槛](/technology/perf-gate/)，将单次演练扩展成模型发布评估。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么同样的验收脚本第二次更快？</strong></summary>
+
+可能命中了文本前缀缓存或进程已经预热，也可能正式工单直接命中幂等记录。先查是否真的重新进入生成器，再讨论速度。
+
+</details>

@@ -1,0 +1,189 @@
+---
+import Layout from "../components/Layout.astro";
+import { GatewayLab } from "../components/GatewayLab";
+import "../styles/project.css";
+import "../styles/gateway.css";
+import { Code } from "astro:components";
+const source = import.meta.glob<string>(
+  "../../examples/agent-desk/{src/*.ts,compose.gateway.yaml}",
+  { query: "?raw", import: "default", eager: true },
+);
+const repo =
+  "https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/";
+const listing = [
+  ["compose.gateway.yaml", "两张内网与模型挂载"],
+  ["src/gateway.ts", "独立 NestJS 网关与健康检查"],
+  ["src/router.ts", "模型请求、首片截止和切换"],
+  ["src/pool.ts", "执行槽、等待区和冷却"],
+  ["src/frames.ts", "流式解码、背压与断开取消"],
+  ["src/inference.ts", "API 和 Worker 共用的客户端"],
+  ["src/app.ts", "依赖注册与模式选择"],
+  ["src/api.ts", "验权、取数和预览入口"],
+  ["src/execution.ts", "生成、复核与结算"],
+  ["src/quality.ts", "针对示例手册的质量检查"],
+  ["src/router.test.ts", "流式、故障和容量测试"],
+  ["src/check-models.ts", "真实模型验收脚本"],
+].map(([name, label]) => {
+  const body = source["../../examples/agent-desk/" + name];
+  if (!body) throw Error("Missing source " + name);
+  return {
+    name,
+    label,
+    body,
+    key: name.endsWith(".test.ts")
+      ? "router-test"
+      : name.replace("src/", "").split(".")[0],
+    lang: name === "Dockerfile" ? "docker" : name.split(".").at(-1)!,
+  };
+});
+const [setup, start, drills] = [
+  "cd examples/agent-desk\nnpm ci\nnpm test\nif (!(Test-Path .env.desk31)) { npm run setup:secure }",
+  '$dc = @("compose","--env-file",".env.desk31","-f","compose.secure.yaml","-f","compose.gateway.yaml")\nwsl -d Ubuntu-24.04 -- docker @dc config --quiet\nwsl -d Ubuntu-24.04 -- docker @dc build api\nwsl -d Ubuntu-24.04 -- docker @dc up -d --no-build --wait --scale worker=2\nnpm run smoke:gateway',
+  "wsl -d Ubuntu-24.04 -- docker @dc stop small\ntry { node dist/check-models.js down }\nfinally { wsl -d Ubuntu-24.04 -- docker @dc start small }\nStart-Sleep -Seconds 8\nnode dist/check-models.js recovered\n\nwsl -d Ubuntu-24.04 -- docker @dc pause small\ntry { node dist/check-models.js timeout }\nfinally { wsl -d Ubuntu-24.04 -- docker @dc unpause small }\nStart-Sleep -Seconds 8\nnode dist/check-models.js recovered\nnode dist/check-models.js cancel\nStart-Sleep -Seconds 2\nnode dist/check-models.js busy\nwsl -d Ubuntu-24.04 -- docker @dc logs --tail=18 gateway worker",
+];
+---
+
+<Layout
+  title="Agent Desk · 双模型网关实验室"
+  desc="为售后助手接入 Qwen2.5 0.5B 与 1.5B，回放服务停机、首片超时和流式中断。在 WSL Docker 中复现实验。"
+  page="lab"
+>
+  <section class="wrap inner ad">
+    <div class="eyebrow">AGENT DESK　/　MODEL GATEWAY</div>
+    <h1>主模型超时，谁来接手？</h1>
+    <p>
+      同一批售后请求交给两台模型。改动路由偏好、模拟故障，再把并发拉到十，观察哪些请求会切换、哪些只能等待，以及什么时候必须停止输出。
+    </p>
+    <nav class="ad-links" aria-label="实验导航">
+      <a href="/paths/#gateway">14 步学习路线 ↗</a>
+      <a href="#local">本地启动 ↓</a>
+      <a href="#drills">故障演练 ↓</a>
+      <a href="#source">完整源码 ↓</a>
+      <a href="/production/">前置工程 ↗</a>
+    </nav>
+    <GatewayLab client:load />
+    <p class="ad-note">
+      这是浏览器内的时间线模拟，不连接模型。两台各一个槽，等待区四席，三秒过期。为便于比较，固定生成耗时为
+      600 和 1400 毫秒，模拟退避固定 100 毫秒，实际网关使用随机退避。
+    </p>
+    <article>
+      <h2>两条业务路径，共用一份并发预算</h2>
+      <div class="ad-table">
+        <b>坐席预览</b>
+        <span>
+          POST /v1/preview → JWT 与成员授权 → 读取当前工单和手册 → 网关 → SSE
+          分片。仅供内部参考，不写账本。
+        </span>
+        <b>正式工单</b>
+        <span>
+          POST /v1/runs → PostgreSQL 预占与待发记录 → BullMQ → Worker
+          按冻结版本取数 → 网关 → 检查完整草稿 → 结算与主管审核。
+        </span>
+        <b>模型网关</b>
+        <span>
+          选择候选 → 获取许可 → 调用 llama.cpp → 解码事件 → 完成或中断 →
+          归还许可。首个正文之前才允许自动切换。
+        </span>
+      </div>
+      <h2 id="local">在 WSL Docker 启动真实模型</h2>
+      <p>
+        使用 Node.js 26 和 Ubuntu-24.04 中的 Docker Compose。在仓库同级的 models
+        目录放入{" "}
+        <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF">
+          0.5B
+        </a>{" "}
+        和{" "}
+        <a href="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF">
+          1.5B
+        </a>{" "}
+        的 Instruct Q4_K_M 文件。权重与本地签发密钥均保留在自己的电脑上。先释放
+        3131 端口，在仓库根目录打开 PowerShell。
+      </p>
+      <Code lang="powershell" code={setup} />
+      <p>
+        复用两份 .env.desk31 文件，数据库与 Redis
+        使用新项目的独立卷。继续在同一窗口执行。
+      </p>
+      <Code lang="powershell" code={start} />
+      <p>
+        核对 fast 与 quality
+        的响应别名，再看两个均衡请求的实际分配。脚本同时提交两次
+        desk32-live，最终应有一份待审核草稿和一条 8
+        点流水。重复执行会复用这笔工单。
+      </p>
+      <h2 id="drills">复现停机、超时、取消和过载</h2>
+      <p>
+        仅在独立练习环境运行下列命令。停机演练验证连接失败，暂停演练验证卡住后首片超时。恢复后等待冷却结束，再检查小模型是否重新接单。
+      </p>
+      <Code lang="powershell" code={drills} />
+      <h2>一次本机运行记录</h2>
+      <p>
+        固定工单、两个 CPU 模型、一个网关和两个
+        Worker。下面是本次联调的观测值，预热、缓存、CPU
+        争用和输出长度都会影响结果。
+      </p>
+      <div class="ad-table">
+        <b>单次预览</b>
+        <span>
+          0.5B 收到 7 个正文分片，首片 428 毫秒。1.5B 收到 15 个，首片 792
+          毫秒。分片与 token 并非一一对应。
+        </span>
+        <b>小模型停止</b>
+        <span>
+          返回 desk-1.5b，尝试 2 次，首片 578 毫秒。恢复后 desk-0.5b
+          第一次尝试成功。
+        </span>
+        <b>小模型暂停</b>
+        <span>
+          首片等待超时后改用 1.5B，客户端约 5174
+          毫秒看到正文。冷却后再次由小模型处理。
+        </span>
+        <b>中途断流</b>
+        <span>
+          收到大模型正文后暂停该容器。客户端收到
+          interrupted，没有完成标记，已交付内容只来自同一台模型。
+        </span>
+        <b>十个同时到达</b>
+        <span>6 个完成，4 个收到 HTTP 429。本批没有进入队列后超时的请求。</span>
+      </div>
+      <p>
+        验收完成后停止本次服务，保留数据卷。更多断言与排障见
+        <a href={repo + "GATEWAY.md"}>联调手册 ↗</a>。
+      </p>
+      <Code lang="powershell" code="wsl -d Ubuntu-24.04 -- docker @dc down" />
+      <h2 id="source">从 HTTP 入口读到推理结果</h2>
+      <p>
+        文件直接来自可运行工程。基础表和事务见
+        <a href="/project/#source">项目工作台</a>，权限、租户和基础编排见
+        <a href="/production/#source">生产化工作台</a>。
+      </p>
+      {listing.map(({ name, key, label, body, lang }) => (
+        <details id={"code-" + key}>
+          <summary>
+            {name} · {label}
+          </summary>
+          <a href={repo + name}>在 GitHub 打开 ↗</a>
+          <Code lang={lang} code={body} />
+        </details>
+      ))}
+    </article>
+  </section>
+</Layout>
+<script>
+  function revealGatewaySource() {
+    const key = location.hash.slice(1);
+    const target = document.getElementById(key);
+    if (target instanceof HTMLDetailsElement && key.startsWith("code-")) {
+      target.open = true;
+      target.scrollIntoView({ block: "start" });
+    }
+  }
+  window.addEventListener("hashchange", revealGatewaySource);
+  document.addEventListener("click", (event) => {
+    const link =
+      event.target instanceof Element ? event.target.closest("a") : null;
+    if (link?.hash === location.hash && link.hash.startsWith("#code-"))
+      revealGatewaySource();
+  });
+  revealGatewaySource();
+</script>

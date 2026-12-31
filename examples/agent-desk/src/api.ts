@@ -1,3 +1,8 @@
+import { Res, NotFoundException } from "@nestjs/common";
+import type { ServerResponse } from "node:http";
+import { routes, relay, type Route } from "./frames";
+import { Inference } from "./inference";
+import { within } from "./db";
 import {
   Body,
   Controller,
@@ -26,6 +31,9 @@ const pattern = /^[a-zA-Z0-9-]{1,48}$/;
 class SubmitDto {
   @Matches(/^T[1-9][0-9]{0,5}$/) ticket!: string;
 }
+class PreviewDto extends SubmitDto {
+  @IsIn(routes) route!: Route;
+}
 class RunParams {
   @Matches(pattern) id!: string;
 }
@@ -41,7 +49,31 @@ export const validation = () =>
 @Controller("v1")
 @UseGuards(AccessGuard)
 class DeskController {
-  constructor(private readonly runs: Runs) {}
+  constructor(
+    private readonly runs: Runs,
+    private readonly store: Store,
+    private readonly inference: Inference,
+  ) {}
+  @Allow("submit")
+  @Post("preview")
+  async preview(
+    @Current() p: Profile,
+    @Body() input: PreviewDto,
+    @Res() response: ServerResponse,
+  ) {
+    if (!this.inference.enabled) throw new NotFoundException();
+    const [context] = await within(this.store.db, p.tenant, async (q) => {
+      await this.store.authorize(q, p, "agent");
+      return q<{ subject: string; manual: string }>(
+        "SELECT t.subject,r.manual FROM tickets t JOIN releases r USING(tenant) WHERE t.tenant=$1 AND t.id=$2 AND r.active",
+        [p.tenant, input.ticket],
+      );
+    });
+    if (!context) throw new NotFoundException();
+    await relay(response, (sink, signal) =>
+      this.inference.stream({ ...context, route: input.route }, sink, signal),
+    );
+  }
   @Allow("submit")
   @Post("runs")
   @HttpCode(202)

@@ -1,3 +1,5 @@
+import { qualityIssues, UnusableDraft } from "./quality";
+import { Inference } from "./inference";
 import { within } from "./db";
 import { Inject, Injectable, Module } from "@nestjs/common";
 import {
@@ -16,11 +18,15 @@ import type { Query } from "./db";
 export class DraftAgent {
   constructor(
     private readonly store: Store,
+    private readonly inference: Inference,
     @Inject(BUS) private readonly bus: Bus,
   ) {}
   async generate(run: Run) {
     // Deterministic failure fixtures. Only the read-only ticket tool is available.
-    if (run.ticket === "T3" || (run.ticket === "T2" && run.attempt === 1))
+    if (
+      !this.inference.enabled &&
+      (run.ticket === "T3" || (run.ticket === "T2" && run.attempt === 1))
+    )
       throw Error("simulated timeout");
     const cacheKey = "desk:v1:manual:" + run.tenant + ":" + run.rev;
     const cached = await this.bus.lookup(cacheKey);
@@ -43,6 +49,36 @@ export class DraftAgent {
       },
     );
     if (!cached) await this.bus.remember(cacheKey, manual);
+    if (this.inference.enabled) {
+      const result = await this.inference.draft({
+        subject,
+        manual,
+        route: run.ticket === "T1" ? "fast" : "quality",
+      });
+      console.log(
+        JSON.stringify({
+          event: "generated",
+          tenant: run.tenant,
+          run: run.id,
+          model: result.model,
+          modelAttempt: result.attempt,
+          businessAttempt: run.attempt,
+        }),
+      );
+      const issues = qualityIssues(manual, result.text);
+      if (issues.length) {
+        console.warn(
+          JSON.stringify({
+            event: "quality_rejected",
+            tenant: run.tenant,
+            run: run.id,
+            issues,
+          }),
+        );
+        throw new UnusableDraft();
+      }
+      return result.text;
+    }
     return subject + " · " + manual;
   }
 }
@@ -93,13 +129,13 @@ export class Processor {
       return this.store.get(q, k);
     });
   }
-  async complete(claim: Run, draft: string | null) {
+  async complete(claim: Run, draft: string | null, retry = true) {
     return within(this.store.db, claim.tenant, async (q) => {
       const r = await this.store.get(q, claim, true);
       if (r.state !== "running" || r.attempt !== claim.attempt || r.expired)
         return "stale";
       if (!(await this.store.enabled(q, r, "agent"))) draft = null;
-      else if (draft === null && r.attempt < LIMIT) {
+      else if (draft === null && retry && r.attempt < LIMIT) {
         await q(
           "UPDATE runs SET state='queued',lease_until=NULL WHERE tenant=$1 AND id=$2",
           [r.tenant, r.id],
@@ -119,9 +155,11 @@ export class Processor {
     const claim = await this.claim(k);
     if (!claim) return;
     let draft: string | null = null;
+    let retry = true;
     try {
       draft = await this.agent.generate(claim);
-    } catch {
+    } catch (err) {
+      retry = !(err instanceof UnusableDraft);
       console.warn(
         JSON.stringify({
           event: "draft unavailable",
@@ -132,7 +170,7 @@ export class Processor {
       );
     }
     // SQL errors must propagate. A failed commit is not a failed model call.
-    const result = await this.complete(claim, draft);
+    const result = await this.complete(claim, draft, retry);
     if (this.store.db.scopes)
       console.log(
         JSON.stringify({

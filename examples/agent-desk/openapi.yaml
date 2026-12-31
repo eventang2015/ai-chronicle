@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Agent Desk local exercise
-  version: 3.1.0
+  version: 3.2.0
   description: Use the demo selector only on 3030 and JWT only on 3131. Both are local exercises.
 servers:
   - url: http://127.0.0.1:3030
@@ -50,6 +50,44 @@ components:
                   who: { type: string }
                   at: { type: string, format: date-time }
 paths:
+  /v1/preview:
+    post:
+      summary: Stream one internal preview using the local gateway overlay
+      description: Requires a current agent. No billing or persistence. The preview is unreviewed. A disconnected stream without [DONE] must be discarded.
+      servers:
+        - url: http://127.0.0.1:3131
+      security:
+        - AccessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ticket, route]
+              properties:
+                ticket: { type: string, pattern: '^T[1-9][0-9]{0,5}$', example: T1 }
+                route: { type: string, enum: [fast, quality, balanced] }
+      responses:
+        "200":
+          description: SSE frames containing model, attempt and delta, followed by [DONE] on success or an interrupted error on failure
+          content:
+            text/event-stream:
+              schema: { type: string }
+              example: |
+                data: {"model":"desk-0.5b","attempt":1,"delta":"您好"}
+
+                data: [DONE]
+
+        "400": { description: Invalid route or ticket }
+        "401": { description: Identity required }
+        "403": { description: Agent only }
+        "404": { description: Ticket unavailable or gateway mode disabled }
+        "429": { description: Waiting room full }
+        "502": { description: Upstream error before content }
+        "503": { description: No eligible model }
+        "504": { description: Deadline exhausted before content }
   /v1/runs:
     post:
       summary: Submit or replay a request as alice or bob

@@ -1,0 +1,63 @@
+---
+id: "gw-review"
+name: "Draft Quality"
+cn: "草稿质量、审核与计费"
+org: "Qwen"
+date: "2024-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 09 · 草稿质量、审核与计费"
+q: "模型说已经办好，系统真的执行了吗？"
+intro: "从一次真实错答建立业务验收和费用边界。"
+related: ["desk-review","gw-test","gw-failover"]
+source: "https://arxiv.org/abs/2412.15115"
+further: ["Qwen2.5 模型说明","https://qwenlm.github.io/blog/qwen2.5/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一次真实联调中，工单主题是延迟到货，手册写着请补充购买凭证。生成器却声称已替客户补充凭证。网络协议正确，模型也正常结束，但业务动作从请求客户配合变成了声称系统已经执行。
+
+## 底层原理
+
+### 三次不同的验收
+
+协议层要求别名正确、正文非空、正常停止和完整结束标志。业务层把手册表述为顾客需要做的下一步，在完整草稿上检查关键名词与部分无依据的完成承诺。人工层由主管复核措辞和事实。模型没有修改订单的工具，审批也不向客户发消息。
+
+Worker 生成后调用 qualityIssues。命中规则会记录原因码并抛出 UnusableDraft，Processor 不再安排相同内容的业务重试。通过同一个受租约保护的结算事务释放全部预占，状态变为 failed。正常生成只收一次 8 点并进入 review。人工之后驳回保留生成费用。
+
+## 业务场景
+
+预览响应可能在规则能看见完整句子之前就显示了内容，因此只适合内部辅助阅读。若需要对外流式发送，应先缓冲足够上下文并完成检查，或者完全禁用提前展示。一次成功预览不会替代正式运行。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-quality) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+将错误样例作为回归输入。以下缩略规则只展示一个风险类型，工程还会检查手册需要的凭证或联系方式。
+
+```ts
+const suspect=(s:string)=>/已(经)?(为您|帮您)?补充/.test(s);
+console.log(["已为您补充购买凭证","请您补充购买凭证","已经帮您补充凭证"].map(suspect));
+```
+
+<ExampleOutput topic="gw-review" />
+
+调整提示后，新一次 T2 联调生成了请求客户提供凭证的草稿。不要把单次改善解释为准确率提升。对同一批样本分别统计两台模型的漏检、误拒、人工改写率和平均完成成本。
+
+## 局限与取舍
+
+正则无法理解所有语义。例如客户自己已经提交材料时，复述原话也可能触发误拒。当前规则只适合固定练习手册。真实系统需要结构化事实、动作回执、评估集和拒绝原因复查。
+
+## 后续演进
+
+下一步读[双模型联调与故障演练](/technology/gw-test/)。串联本地请求、网关日志、Worker 事件和数据库。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么同一工单要区分生成失败和主管驳回？</strong></summary>
+
+前者没有交付可审核草稿，示例释放预占。后者已经发生生成服务成本，是否退款是业务计费规则，不能由模型自行决定。
+
+</details>

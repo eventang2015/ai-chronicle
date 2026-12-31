@@ -1,0 +1,57 @@
+name: chronicle-desk32
+x-model: &model
+  image: ghcr.io/ggml-org/llama.cpp:server@sha256:70418097fb0c345b461a32359a2ac0273e7bf455180037ee4ebc0952dbe220c2
+  restart: on-failure:3
+  networks: [inference]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  small:
+    <<: *model
+    volumes:
+      - type: bind
+        source: ${DESK_MODELS:-../../../models}/qwen2.5-0.5b-instruct-q4_k_m.gguf
+        target: /models/model.gguf
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["-m","/models/model.gguf","--alias","desk-0.5b","-c","2048","-t","4","-np","1","--host","0.0.0.0","--port","8080"]
+  large:
+    <<: *model
+    volumes:
+      - type: bind
+        source: ${DESK_MODELS:-../../../models}/qwen2.5-1.5b-instruct-q4_k_m.gguf
+        target: /models/model.gguf
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["-m","/models/model.gguf","--alias","desk-1.5b","-c","2048","-t","4","-np","1","--host","0.0.0.0","--port","8080"]
+  gateway:
+    image: chronicle-desk32:local
+    command: ["node","dist/gateway.js"]
+    networks: [inference, clients]
+    init: true
+    restart: on-failure:3
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 4s
+      timeout: 3s
+      retries: 30
+  api:
+    image: chronicle-desk32:local
+    networks: [default, clients]
+    environment:
+      DESK_INFERENCE: gateway
+  worker:
+    image: chronicle-desk32:local
+    networks: [default, clients]
+    environment:
+      DESK_INFERENCE: gateway
+networks:
+  inference:
+    internal: true
+  clients:
+    internal: true

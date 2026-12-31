@@ -1,10 +1,12 @@
 # Agent Desk · 企业售后助手工程实战
 
+[v3.2 双模型网关](GATEWAY.md)使用额外的 Compose 文件接入本地 Qwen2.5，包含流式预览、正式工单和停机验收。基础模式和单独的 v3.1 环境仍使用模拟生成器。
+
 [v3.1 生产化改造](PRODUCTION.md)使用 JWT、公钥验签和独立的 PostgreSQL、Redis 与 BullMQ。新版从 3131 访问，下文的 3030 和 X-Demo-User 只适用于原始练习。
 
 [图解与源码](https://ai-chronicle-3tl.pages.dev/project/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/#project) · [OpenAPI 3.1](openapi.yaml) · [运维演练](RUNBOOK.md)
 
-项目内的模型是确定性函数，工具只读模拟工单。审批只记录决定，不向客户发消息。所有演练数据均为虚构。仅限受信本地练习，X-Demo-User 可以切换角色，不提供生产身份认证。不要将端口暴露到公网。
+下面的基础模式使用确定性函数，工具只读模拟工单。审批只记录决定，不向客户发消息。所有演练数据均为虚构。仅限受信本地练习，X-Demo-User 可以切换角色，不提供生产身份认证。不要将端口暴露到公网。
 
 ## 1. 先跑通验收
 

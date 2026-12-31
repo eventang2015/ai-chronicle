@@ -1,0 +1,66 @@
+---
+id: "gw-contract"
+name: "Model Gateway"
+cn: "模型网关与调用契约"
+org: "IETF"
+date: "2022-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "双模型网关 02 · 模型网关与调用契约"
+q: "怎样让在线预览和异步 Worker 共用一套模型能力？"
+intro: "区分鉴权、取数、推理与结算的职责。"
+related: ["desk-architecture","gw-route","gw-local"]
+source: "https://www.rfc-editor.org/rfc/rfc9110.html"
+further: ["llama.cpp 对话接口","https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+如果预览接口与两个 Worker 各自写一套 fetch，三处都会选择模型、设置超时、解码响应，三个独立并发计数也会同时认为还有空位。把共享决策放入一个独立的 NestJS 进程，业务权限仍由原服务掌握。
+
+## 底层原理
+
+### 两条入口，一个推理协议
+
+坐席通过 POST /v1/preview 提交 ticket 和 route。Guard 检查令牌和角色，DTO 拒绝额外字段。API 在门店事务中复核成员，用工单和当前有效手册取出 subject、manual。事务结束后才发起长连接。Worker 则根据已冻结的运行记录读取历史手册版本。
+
+两个调用方都只向内部 POST /generate 发送这三个字段。网关用白名单映射目标，构造固定的对话参数，向 llama.cpp 请求流式回复。响应被归一为 model、attempt、delta。API 转发分片，Worker 用同一套解析器收集完整文本。网关没有数据库凭证，不决定审核或费用。
+
+## 业务场景
+
+A 店刚从手册第 7 版切到第 8 版。已经受理的运行仍按第 7 版生成，新打开的预览按当前第 8 版展示。若运营人员要求复看同一份草稿，应该读取运行结果，不能依赖另一次预览重现当时的内容。
+
+## 工程实践
+
+[对照完整实现](/gateway/#code-gateway) · [本地联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GATEWAY.md)
+
+阅读 gateway.ts 的 Generate 与 api.ts 的 PreviewDto，比较外部和内部契约。练习把业务对象投影到推理输入。
+
+```ts
+const row={tenant:"A",id:"T2",subject:"延迟到货",manual:"请补充购买凭证",available:112};
+function project({subject,manual}:typeof row){
+ return {subject,manual,route:"quality"};
+}
+console.log(Object.keys(project(row)));
+```
+
+<ExampleOutput topic="gw-contract" />
+
+只有必要字段跨越进程边界。手册和主题本身仍可能包含敏感内容，生产系统还需要脱敏、授权和保留期限。
+
+## 局限与取舍
+
+内网只隔离网络路径，本练习信任同网段应用，没有实现服务间证书认证。单网关是共享故障点。增加副本时还要重新设计全局并发和熔断状态。
+
+## 后续演进
+
+下一步读[多模型路由与质量选择](/technology/gw-route/)。把工单类别映射成可验证的路由偏好。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不让网关持有用户 JWT 去查库？</strong></summary>
+
+这会把门店权限和数据访问耦合到推理层。当前设计让授权和取数在同一次业务上下文里完成，并减少需要接触凭证的服务数量。
+
+</details>

@@ -1,3 +1,4 @@
+import { Inference } from "./inference";
 import "reflect-metadata";
 import {
   DynamicModule,
@@ -24,10 +25,18 @@ class Resources {
       module: Resources,
       providers: [
         { provide: AUTH, useValue: tokens },
+        {
+          provide: Inference,
+          useValue: new Inference(
+            Boolean(
+              tokens && db.scopes && process.env.DESK_INFERENCE === "gateway",
+            ),
+          ),
+        },
         { provide: DB, useValue: db },
         { provide: BUS, useValue: bus },
       ],
-      exports: [DB, BUS, AUTH],
+      exports: [DB, BUS, AUTH, Inference],
     };
   }
 }
