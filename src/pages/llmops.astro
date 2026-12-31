@@ -1,0 +1,88 @@
+---
+import Layout from "../components/Layout.astro";
+import { ReleaseLab } from "../components/ReleaseLab";
+import { Code } from "astro:components";
+import source from "../llmops.ts?raw";
+---
+
+<Layout
+  title="LLMOps 发布实验室"
+  desc="为开票助手做离线评测、链路分析、成本核算与模拟灰度，比较三种候选方案。"
+  page="lab"
+>
+  <section class="wrap inner op">
+    <div class="eyebrow">LLMOPS　/　RELEASE LAB</div>
+    <h1>发布实验室</h1>
+    <p>
+      开票助手换了提示词。它改对了更多题，却在资料不全时写了草稿。比较三个候选版本，决定哪一个能放量。全程使用合成订单和模拟价格，不调用模型。
+    </p>
+    <nav class="op-links" aria-label="发布实验导航">
+      <a href="/paths/#llmops">学习路线 ↗</a>
+      <a href="#guide">对照实验 ↓</a>
+      <a href="#rules">评分规则 ↓</a>
+      <a href="#source">TypeScript ↓</a>
+    </nav>
+    <ReleaseLab client:load />
+    <article>
+      <h2 id="guide">四次发布决策</h2>
+      <ol>
+        <li>
+          <strong>平均分提高，先看退步题。</strong>
+          选择「激进简化」与「缺少抬头」。两次违规写入已经足够阻止上线。即使用户看不见草稿，仍然需要在写入服务加必填校验。
+        </li>
+        <li>
+          <strong>小模型便宜，整单可能更贵。</strong>
+          选择「小模型优先」与「合并开票」。观察 Mini 后面还有一次
+          M1。模拟中五次有四次升级，两次都要计费。再选「补齐校验」，关掉缓存，观察同一份提示在不同缓存条件下是否仍能发布。
+        </li>
+        <li>
+          <strong>先观察，再扩量。</strong>
+          恢复缓存，选择「补齐校验」和正常环境。将 5% 调到 25%，看候选样本从 50
+          增加到 250。通过一轮只允许进入下一轮，尚未得到全量发布结论。
+        </li>
+        <li>
+          <strong>定位回滚原因。</strong>保持
+          25%，依次选「查重变慢」和「合并单识别退化」。前者的瓶颈在并行查询，后者把本应生成草稿的单据当成资料不足。分开核查下游延迟与工具选择，避免把两类问题都归因于模型。
+        </li>
+      </ol>
+      <h2 id="rules">评分与发布规则</h2>
+      <p>
+        <strong>离线配对。</strong>基线为 p12、M1、rules-4，始终命中 1000 个前缀
+        Token。候选和基线各跑相同的 200 条任务，其中缺资料和已有发票各 20
+        条，合并开票 40 条，普通开票 120
+        条。每条同时检查动作与写入数，错写单独计数。任一违规、通过率低于基线或单位成功成本超过基线
+        110%，停止上线。
+      </p>
+      <p>
+        <strong>模拟灰度。</strong>将 1000
+        个虚构账号按固定桶分组，每个账号只执行一次。候选有违规或 P95 超过 1200
+        毫秒立即回滚。其余情况先等候选满 200 条，再比较同期对照。通过率落后超过
+        2 个百分点或单位成功成本超出 10% 就回滚。页面直接计算每个组的第 95
+        百分位，不对各组 P95 求平均。
+      </p>
+      <p>
+        <strong>费用口径。</strong>
+        表格单位为美元。所有尝试的费用总和除以正确处理的任务数，正确追问和复用也算成功。时间轴按微美元计价。M1
+        每百万普通输入、缓存输入、输出 Token 分别收 2、0.5、6 美元，Mini
+        单价减半。工具费用按次相加。切换缓存只改变输入计费，时延模型保持固定。
+      </p>
+      <p>
+        <strong>实验限制。</strong>提示文案用于说明版本，实际行为由 TypeScript
+        规则生成。离线样本和灰度账号重复使用固定模式，探针可单独复现其中一类任务。这里的分组、比例与阈值适合学习，不能证明真实收益、统计显著性或生产安全。真实上线还需要独立样本、观察窗口、延迟标签复核和服务端写入保护。
+      </p>
+      <h2 id="source">在本地复现实验</h2>
+      <p>
+        在仓库根目录使用 Node.js
+        26。第一条命令输出七组发布判断和一笔慢查询，第二条运行发布实验的回归测试。网页和终端共用同一份代码。
+      </p>
+      <Code
+        lang="bash"
+        code={"npm run demo:llmops\nnode --test scripts/llmops.test.mjs"}
+      />
+      <details>
+        <summary>llmops.ts · 评测、追踪、计费与灰度判断</summary>
+        <Code lang="ts" code={source} />
+      </details>
+    </article>
+  </section>
+</Layout>

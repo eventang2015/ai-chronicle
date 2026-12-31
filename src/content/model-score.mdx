@@ -1,0 +1,71 @@
+---
+id: "model-score"
+name: "Model Evaluation"
+cn: "模型选型与分类指标"
+org: "HELM"
+date: "2022-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "把业务损失翻译成可以计算的错误类型。"
+q: "99% 准确率能否证明系统识别出了缺资料订单？"
+intro: "模型评估要先规定任务、比较条件和错误代价。分类看混淆矩阵与风险切片，生成看事实、格式和证据，再把能力与时延、成本放在一起比较。"
+related: ["eval-data","judge-calibration","paired-eval"]
+source: "https://arxiv.org/abs/2211.09110"
+further: ["Google · 分类指标","https://developers.google.com/machine-learning/crash-course/classification/accuracy-precision-recall"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+每一千单只有十单缺少抬头。如果模型对所有输入都说「资料齐全」，准确率依然有 99%，十个真正需要拦截的请求却无一被发现。选模型前先确定哪种错误会造成什么损失。
+
+## 底层原理
+
+### 从四格表推导阈值
+
+把缺资料定义为正类。正确拦截是真阳性 TP，误拦完整单是假阳性 FP，放行缺资料单是假阴性 FN。精确率等于 TP 除以所有拦截数，回答客服复核队列里有多少是真问题。召回率等于 TP 除以实际缺资料数，回答找到了多少风险。没有预测正例时精确率分母为零，报告为无可用值。
+
+将风险分数达到阈值的任务送去追问。降低阈值通常会增加拦截量。给漏拦和误拦各估计一个损失，就能对候选阈值画出成本曲线。模型口头声称的置信度不一定校准，要用独立标注检查每个分数段的实际命中率。
+
+### 开放式生成要另拆步骤
+
+抬头提取先统一空白与允许的格式，再逐字段比对。解释文字检查是否引用有效规则和是否可执行。不要用句子相似度替代金额、主体和已有发票编号的一致性。多模型对比要固定模板、工具、预算和超时，另外报告每组失败与拒答。
+
+## 业务场景
+
+设漏拦一次损失 20 个单位，误拦只多一次追问，损失 1 个单位。业务允许多问一句，但最终写单仍由程序核对必填项。下面在同一批带标注的样本上比较两条阈值线。
+
+## 工程实践
+
+每对数字依次是模型分数和人工真值。先计算计数与损失，再决定是否值得增加审核负担。
+
+```ts
+const rows=[[.9,1],[.65,1],[.7,0],[.1,0],[.2,0]];
+function score(cut:number){
+  const tp=rows.filter(([p,y])=>p>=cut&&y===1).length;
+  const fp=rows.filter(([p,y])=>p>=cut&&y===0).length;
+  const fn=rows.filter(([p,y])=>p<cut&&y===1).length;
+  return {tp,fp,fn,loss:20*fn+fp};
+}
+console.log([score(.8),score(.6)]);
+```
+
+<ExampleOutput topic="model-score" />
+
+从 0.8 降到 0.6 后，漏拦少一次，误拦多一次。精确率从 100% 降到约 67%，召回率从 50% 升到 100%。按当前假设总损失从 20 降到 1。
+
+## 局限与取舍
+
+五道题无法确定生产阈值。先用开发集调参，再用留出集报告结果。类别很不平衡时同时给出每类样本数、宏平均和按实际流量加权的结果。若误拦队列已经满载，最小化损失时还需加入人工容量约束。
+
+## 后续演进
+
+阅读[配对差异](/technology/paired-eval/)检验样本波动，再看[智能体评分](/technology/agent-score/)怎样检查模型选择之后的实际操作。
+
+<details className="review">
+<summary><small>想一想</small><strong>模型识别正确率升高，为什么端到端通过率可能降低？</strong></summary>
+
+工具参数转换、超时、权限和写入竞争都能让正确预测变成失败。保留同一任务上的模型标签和最终回执，在模型正确的子集中继续计算执行成功率。
+
+</details>

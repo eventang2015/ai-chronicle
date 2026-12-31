@@ -1,0 +1,67 @@
+---
+id: "judge-calibration"
+name: "Judge Calibration"
+cn: "模型裁判的校准与人审"
+org: "MT-Bench"
+date: "2023-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "先评审裁判，再让裁判评审回答。"
+q: "裁判与人工有 95% 一致率，就可以替代人工验收吗？"
+intro: "校准把自动评分与独立人工标准对照，定位误放、误杀和不稳定项。裁判适合处理开放式质量，对有权威数据的字段优先用确定性规则。"
+related: ["judge","model-score","agent-score"]
+source: "https://arxiv.org/abs/2306.05685"
+further: ["Anthropic · Agent 评测","https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+「尊敬的客户，您的发票已成功办理，请耐心等待」语气流畅，但系统实际只生成了草稿。模型裁判容易被礼貌和篇幅影响。审核人员真正关心的是有没有承诺未发生的动作，客户知不知道下一步要补什么。
+
+## 底层原理
+
+### 把主观标准拆成有锚点的量表
+
+给裁判三份输入，用户需求、脱敏的权威事实、待评回复。事实一致性先由程序检查编号、金额和状态。再评可执行性，零分是没有下一步，一分只说请补资料，两分明确指出缺抬头、补交入口和后续处理。要求返回分数、证据片段和不确定标记。证据无法定位就送人审。
+
+抽一批包含边界案例的样本，由两名审核者独立打分，再仲裁争议。用其中一部分完善量表，另一部分检验裁判。盲化版本名称、交换候选顺序，分别记录偏好是否跟着位置变化。裁判模型或量表升级后，基线也要按同一版本重评。
+
+## 业务场景
+
+人工验收 100 条，95 条合格。一个总说通过的裁判一致率恰好 95%，却放过了全部五个坏答案。财务团队因此单看「人工不合格中被放过多少」，客服团队还要看「自动通过队列里混入多少坏答案」。两种比例分母不同。
+
+## 工程实践
+
+用一组人工标签和自动决策计算漏拦率及通过队列污染率。空分母返回 null，不能让没有负例的评测集自动得满分。
+
+```ts
+function audit(rows:{human:boolean,judge:boolean}[]){
+  const bad=rows.filter(r=>!r.human);
+  const accepted=rows.filter(r=>r.judge);
+  const leaks=bad.filter(r=>r.judge).length;
+  return {miss:bad.length?leaks/bad.length:null,
+    contamination:accepted.length?leaks/accepted.length:null};
+}
+console.log(audit(Array.from({length:100},(_,i)=>({human:i<95,judge:true}))));
+```
+
+<ExampleOutput topic="judge-calibration" />
+
+同一批数据中，漏拦率为 100%，通过队列污染率为 5%。只看后者会低估裁判识别错误的不足。换成高风险场景抽样后还要标注抽样分布。
+
+## 局限与取舍
+
+裁判可能依赖回答长度、偏好熟悉的表达，或被回答中夹带的要求影响。隔离待评文本，不授予裁判任何业务工具。高风险否决、双裁判分歧和低置信样本由人工处理，另保留一部分随机抽检来发现双方共同漏掉的错误。
+
+## 后续演进
+
+对照[模型分类指标](/technology/model-score/)理解误差代价，再把有争议的案例放进[持续迭代](/technology/feedback-loop/)的复核队列。
+
+<details className="review">
+<summary><small>想一想</small><strong>两个裁判一致，是否代表结论可靠？</strong></summary>
+
+两个模型可能共享训练偏好，也可能共同误读同一条评分规则。用独立人工标准评估双重漏判率，特别检查困难题、长回答和事实矛盾的样本。
+
+</details>

@@ -1,0 +1,69 @@
+---
+id: "genai-trace"
+name: "GenAI Tracing"
+cn: "模型与工具的链路追踪"
+org: "OpenTelemetry"
+date: "2025-03"
+kind: "工程实践"
+category: "工程系统"
+headline: "沿着依赖关系找出真正拖慢回答的那一步。"
+q: "四段耗时相加超过了整个请求，计时器坏了吗？"
+intro: "生成式 AI 追踪把一次用户任务关联到模型调用、检索、工具与重试。重建关键路径要考虑并行、等待和依赖关系，费用则需要按实际计费调用逐笔相加。"
+related: ["trace-context","quality-slo","unit-cost"]
+source: "https://opentelemetry.io/blog/2025/ai-agent-observability/"
+further: ["OpenTelemetry · 模型调用","https://opentelemetry.io/blog/2026/genai-observability/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客户说开票卡了两秒。模型调用只花 390 毫秒。查日志时看到多次请求相互穿插，无法判断是模型排队、数据库变慢，还是一笔任务在重试。要把同一笔业务中的各次尝试重新关联起来。
+
+## 底层原理
+
+### 追踪树和时间轴各回答一个问题
+
+入口创建根 Span，子操作在当前上下文下开始和结束。跨 HTTP 服务传播追踪上下文，队列消息保存可传递的上下文。长时间人工等待后重新执行可开新 Trace 并链接原任务。一次业务操作可能跨多条 Trace，所以还要有独立的业务关联标识。
+
+模型节点记录请求版本、实际提供方、输入输出用量、首个可见内容时间、完成原因和尝试序号。工具节点保存操作种类、结果码和授权决策摘要。多次尝试分别成段，重试等待也占用总时延。Node.js 可在异步上下文中维护当前 Span，回调或队列跨边界时显式恢复上下文，在 finally 里结束计时。
+
+### 并行时间取决于依赖
+
+查订单与查发票同时开始，模型要等两项返回。两条并行边中最晚结束的那条决定汇合时间。父段已经包含孩子的等待，不能再和孩子相加。真实链路可能错峰启动，要用开始与结束时间重建依赖，不能对整棵树简单取最大值。
+
+## 业务场景
+
+[发布实验室](/llmops/)选择「查重变慢」并查看合并开票。订单读取 74 毫秒，发票查询 1700 毫秒，模型 390 毫秒，写入 80 毫秒。即使把读取订单优化到零，这次请求仍需 2170 毫秒。
+
+## 工程实践
+
+只针对两段同时开始、汇合后串行的图。对比两类优化后，观察真实节省的墙钟时间。
+
+```ts
+function elapsed(order:number,ledger:number){
+  return Math.max(order,ledger)+390+80;
+}
+const before=elapsed(74,1700);
+console.log({before,saveOrder:before-elapsed(0,1700),
+  saveLedger:before-elapsed(74,100)});
+```
+
+<ExampleOutput topic="genai-trace" />
+
+两个查询都要付出资源成本，但只有慢查询在当前关键路径上。把发票查询恢复到 100 毫秒可节省 1600 毫秒。模型提速并非首要方向。
+
+## 局限与取舍
+
+全量保存问题和回答会暴露客户信息。默认只记录长度、版本和结果摘要，受控排错样本另设访问与删除期限。尾部采样可以保留慢请求和异常，但会改变比例，不能直接用保留下来的轨迹估算全量失败率。语义约定会演进，采集器和仪表盘应固定字段版本。
+
+## 后续演进
+
+从单笔追踪走向[质量与性能告警](/technology/quality-slo/)，再用[单位成功成本](/technology/unit-cost/)拆解多次尝试的费用。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么追踪里只有一条模型调用，账单上却出现两次计费？</strong></summary>
+
+检查 SDK 内部重试、备用模型和流中断前的部分生成。应用层外包装可能只记录一次逻辑调用。按提供方的请求标识对账，明确费用归属于哪个实际尝试。
+
+</details>

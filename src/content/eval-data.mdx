@@ -1,0 +1,69 @@
+---
+id: "eval-data"
+name: "Evaluation Dataset"
+cn: "黄金集、切片与数据污染"
+org: "ConTAM"
+date: "2024-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "先证明评测题有代表性，再相信分数。"
+q: "同一笔订单换三种问法，算三个独立测试吗？"
+intro: "黄金集是经过复核、有明确输入和可判定目标的一组样本。按来源、风险和时间切分数据，才能区分记住案例与真正泛化。"
+related: ["model-score","paired-eval","feedback-loop"]
+source: "https://arxiv.org/abs/2411.03923"
+further: ["LangSmith · 数据集","https://docs.langchain.com/langsmith/manage-datasets"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+从客服日志里随机抽一千条消息，可能有几百条来自同一场促销。客户追问十次，这笔困难订单就占十个位置。再把一半消息交给提示工程师调试，另一半用来宣称泛化提升，模型实际上见过极相似的上下文。
+
+## 底层原理
+
+### 从消息回到任务
+
+一条开票样本需要起始订单、已开发票、可用权限、用户输入、允许的终态和禁止的动作。对话可以有多种表达，目标可以是集合。未知抬头时追问公司名或引导补全资料都可以通过，写入空草稿一定失败。标注人员先独立判断，再复核分歧并记录规则版本。
+
+按订单族、会话或客户做组级切分，近似改写要跟着原任务走。开发集用于调试，回归集长期保留已知故障，盲测集只在候选冻结后使用。增加时间外测试可以暴露新业务规则。研究中的训练集污染和应用团队把测试答案带进提示词是不同来源的泄漏，都可能虚高得分。
+
+### 两个分母分别回答两个问题
+
+保留按真实业务占比抽样的代表集，另建高风险挑战集。挑战集里故意放大已有发票和资料缺失的比例，检查系统会不会重复开票。报告中分开呈现，合并估计线上均值时按目标分布重新加权。
+
+## 业务场景
+
+假设线上 90% 是普通题，10% 是复杂题。在各取一半的压力集中，稳定版两类通过率为 98% 和 70%。直接平均只有 84%，按线上组成估计则为 95.2%。这并不降低复杂题失败的严重性。
+
+## 工程实践
+
+先查开发集与盲测集的业务键重叠，再计算加权分数。真实数据还要对模板、时间和附件做近重复检查。
+
+```ts
+const dev=new Set(["O1","O7"]);
+const blind=[{order:"O7",id:"rewrite"},{order:"O9",id:"new"}];
+const overlap=blind.filter(x=>dev.has(x.order)).map(x=>x.id);
+const slices=[{rate:.98,weight:.9},{rate:.70,weight:.1}];
+const estimate=slices.reduce((s,x)=>s+x.rate*x.weight,0);
+console.log({overlap,percent:Number((estimate*100).toFixed(1))});
+```
+
+<ExampleOutput topic="eval-data" />
+
+改写题与开发集重叠，应先重分组再做正式实验。95.2% 是独立演示的加权算术，不能为这份有重叠的盲测背书。
+
+## 局限与取舍
+
+长期盯着同一套盲测挑版本，也会间接过拟合。记录每次访问和调参依据，定期补充未公开的新任务。不能把用户日志直接复制进代码库，抽样前应确认授权，去除姓名、抬头和单号并人工复核可识别内容。
+
+## 后续演进
+
+用[模型指标](/technology/model-score/)给每个风险切片单独评分，再按[配对实验](/technology/paired-eval/)判断提升是否稳定。
+
+<details className="review">
+<summary><small>想一想</small><strong>线上投诉收集了两百例错误，能否直接计算系统失败率？</strong></summary>
+
+缺少总体曝光分母，投诉概率也随用户和错误类型变化。这两百例适合做回归与故障分类。估算发生率需要从全量任务中按已知概率抽样并跟踪结果。
+
+</details>

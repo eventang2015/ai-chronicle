@@ -1,0 +1,72 @@
+---
+id: "prompt-registry"
+name: "Prompt Registry"
+cn: "提示词注册表与版本治理"
+org: "MLflow"
+date: "2025-03"
+kind: "工程实践"
+category: "工程系统"
+headline: "把能改变结果的配置作为一个整体发布。"
+q: "回滚了提示词，为什么旧版行为没有回来？"
+intro: "提示词注册表管理不可变版本、变量契约、评测记录和发布别名。以版本清单固定关联模型、工具与数据，让一次任务在多轮对话中保持一致。"
+related: ["opro","prompt-patterns","canary"]
+source: "https://mlflow.org/releases/2.21.0/"
+further: ["MLflow · 提示词注册表","https://mlflow.org/docs/latest/genai/prompt-registry/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+发布人员把 production 别名从 p12 切到 p14。一笔任务在 p12 生成计划，主管第二天审批后却按 p14 的参数规则调用工具。两版各自测试都正常，组合起来少传了一个业务字段。
+
+## 底层原理
+
+### 分清版本、别名和实际输入
+
+版本保存消息角色顺序、模板、变量约束、默认值和输出结构。别名是一个可移动的指针。入口先解析别名，拿到不可变版本清单，再把清单编号写入任务。重试、工具回调和人工恢复都读取这个编号。若旧版本已被强制禁用，停止并重新校验，不能把任务自动交给新版本。
+
+同一模板遇到不同检索结果仍会得到不同回答。记录渲染所用的资料版本、裁剪策略、模型实际版本与关键参数。模板差异审查既看文本，也看变量有没有改名、是否把外部材料放进了错误的角色，以及工具签名是否兼容。
+
+### 防止并发发布互相覆盖
+
+发布请求带上它读到的别名修订号。数据库只在修订号仍相同的情况下更新，并递增修订号。这种比较后交换的做法叫 CAS。两个人同时从修订号 7 发起发布，只允许一个成功。即便别名后来又指回原版本，修订号也已经前进。
+
+## 业务场景
+
+开票助手的 p13 允许先写后补，离线出现两次违规。p14 必须先确认抬头和查重。实验固定 M1 和规则版本比较模板变化，再固定 p14 切换小模型。一次改变一个主要因素，有助于定位差异来源。
+
+## 工程实践
+
+下面用单进程对象演示别名切换。已进入审批的任务复制了发布编号，后续读取不会随别名漂移。
+
+```ts
+let alias={rev:7,release:"r12"};
+const job={release:alias.release};
+function publish(expected:number,release:string){
+  if(expected!==alias.rev)return false;
+  alias={rev:expected+1,release};
+  return true;
+}
+const accepted=[publish(7,"r14"),publish(7,"r13")];
+console.log({accepted,pinned:job.release,current:alias.release,rev:alias.rev});
+```
+
+<ExampleOutput topic="prompt-registry" />
+
+第一次更新成功，第二次基于过期修订号被拒绝。旧工单仍指向 r12。真实数据库应通过一条带版本条件的更新检查影响行数，并在同一事务中写入审计记录。
+
+## 局限与取舍
+
+进程缓存会让别名短暂不一致。记录每次请求实际解析到的版本，设置刷新期限和紧急停用机制。版本回滚只能影响后续执行，不能清除已写入的草稿。保存历史模板时不要把生产订单或密钥作为调试示例固化进去。
+
+## 后续演进
+
+用[配对实验](/technology/paired-eval/)选择候选，再用[灰度发布](/technology/canary/)逐步移动流量。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不直接把当前模板正文复制进每一条日志？</strong></summary>
+
+正文可能包含敏感变量，也会增加日志体积。保留受控的不可变模板、任务清单和脱敏输入引用即可定位版本。确需复现时再按权限和保留期读取必要材料。
+
+</details>

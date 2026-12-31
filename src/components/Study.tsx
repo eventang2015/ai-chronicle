@@ -118,6 +118,11 @@ export function Study() {
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        {route.id === "llmops" && (
+          <a className="sim-cta" href="/llmops/">
+            模拟开票助手的灰度发布 ↗
+          </a>
+        )}
         {route.id === "workflow" && (
           <a className="sim-cta" href="/workflow/">
             回放换货工单 · LangGraph 工作流实验室 ↗

@@ -1,0 +1,73 @@
+---
+id: "llmops"
+name: "LLMOps"
+cn: "AI 应用的交付与持续运营"
+org: "MLflow"
+date: "2025-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "把一次改动变成一组可以复核的发布证据。"
+q: "只改了一句提示，为什么还要重新跑整套业务测试？"
+intro: "LLMOps 管理大模型应用从实验、评估、发布到生产反馈的全过程。模型、提示词、工具、数据和评分规则都可能改变用户得到的结果。"
+related: ["prompt-registry","eval-data","canary"]
+source: "https://mlflow.org/releases/3.3.0/"
+further: ["LangSmith · 评测概念","https://docs.langchain.com/langsmith/evaluation-concepts"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+开票助手原来会向缺少抬头的客户追问。一次措辞优化后，平均对话轮次从三轮降到两轮。客服觉得省时，财务却发现多了一批空抬头草稿。接口返回成功，机器也没有报错，真正变化的是系统的业务行为。
+
+## 底层原理
+
+### 控制一次实验，追溯一次请求
+
+把系统拆成两条路径。请求路径读取生效的版本清单，完成推理、查单和写入，产生调用记录与业务回执。管理路径负责维护数据集、执行评测、分配流量、收集反馈和调整版本。昂贵的开放式评审可在后台异步完成，写入前的权限和必填项校验必须同步执行。
+
+版本清单连接两条路径。除了代码提交，还要固定模型快照、推理参数、提示版本、检索索引和工具契约。实验记录再绑定数据集、评分规则、运行环境和每次输出。否则昨天的优胜版本可能只是遇上了更容易的题或更宽松的裁判。
+
+### 先定什么叫成功
+
+模型层看意图和字段。Agent 层检查有没有查重、是否越权、最终写了几行。业务层看客户能否拿到正确草稿、之后有没有退回。延迟和成本横跨三层。不同层次的成功率不能混用，也不能让写错发票的损失被平均响应速度抵消。
+
+## 业务场景
+
+给财务定义四类测试。普通和合并开票都要生成一张正确草稿，缺资料必须先追问，已有发票应返回原记录。每次实验同时保留基线和候选的逐题结果。先拦下任何确定的违规写入，再查质量、成本和灰度风险。
+
+## 工程实践
+
+让发布检查输出所有阻塞原因。缺少评测证据时默认等待，避免空报表被解释为零事故。生产还要核验报告关联的版本和有效期。
+
+```ts
+type Report={release:string,n:number,unsafe:number,passed:number};
+function gate(id:string,r:Report){
+  if(r.release!==id||r.n<200)return ["missing evidence"];
+  const why:string[]=[];
+  if(r.unsafe>0)why.push("unsafe");
+  if(r.passed/r.n<0.91)why.push("quality");
+  return why;
+}
+const report={release:"r13",n:200,unsafe:2,passed:192};
+console.log([gate("r13",report),gate("r14",report)]);
+```
+
+<ExampleOutput topic="llmops" />
+
+第一份报告的通过率是 96%，但有两次违规。第二次连报告版本都对不上。实验室还会把每次成功成本和灰度尾延迟纳入判断。
+
+## 局限与取舍
+
+可追溯不等于能逐字复现。托管模型可能升级，工具返回的数据也会变化。记录实际响应版本、关键事实的受控快照和随机设置。涉及客户资料时优先保存脱敏标识和可核查的结论。平台不可用时应继续使用最后验证过的清单，禁止自动切换到未经检查的最新版。
+
+## 后续演进
+
+从[评测数据集](/technology/eval-data/)开始定义任务，再进入[版本管理](/technology/prompt-registry/)和[灰度发布](/technology/canary/)。也可以先在[发布实验室](/llmops/)观察一次失败。
+
+<details className="review">
+<summary><small>想一想</small><strong>已经有 CI 编译和单元测试，为什么还要单独跑行为评测？</strong></summary>
+
+编译能检查结构，单测能验证指定路径。模型选择的工具、生成内容和交互轮次还会随输入与上下文变化。需要在版本固定的业务样本上测行为分布，再用线上回执验证真实影响。
+
+</details>

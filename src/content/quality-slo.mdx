@@ -1,0 +1,72 @@
+---
+id: "quality-slo"
+name: "Quality SLO"
+cn: "业务可观测性与质量告警"
+org: "OpenTelemetry"
+date: "2026-05"
+kind: "工程实践"
+category: "工程系统"
+headline: "把用户感受到的退化变成可行动的信号。"
+q: "HTTP 成功率始终 99.99%，为什么客服工单突然翻倍？"
+intro: "质量监控需要同时观察服务可用性、模型生成、工具行为和延迟到达的业务结果。服务等级目标限定可接受范围，错误预算消耗速度帮助安排响应优先级。"
+related: ["slo","genai-trace","feedback-loop"]
+source: "https://opentelemetry.io/blog/2026/genai-observability/"
+further: ["Google SRE · 消耗率告警","https://sre.google/workbook/alerting-on-slos/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+发布后接口继续正常返回，合并订单却被一律要求补资料。客户每点一次就得到一句礼貌回复，重复请求让成功响应数变得更多。若以响应为分母，监控甚至会误判系统变好了。
+
+## 底层原理
+
+### 为不同问题选择不同时间和分母
+
+基础设施看超时、限流、排队。模型看首个可见片段耗时、完整生成时长、输入输出量和中止原因。业务看一张符合条件的工单是否在约定时间内产生正确草稿。追问缺失资料是合法结果，但不能混入自动开票成功数。按首次请求去重，明确哪些场景进入分母。
+
+计数器统计全量事件，直方图保留耗时分布，Trace 定位具体样本。合并实例的 P95 要先聚合相同边界的桶再求分位，不能取多个 P95 的平均。指标标签只用版本、场景、区域等有限枚举，单号留给受控追踪系统。
+
+### 两个窗口判定持续异常
+
+若目标是 99% 合格，允许失败率为 1%。实际失败率为 5% 时，错误预算以目标速率的五倍消耗。长窗口说明影响已经积累，短窗口确认故障仍在持续。同时超限再呼叫值班人，避免已恢复的历史高峰反复触发。
+
+## 业务场景
+
+合并订单的自动通过率只能等对账后计算。先用意外追问比例和查重耗时预警。次日再按工单创建时段回填结果，单列「等待标签」和「标签缺失」两类。若回执采集链路中断，应报告观测缺口，不能算零失败。
+
+## 工程实践
+
+下面的阈值只做教学示范。两个窗口最少各有 100 项，消耗都达到四倍时呼叫值班。生产应按业务量和允许响应时间选择阈值。
+
+```ts
+function burn(failed:number,total:number){
+  return total<100?null:failed/total/.01;
+}
+function alert(long:number|null,short:number|null){
+  if(long===null||short===null)return "unknown";
+  return long>=4&&short>=4?"page":"watch";
+}
+const hour=burn(50,1000);
+console.log([alert(hour,burn(6,100)),alert(hour,burn(1,100)),alert(hour,burn(0,0))]);
+```
+
+<ExampleOutput topic="quality-slo" />
+
+长窗口相同，短窗口分别代表持续异常、已经缓解和没有足够数据。第三种情况还要检查是否有流量、采集是否正常。
+
+## 局限与取舍
+
+平均质量可能遮蔽少数高风险租户。对违规写入保留独立告警，确认后直接阻止继续放量，无需等待统计窗口。保证每个告警都能指向负责人、查询入口和恢复动作，删掉没有人据此做决策的重复通知。
+
+## 后续演进
+
+把指标接入[灰度发布](/technology/canary/)，再用[持续迭代](/technology/feedback-loop/)追踪故障修复后的真实业务变化。
+
+<details className="review">
+<summary><small>想一想</small><strong>线上看板的 P95 降低了，用户为什么仍然感觉更慢？</strong></summary>
+
+先检查超时请求是否被丢弃，首个片段和完整完成是否混用，再按业务切片比较。总流量中快速任务变多，也可能掩盖合并开票路径的明显退化。
+
+</details>

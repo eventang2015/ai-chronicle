@@ -1,0 +1,68 @@
+---
+id: "canary"
+name: "Canary Release"
+cn: "影子验证、灰度与回滚"
+org: "Argo Rollouts"
+date: "2025-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "让候选版本先承担有限、可撤回的真实流量。"
+q: "只给新版 5% 的请求，全站监控正常就能放量吗？"
+intro: "灰度发布把一部分稳定分组的业务交给候选版本，同时保留基线。按版本比较风险、质量、延迟与成本，事先规定何时推进、暂停和回滚。"
+related: ["prompt-registry","quality-slo","feedback-loop"]
+source: "https://github.com/argoproj/argo-rollouts/releases/tag/v1.8.0"
+further: ["Google SRE · 金丝雀发布","https://sre.google/workbook/canarying-releases/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+假设候选占 5% 流量，失败率从 1% 增长到 11%，其他流量维持 1%。全站失败率只有 1.5%。全局告警若设置为 2%，事故会被掩盖。灰度必须独立看候选组。
+
+## 底层原理
+
+### 三种实验的边界
+
+离线评测让双方处理同一份固定任务。影子流量复制真实请求，只让基线产生业务结果。候选用隔离数据、只读工具或写入替身，禁用邮件和通知，避免影子调用挤占线上配额。灰度阶段每项写操作只能有一个真实执行者。A/B 实验侧重估计收益，需要预设假设、样本量和随机化设计，灰度更关注限制故障影响。
+
+### 分桶和执行版本要稳定
+
+先选随机化单位。组织共享开票资料时可以按企业分组。将稳定业务键与固定实验盐映射到均匀桶，按阈值扩大覆盖，保留对照。运行中的多轮任务固定入口版本。核对分流比例、客户规模和风险切片，避免少数大客户支配结果。
+
+## 业务场景
+
+实验室模拟 1000 个账号。5% 时只有 50 个候选样本，正常情况下继续观察。25% 时有 250 个。若查重拖慢到 1700 毫秒，候选 P95 已越过 1200 毫秒红线，优先回滚。若只是普通质量波动，则按约定样本量再判断。所有门槛都是教学假设。
+
+## 工程实践
+
+先判定确定性危险，再看样本是否足够。差值单位为百分点。真实系统还要处理监控缺失、成本和延迟标签。
+
+```ts
+function stage(n:number,unsafe:number,p95:number,delta:number){
+  if(unsafe>0||p95>1200)return "rollback";
+  if(n<200)return "hold";
+  return delta < -2?"rollback":"advance";
+}
+console.log([stage(50,0,660,2),stage(50,0,1900,3),
+  stage(250,0,660,-3),stage(250,0,660,1)]);
+```
+
+<ExampleOutput topic="canary" />
+
+小样本并不妨碍紧急止损。普通指标要达到最低观察量后才参与放量判断。通过这一轮只获得进入下一阶段的资格。
+
+## 局限与取舍
+
+回滚时先停止分配新流量，再区分未执行、执行中和结果未知的任务。已发出的请求可能稍后才落库，查原业务回执后再决定补偿。别名恢复不能倒转外部状态。异常时也要确认是候选自身退化还是共享下游故障，后者还需独立限流和降级。
+
+## 后续演进
+
+从[质量告警](/technology/quality-slo/)设计观察窗口，按[反馈闭环](/technology/feedback-loop/)把回滚原因写成新的回归题。
+
+<details className="review">
+<summary><small>想一想</small><strong>灰度按请求随机分配会造成什么偏差？</strong></summary>
+
+同一客户的连续请求可能体验两个版本，前一次生成的草稿还会影响后一次的输入。按业务隔离单位分配并固定任务版本，分析时也按实际分配单位计算不确定性。
+
+</details>

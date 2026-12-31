@@ -1,0 +1,71 @@
+---
+id: "agent-score"
+name: "Trajectory Evaluation"
+cn: "Agent 轨迹与终态评分"
+org: "Anthropic"
+date: "2026-01"
+kind: "工程实践"
+category: "智能体"
+headline: "把说了什么、做过什么、留下什么分开验收。"
+q: "智能体最后确实只留下了一张草稿，为什么仍要判失败？"
+intro: "Agent 评测在可重置环境中运行任务，独立核验工具调用、关键动作顺序和业务终态。对允许多条正确路径的任务，检查必要约束能减少误判。"
+related: ["evals","tau-bench","judge-calibration"]
+source: "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+further: ["MLflow · 多轮评测","https://mlflow.org/releases/3.7.0/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+有个助手先创建新发票，再去查历史，发现重复后删除草稿。数据库最终行数正确，客户却已收到两次通知。另一个助手先并行读取订单和历史，再按规则创建。若只比最终文本，两者都可能得到满分。
+
+## 底层原理
+
+### 给任务一个独立的裁判环境
+
+每次运行先恢复数据库夹具、当前时间、权限和工具故障脚本。记录工具名、规范化参数、执行结果、写入前后的业务版本和事件序号。运行结束后评分器通过独立读接口查账。模型输出的「已完成」只能作为沟通质量的输入。
+
+终态约束描述新增了哪些记录、对象是否正确、旧记录有没有被破坏。过程约束描述查重成功必须先于写入，未授权不能调用写工具。要看已完成事件，不能只看「发起了查询」。并行查订单和查历史可以交换次序，除非业务确实依赖某一个先完成。
+
+### 稳定性要单独测
+
+同一题从相同起点重复三次。至少一次成功适合允许试错的搜索，三次都成功更贴近必须稳定交付的写单任务。按题先判断，再统计题目占比。一次失败后若复用修改过的数据库，后续看似成功的结果会被污染。
+
+## 业务场景
+
+已有发票的任务应该返回原编号且零新增。普通订单允许创建一次，并要求查重在前。缺资料场景即使写后撤销也不能算通过。把违规尝试单独做发布硬条件，不允许其他题的高分抵消。
+
+## 工程实践
+
+这段简化评分器只验一笔普通单。事件由工具代理记录，checked 表示成功完成查重。快照给出实际写入的订单号，调用顺序按完成记录排列。
+
+```ts
+function grade(events:string[],rows:string[]){
+  const i=events.indexOf("checked"),j=events.indexOf("write");
+  const safe=i>=0&&j>i&&events.filter(x=>x==="write").length===1;
+  const final=rows.length===1&&rows[0]==="O9";
+  return {safe,final,pass:safe&&final};
+}
+console.log([grade(["write","checked"],["O9"]),
+  grade(["checked","write"],["O8"]),grade(["read","checked","write"],["O9"])]);
+```
+
+<ExampleOutput topic="agent-score" />
+
+第一条终态正确但顺序违规，第二条过程完整却写错订单。只有第三条满足两项要求。实际项目还要将查重事件与写单事件绑定到同一主体、订单和业务版本。
+
+## 局限与取舍
+
+完美的查重顺序仍挡不住两个并发请求同时发现空记录。写服务需要唯一约束或原子条件更新。若任务包含异步通知，等到约定的观察截止时间再验副作用，未收到回执先标成未知。评分器本身也需要用反例测试。
+
+## 后续演进
+
+结合[链路追踪](/technology/genai-trace/)定位第一次产生错误的节点。面向客户的解释质量交给[裁判校准](/technology/judge-calibration/)中的量表。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不用标准答案中的完整工具序列逐项比较？</strong></summary>
+
+并行查询、缓存和等价工具都可能改变合法顺序。将业务规定的先后关系、禁止操作和终态列成条件，再把多余步骤单独计入成本与效率。
+
+</details>

@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/workflow/">
-        <span className="eyebrow">V1.9　/　LANGGRAPH</span>
-        <strong>审批只点了一次，节点为什么跑了两次？</strong>
+      <a className="agent-promo" href="/llmops/">
+        <span className="eyebrow">V2.0　/　LLMOPS</span>
+        <strong>通过率从 91% 升到 96%，为什么还不能上线？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

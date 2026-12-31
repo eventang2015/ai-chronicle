@@ -1,0 +1,66 @@
+---
+id: "feedback-loop"
+name: "Continuous Evaluation"
+cn: "反馈回流、漂移与持续迭代"
+org: "MLflow"
+date: "2025-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "让每一次线上失误都能在下次发布前被发现。"
+q: "模型与提示词都没变，为什么本周通过率突然下降？"
+intro: "持续评测把线上追踪、人工复核和延迟业务结果关联起来。先分辨流量组成、规则变化和系统退化，再把确认的失败加入可重现的回归测试。"
+related: ["eval-data","llmops","canary"]
+source: "https://mlflow.org/releases/3.7.0/"
+further: ["LangSmith · 评测概念","https://docs.langchain.com/langsmith/evaluation-concepts"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+财务发现本周有更多人反复提交资料。研发查看发布清单，没有任何版本切换。促销让合并开票占比上升，合作方也更改了订单字段。两种变化都可能拉低总分，需要先分解再动手。
+
+## 底层原理
+
+### 分开看谁在使用与系统怎样表现
+
+输入漂移指任务组成变化，例如长订单变多。条件表现变化指同一类任务越来越难处理，可能是工具返回结构改变、规则更新或模型行为不同。固定上周各类占比，换入本周各类通过率，得到标准化结果。它能帮助定位问题，不能单独证明因果。
+
+标签也会漂移。以前草稿通过格式检查就算成功，现在要求财务最终接受。必须保留口径版本，并尽量对同一批历史样本重算。业务反馈按任务号、发布编号和事件发生时间关联，晚到的驳回要修正原批次，不能计到收到通知那一天。
+
+## 业务场景
+
+合并开票的用户会在同一会话里补充不同订单。后台只看第一轮答案，会把合理追问误判成失败。取完整会话和最终回执，核对第二轮是否丢失前一笔订单。将这个案例脱敏为两轮夹具，先让旧版稳定失败，再跑修复版和相邻边界题。
+
+## 工程实践
+
+上周普通单占 90%，本周只占 50%。普通单表现不变，合并单由 80% 降到 70%。按固定权重拆解总差异。
+
+```ts
+function score(ordinary:number,merged:number){
+  return ordinary*.98+(1-ordinary)*merged;
+}
+const old=score(.9,.8),fixed=score(.9,.7),now=score(.5,.7);
+const points=(x:number)=>Number((x*100).toFixed(1));
+console.log({old:points(old),now:points(now),
+  within:points(fixed-old),mix:points(now-fixed)});
+```
+
+<ExampleOutput topic="feedback-loop" />
+
+总通过率从 96.2% 降到 84%。在这套分解顺序下，组内变化贡献负 1 个百分点，流量变化贡献负 11.2 个百分点。改变固定权重的顺序会改变交互项归属，报告中要写清比较基准。
+
+## 局限与取舍
+
+只回收点踩会忽略沉默用户。保留随机审计样本，同时加抽超时、高成本和困难场景。每张失败卡记录输入夹具、实际轨迹、预期终态、负责人和修复版本。开发集可以收录脱敏失败，盲测应保留独立的新案例。修复上线后再看同类失败率是否下降，以及是否引入新的误拒。
+
+## 后续演进
+
+回到[数据集设计](/technology/eval-data/)管理新增样本，通过[交付流程](/technology/llmops/)把复盘结论接到下一次发布。
+
+<details className="review">
+<summary><small>想一想</small><strong>用户点了赞，第二天财务又驳回，哪条记录应该删除？</strong></summary>
+
+两条都保留。点赞衡量当时的交互感受，驳回衡量后续业务结果。给它们各自的时间戳、来源与定义，最终按验收目标决定主要指标。
+
+</details>
