@@ -1,0 +1,77 @@
+---
+id: "durable"
+name: "Durable Execution"
+cn: "持久化执行与幂等恢复"
+org: "AWS · Lambda Durable Functions"
+date: "2025-12"
+kind: "产品发布"
+category: "工程系统"
+headline: "从已知结果继续。"
+q: "订单已经改好，Agent 在收到回执前崩溃。恢复时究竟该重试哪一步？"
+intro: "持久化执行把工作拆成可记录结果的步骤。重放时可以复用已完成的结果，未确认的外部写入则要靠稳定的操作编号、接收端去重和状态核查来恢复。这里选取 AWS Lambda 的工程实现。"
+related: ["harness","interrupt","managed-agents","tau-bench"]
+source: "https://aws.amazon.com/blogs/aws/build-multi-step-applications-and-ai-workflows-with-aws-lambda-durable-functions/"
+further: ["AWS Builders’ Library · 幂等 API 与重试","https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一次操作跨越工作流数据库与订单服务。工作流记录「准备发送」，订单服务落库，网络中断，工作流没有保存到成功回执。此时外部结果可能是成功、处理中，也可能根本没收到。把超时直接改成失败，再创建一个新编号重来，可能造成重复通知或覆盖后来的修改。
+
+## 底层原理
+
+持久化运行时把执行轨迹写入检查点。重启后可以从入口重新执行控制逻辑，遇到已完成的步骤就读取其历史结果。时间、随机编号和模型采样会改变分支，适合放进能记录结果的步骤。长任务还要固定代码版本，避免恢复过程中换掉分支顺序和历史步骤的含义。
+
+另一个问题是外部副作用。先在本地事务中保存不可变的改址意图和操作编号，再由执行器发送。接收端以租户和操作编号为唯一键，并绑定订单、版本和目标快照。首次请求以条件更新修改订单，在同一事务写入回执。重复请求先核对身份和参数，再返回已有结果。若另外要发通知，用同一事务写出待投递事件，消费端也按事件编号去重。
+
+## 业务场景
+
+### 两个执行器接管同一次改址
+
+执行器甲提交 OP9 后短暂失联，乙接管任务。乙按原编号查到已完成，应直接记录回执。如果仍在处理中就等待。查询无结果可能是副本滞后，只能在接收端承诺稳定去重且仍在有效期时原样重投。若没有这份契约，转人工核实更安全。
+
+## 工程实践
+
+下面模拟一个已经通过认证的租户内，接收端如何按相同业务编号返回旧回执。同步代码只演示判断次序。
+
+```ts
+type Command = { op: string; expected: number; to: string };
+let order = { id: "O17", version: 7, address: "A" };
+const receipts = new Map<string, { body: string; version: number }>();
+function commit(c: Command) {
+  const body = JSON.stringify([order.id, c.expected, c.to]);
+  const prior = receipts.get(c.op);
+  if (prior) {
+    if (prior.body !== body) throw new Error("编号冲突");
+    return prior.version;
+  }
+  if (order.version !== c.expected) throw new Error("重新核查");
+  order = { ...order, version: order.version + 1, address: c.to };
+  receipts.set(c.op, { body, version: order.version });
+  return order.version;
+}
+const request = { op: "OP9", expected: 7, to: "B@2" };
+commit(request); // 调用方丢失第一次响应
+console.log({ replay: commit(request), order, writes: receipts.size });
+```
+
+<ExampleOutput topic="durable" />
+
+再次提交返回版本 8，订单没有递增到 9。若把版本检查放在回执查询前，第一次成功就会使自己的重试被误报为版本冲突。若保持 OP9 却把目标改成 C，程序拒绝复用这张回执。
+
+## 局限与取舍
+
+Map 不能提供数据库事务和跨进程隔离。并发首次提交要依靠唯一约束或锁串行化，失败的事务不能留下半张成功回执。工作流接管还应在记录结果时检查持有者的递增代次，拒绝旧执行器覆盖新状态。去重记录的保留期要覆盖最迟可能到达的重试。
+
+## 后续演进
+
+[Harness](/technology/harness/) 管理任务目标、环境和停止条件。[托管智能体](/technology/managed-agents/) 展示如何把状态与执行机器拆开。恢复质量可以通过[多轮业务评测](/technology/tau-bench/)在每个故障位置验证。
+
+<details className="review">
+<summary><small>想一想</small><strong>租约过期后，新的执行器拿到了锁，旧请求就一定不会到达订单服务了吗？</strong></summary>
+
+锁控制后续接管资格，已经发往网络的请求仍可能迟到。接收端仍要识别相同的业务操作，在修改资源时检查版本。只靠运行时锁无法保证外部动作不会重复。
+
+</details>

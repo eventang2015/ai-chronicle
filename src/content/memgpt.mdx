@@ -1,0 +1,79 @@
+---
+id: "memgpt"
+name: "MemGPT"
+cn: "分层记忆与更新"
+org: "Packer 等"
+date: "2023-10"
+kind: "研究论文"
+category: "智能体"
+headline: "记得旧事，也能纠正。"
+q: "用户上个月要求送到公司，今天说「这单改去驿站」。下次下单该送到哪里？"
+intro: "MemGPT 借用操作系统管理内存的思路，把模型当下能读到的内容和外部存储分开。应用可以跨轮保留事实，还要区分长期偏好、单次指令与已失效记录。"
+related: ["memory","context-editing","agent-middleware"]
+source: "https://arxiv.org/abs/2310.08560"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+短对话里，直接拼接历史就能让助手记住上一句。跨月工单有两个新的难题。首先，几百次查单结果会填满窗口。其次，即使窗口足够大，「送到公司」「这单改去驿站」「以后改用家里」也可能同时出现。语义上都与地址高度相关，却有完全不同的适用范围。
+
+## 底层原理
+
+MemGPT 将当前上下文视作有限工作区，外部保存可检索的长期资料和过往记录。模型借助函数读写信息，把需要的内容调入工作区。调入什么会改变本轮推理能看到的证据。这里没有重新训练模型，写入发生在应用管理的存储里。
+
+工程上可以把一次记忆写入拆成候选、确认和生效三步。提取器给出候选事实，业务代码确定租户、主体、适用范围和来源，再用单调版本更新当前视图。按接收时间覆盖存在隐患，离线任务可能今天才处理上周的对话。版本应来自有序的业务事件流，同一键的新版本先到时，迟到的旧版本不能覆盖它。
+
+## 业务场景
+
+### 订单 O17 的临时例外
+
+用户 U7 的常用地点是公司，本次要求仅把 O17 送到驿站。写入一条带订单号的临时例外，保留原偏好。后续确认变更常用地点时，只更新长期键。查询 O18 时不能把 O17 的例外召回。真正发货前仍须核对订单系统中的生效地址。
+
+## 工程实践
+
+下面只处理已确认、未过期的记录。用元组序列化区分租户、用户和范围，在每个范围内独立比较版本。
+
+```ts
+type Fact = {
+  tenant: string; user: string; scope: string;
+  revision: number; place: string;
+};
+const facts = new Map<string, Fact>();
+const key = (t: string, u: string, s: string) =>
+  JSON.stringify([t, u, s]);
+function apply(f: Fact) {
+  const k = key(f.tenant, f.user, f.scope);
+  if ((facts.get(k)?.revision ?? -1) < f.revision)
+    facts.set(k, f);
+}
+const who = { tenant: "T1", user: "U7" };
+apply({ ...who, scope: "*", revision: 4, place: "家" });
+apply({ ...who, scope: "*", revision: 3, place: "公司" });
+apply({ ...who, scope: "O17", revision: 1, place: "驿站" });
+function suggest(order: string) {
+  return (facts.get(key("T1", "U7", order)) ??
+    facts.get(key("T1", "U7", "*")))?.place;
+}
+console.log(["O17", "O18"].map(suggest));
+```
+
+<ExampleOutput topic="memgpt" />
+
+结果依次为驿站、家。版本 3 的旧偏好没有覆盖版本 4，订单例外也没有污染默认值。例子只返回建议，不能把建议当成一次已批准的业务操作。
+
+## 局限与取舍
+
+内存 Map 在重启时丢失，多实例也无法共用。生产中给复合键建唯一约束，用数据库条件更新版本。相同版本却内容不同要记录冲突，不能静默丢掉。删除偏好时还要清理摘要、检索索引和缓存，并保留足以阻止旧事件重新写入的版本信息，避免保存已删的原文。
+
+## 后续演进
+
+读到的记忆要经过[上下文编辑](/technology/context-editing/)才进入本轮输入。写入和查找策略可以在[智能体中间件](/technology/agent-middleware/)统一执行，让每轮都带着同一个可信主体。
+
+<details className="review">
+<summary><small>想一想</small><strong>把向量检索的相似度阈值调高，能防止旧地址再次出现吗？</strong></summary>
+
+不能。旧地址的文字可能与问题最相似。先按可信租户、用户和有效范围限定候选，再解析撤销、版本与过期状态，最后才按相关性排序。缺少可靠记录时让用户重新选择。
+
+</details>

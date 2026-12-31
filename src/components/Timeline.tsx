@@ -214,6 +214,13 @@ export function Timeline() {
           </div>
         </section>
       </div>
+      <a className="agent-promo" href="/agent/">
+        <span className="eyebrow">V1.4　/　AGENT</span>
+        <strong>订单已改，回执丢了。智能体该怎么办？</strong>
+        <span>
+          动手演练 <ArrowRight size={17} />
+        </span>
+      </a>
       <section className="below">
         <div className="bar">
           <h2>沿着问题读下去</h2>

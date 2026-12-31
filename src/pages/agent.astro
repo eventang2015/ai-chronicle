@@ -1,0 +1,102 @@
+---
+import Layout from "../components/Layout.astro";
+import { AgentCase } from "../components/AgentCase";
+import { Code } from "astro:components";
+import source from "../agent-case.ts?raw";
+---
+
+<Layout
+  title="Agent 工程实战"
+  desc="一个订单改址案例，演练工具授权、用户审批、并发冲突、超时恢复和幂等写入。附可运行的 TypeScript 示例。"
+  page="lab"
+>
+  <section class="wrap inner case-page">
+    <div class="eyebrow">AGENT ENGINEERING　/　CASE 01</div>
+    <h1>Agent 工程实战</h1>
+    <p class="case-intro">
+      “把订单 O17 改送驿站，其他订单照旧。”
+      选择一个场景，逐步处理这张工单。数据均为本地模拟，不调用模型或真实订单接口。
+    </p>
+    <AgentCase client:load />
+    <div class="case-resources">
+      <a href="/paths/#production">学习完整路线 →</a>
+      <a href="#implementation">阅读 TypeScript 实现 ↓</a>
+      <a href="/lab/">推理实验室 ↗</a>
+    </div>
+    <p class="case-note">
+      A@1 和 B@2
+      是两个不可变地址快照。提交请求只统计改址调用，查询不计入。回看和重置只影响当前演练。
+    </p>
+    <section class="case-guide" id="implementation">
+      <div class="eyebrow" style="margin-top:32px">
+        IMPLEMENTATION　/　TYPESCRIPT
+      </div>
+      <h2>让模型提出建议，让订单服务决定能否写入</h2>
+      <p>
+        这个演练把一次模型输出固定为“只改 O17，目标是
+        B@2”。你可以反复改变故障发生的位置，隔离运行框架自己的问题。真实系统中，模型可以解析用户意图或理解物流条款，订单归属、封箱状态和变更结果由业务系统提供。
+      </p>
+      <h3>第一步 · 把对话转成一份提案</h3>
+      <p>
+        在 Node.js 服务里，入口先从已认证会话拿到租户 T1 和用户
+        U7。工具只接受资源引用，服务端根据这组身份查询订单和地址簿。把展示给用户的订单版本、目标快照和过期时间固定到审批
+        P9。用户修改地址簿时会生成新的快照，因此旧确认不会悄悄指向新内容。
+      </p>
+      <h3>第二步 · 分开保存三种编号</h3>
+      <p>
+        一次工单可以有多次提案，一次批准对应一个业务操作
+        OP9，一次操作又可能有多个网络尝试。用提案号匹配用户决定，用操作号判断重复写入，用每次请求的追踪号定位超时。直接拿追踪号去重会让每一次网络重试都看起来像新业务。
+      </p>
+      <h3>第三步 · 把并发判断放在真正写入的位置</h3>
+      <p>
+        两个进程都可能在第 7 版读到“允许”。在 PostgreSQL
+        中，可以把以下条件更新放在接收端事务中。先校验权限和审批，再用租户与操作号的唯一键串行化同号请求。已有回执应先比较命令内容并返回历史结果，只有新操作需要执行更新。
+      </p>
+      <Code
+        lang="sql"
+        code={`UPDATE orders
+SET address_snapshot_id = $1, version = version + 1
+WHERE tenant_id = $2 AND id = $3 AND owner_id = $4
+  AND version = $5 AND status = 'OPEN'
+RETURNING id, version;`}
+      />
+      <p>
+        这叫比较并交换（CAS）。两次不同的操作都以版本 7
+        为前提时，第一笔提交后版本变为
+        8，第二笔不再满足原条件。零行命中要重新判断冲突原因。成功时要在同一事务写好回执和待投递通知，再提交。仅这一条
+        SQL 无法提供完整的幂等保证。
+      </p>
+      <h3>第四步 · 在响应丢失后恢复</h3>
+      <p>
+        网络超时意味着调用方还不知道结果。按 OP9
+        核查，若处理中就等待。若查不到，先确认查询是否具有足够的一致性，以及服务端的去重期限是否仍覆盖本次重试。无法确认时保留未决状态并交给人工处理。禁止把查不到当作失败后直接换号。
+      </p>
+      <h3>第五步 · 用业务证据验收</h3>
+      <p>
+        在浏览器里比较“审批后封箱”和“回执丢失”。两条路径都能看到订单版本
+        8，前者是仓库封箱，后者才是地址更新。验收需要同时检查地址快照、回执、动作次数和审批顺序。两次调用只改一次，与只发一次请求，是不同的指标。
+      </p>
+      <details>
+        <summary>展开演练使用的 TypeScript 源码</summary>
+        <p>
+          下方代码与页面共用同一份文件。它使用内存记录和按顺序发生的事件模拟并发、事务与故障，刷新后不保留状态。生产服务需要持久化存储、身份验证与原子写入。
+        </p>
+        <Code lang="ts" code={source} />
+      </details>
+      <h3>本地运行与练习</h3>
+      <p>
+        在项目目录安装依赖后，使用 Node.js 26
+        运行以下命令。第一条打印六条执行轨迹，第二条检查运行结果。尝试修改预期版本、重复发送相同命令，再对照测试中订单版本和写入次数的变化。
+      </p>
+      <Code lang="sh" code={"npm run demo:agent\nnpm test"} />
+      <div class="case-resources">
+        <a href="https://github.com/eventang2015/ai-chronicle/blob/main/src/agent-case.ts">
+          查看核心实现 ↗
+        </a>
+        <a href="https://github.com/eventang2015/ai-chronicle/blob/main/scripts/agent.test.mjs">
+          查看故障测试 ↗
+        </a>
+      </div>
+    </section>
+  </section>
+</Layout>

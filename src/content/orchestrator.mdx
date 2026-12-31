@@ -1,0 +1,73 @@
+---
+id: "orchestrator"
+name: "Orchestrator–Workers"
+cn: "多智能体分工与汇合"
+org: "Anthropic"
+date: "2025-06"
+kind: "工程实践"
+category: "智能体"
+headline: "并行找证据，集中做决定。"
+q: "物流 Agent 说可以改址，仓库 Agent 却说已经封箱。主任务能按多数意见执行吗？"
+intro: "协调者划分问题，多个执行者在各自上下文中寻找证据，再由协调者依据统一规则汇总。这里借用多智能体研究系统的分工方式，设计一个只有单一写入入口的客服系统。"
+related: ["a2a","autogen","agent-middleware","interrupt"]
+source: "https://www.anthropic.com/engineering/multi-agent-research-system"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+把订单详情、运单记录、各地区政策和用户对话全部交给一个 Agent，会不断扩大上下文。独立的证据查询可以并行处理，但代价是不同执行者可能查到不同时间点的数据。一个过期的「可以」和一个最新的「不可以」不能简单投票。
+
+## 底层原理
+
+协调者发出有边界的任务，包含任务编号、要核实的问题、允许访问的数据、截止时间和输出格式。执行者只返回结论、证据引用、来源版本与有效期。汇合时先确认结果是否属于当前任务，再检查必需证据是否齐全。子任务不持有最终写入工具。
+
+并行可以把独立查询的等待从近似相加变成取最长的一项，但各项计算成本仍会相加。若一个分支必须先拿到另一个分支的输出，就应显式建立依赖。只要普通 API 查询就能得到结构化事实，直接并行调用函数更容易测试。需要独立理解长文本或规划检索时再引入子智能体。
+
+## 业务场景
+
+### 仓库和运单看的是同一张订单吗
+
+协调者为 O17 第 7 版发起一轮检查。仓库分支返回已锁定，承运商分支仍显示未揽收。二者描述不同的业务条件，即使都为真，也只要有一项禁止就不能提交。若仓库结果来自上一轮，先作废并重查。下例使用统一的订单快照号，实际跨系统要分别携带订单版本和各自的来源版本。
+
+## 工程实践
+
+先验证任务边界和证据完整性，再用所有必要条件都满足的规则汇合。
+
+```ts
+type Report = {
+  source: "warehouse" | "carrier";
+  run: string; version: number; allowed: boolean;
+};
+function join(rows: Report[]) {
+  const sources = new Set(rows.map(r => r.source));
+  if (rows.length !== 2 || sources.size !== 2) return "补查";
+  if (rows.some(r => r.run !== "R7" || r.version !== 7))
+    return "快照失效";
+  return rows.every(r => r.allowed) ? "申请确认" : "停止写入";
+}
+console.log(join([
+  { source: "warehouse", run: "R7", version: 7, allowed: false },
+  { source: "carrier", run: "R7", version: 7, allowed: true },
+]));
+```
+
+<ExampleOutput topic="orchestrator" />
+
+两个分支都返回了结果，仍然停止写入。承运商能改并不能替代仓库许可。把其中一项改成旧版本时，结果会变为快照失效。相同来源的两条消息也无法凑成两个分支。
+
+## 局限与取舍
+
+某项必要查询超时，业务含义是未知。设整体截止时间，取消不再需要的工作，拒收已经过期的迟到结果。跨服务取消未必能停止远端正在进行的动作，所以尽量把分支限制为只读。并行读到的快照不能代替写入服务最后的条件更新。
+
+## 后续演进
+
+跨团队委派可以用 [A2A](/technology/a2a/) 表达任务和结果。需要用户介入时由中央流程发起[中断审批](/technology/interrupt/)。用 [τ-bench](/technology/tau-bench/) 的状态验收思路检验是否发生了多余修改。
+
+<details className="review">
+<summary><small>想一想</small><strong>增加第三个 Agent 复核能消除所有冲突吗？</strong></summary>
+
+若三个 Agent 都读取同一份过期缓存，多数结论仍会错。先确认各证据的权威来源和时效，定义哪些条件必须同时成立，再考虑是否需要额外的独立判断。
+
+</details>

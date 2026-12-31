@@ -1,0 +1,73 @@
+---
+id: "agent-middleware"
+name: "Agent Middleware"
+cn: "运行循环与中间件"
+org: "LangChain"
+date: "2025-09"
+kind: "工程实践"
+category: "智能体"
+headline: "让每一轮都有停止条件。"
+q: "智能体连续五次查到相同的物流状态，下一轮应该继续、等待，还是交给人工？"
+intro: "Harness 是驱动智能体运行的外围程序。中间件给这个循环提供可复用的检查点，能够在调用模型或工具前后检查预算、限制能力、记录结果并决定何时终止。"
+related: ["harness","context-editing","mcp-auth","durable"]
+source: "https://blog.langchain.com/agent-middleware/"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+第一次实现 Agent 时，很容易写出一个循环。调用模型，解析工具请求，执行工具，把返回值追加到消息，再调用模型。演示里两轮就有答案。线上物流状态每隔几分钟才更新，模型却可能在两秒内查十遍。只在提示词里要求「耐心等待」，无法约束真实的请求次数。
+
+## 底层原理
+
+把每轮运行拆成读状态、选择上下文、提出动作、检查动作、执行和记录。模型负责提出下一步，宿主决定允许做什么。中间件适合处理跨任务的策略，如裁剪输入、筛选工具和消耗预算。业务服务仍要独立校验身份与资源状态。以下代码用普通 TypeScript 表示这种边界，不依赖具体框架的钩子名称。
+
+停止判断要看有没有获得新证据。以工具、规范化参数与返回的业务版本组成一个观察标记。请求时间和追踪编号每次都变，不适合作为进展信号。还需要绝对截止时间和总调用上限，防止模型在两种参数间反复切换。暂停时要保存剩余预算，恢复后不能重新领一份。
+
+## 业务场景
+
+### 快递信息仍未同步
+
+改址助手需要确认承运商是否已经揽收。查到两次相同的版本 7 后，保存当前任务并等待物流事件。若事件源不可用，安排有上限的延迟查询。客服界面显示「等待物流同步」，让用户知道这期间没有提交改址。
+
+## 工程实践
+
+把工具调用看成消耗预算的状态迁移。等待动作不会产生新的工具请求。
+
+```ts
+type Run = { left: number; until: number; last: string };
+function decide(run: Run, now: number, observation: string) {
+  if (now >= run.until || run.left <= 0) return "转人工";
+  if (observation === run.last) return "等待事件";
+  run.last = observation;
+  run.left--;
+  return "允许下一次查询";
+}
+const run = { left: 2, until: 30, last: "" };
+const actions = [
+  decide(run, 1, "carrier:O17:v7"),
+  decide(run, 2, "carrier:O17:v7"),
+  decide(run, 31, "carrier:O17:v8"),
+];
+console.log({ actions, remaining: run.left });
+```
+
+<ExampleOutput topic="agent-middleware" />
+
+第一轮得到新证据，允许再查一次。第二轮没有进展，保留剩余的一次机会。第三轮虽然版本变化，任务已经超过截止时间，继续执行仍会违反约束。这里的时间由测试输入，实际服务应由受信任的运行时提供。
+
+## 局限与取舍
+
+并发调用不能各自先读余额再扣减。若两个分支都看见剩余一次，两边都可能发请求。可用带条件的原子更新预留额度，记录调用编号，在结算时核对实际用量。为清理和查询未知结果另留恢复预算，避免在最后一次写入后失去核查能力。
+
+## 后续演进
+
+遇到需要真人判断的动作，用[人工中断](/technology/interrupt/)持久化等待。发生进程重启时，用[持久化执行](/technology/durable/)恢复已经确认的步骤。
+
+<details className="review">
+<summary><small>想一想</small><strong>给每个工具设置三次重试，就能限制整条任务的调用量吗？</strong></summary>
+
+不能。如果上层重新规划三次，每轮又触发多个工具，调用数量会被放大。整条任务应共享截止时间、步骤和费用预算，工具内部的每一次实际尝试也必须记账。
+
+</details>

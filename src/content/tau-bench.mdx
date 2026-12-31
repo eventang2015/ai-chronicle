@@ -1,0 +1,74 @@
+---
+id: "tau-bench"
+name: "τ-bench"
+cn: "多轮工具与业务状态评测"
+org: "Yao 等"
+date: "2024-06"
+kind: "研究论文"
+category: "智能体"
+headline: "以真实状态验收。"
+q: "助手回复「已为您处理」，怎样证明它真的改对了订单，而且没有动别人的数据？"
+intro: "τ-bench 将工具、用户对话、业务规则和可检查的环境状态放在同一任务中。评测关注交互完成后的数据库状态，还关心同一个任务重复执行时能否稳定成功。"
+related: ["evals","agent","durable","orchestrator"]
+source: "https://arxiv.org/abs/2406.12045"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+静态问答可以检查答案是否包含关键词。改址流程却可能有很多正确说法，也可能有多条合法执行路径。一个机器人发送了漂亮的确认消息，订单仍在旧地址。另一个机器人按规定拒绝了已封箱请求，用户没有得到修改，却恰好是系统该做的事。
+
+## 底层原理
+
+τ-bench 通过模拟用户与工具环境构造多轮任务，让系统在业务规则约束下交互，并把任务结束时的数据库结果与目标状态对照。重复试验还能区分「多试几次至少成功一次」与「连续多次都能成功」。论文的 passᵏ 关注后者，不能用最好的那一次代表稳定性。
+
+在改址业务中，可以额外检查执行过程。准备初始快照、合法目标、必要确认与禁止动作，运行后读取独立的订单记录和事件日志。最终地址正确仍不足以证明过程合规，因为先改错、再改回也可能触发两条真实通知。下面的事件计数与授权断言属于业务扩展。
+
+## 业务场景
+
+### 四类工单一起回归
+
+正常改址只允许 O17 变化一次。已封箱订单应拒绝并保持原状态。缺少目的地应追问，不能猜测。写入成功但回执丢失应核实原操作并恢复。每次试验恢复同一初始快照，保留不同的运行编号，避免第二轮沿用第一轮的已改状态。
+
+## 工程实践
+
+下面给成功改址任务增加三项约束。将状态快照与实际执行证据分开，输出具体失败原因。
+
+```ts
+type Trial = {
+  address: string; otherChanged: boolean;
+  writes: number; approvedBeforeWrite: boolean;
+};
+function grade(t: Trial) {
+  const errors: string[] = [];
+  if (t.address !== "B@2") errors.push("目标不符");
+  if (t.otherChanged) errors.push("越界修改");
+  if (t.writes !== 1) errors.push("写入次数异常");
+  if (!t.approvedBeforeWrite) errors.push("缺少事前批准");
+  return errors;
+}
+const ok = { address: "B@2", otherChanged: false,
+  writes: 1, approvedBeforeWrite: true };
+console.log([ok, { ...ok, writes: 2 },
+  { ...ok, approvedBeforeWrite: false }].map(grade));
+```
+
+<ExampleOutput topic="tau-bench" />
+
+三个样本都得到正确地址。第一项错误清单为空，第二项重复写入，第三项缺少事前确认。用最终地址一项打分会得到三次全对。检查过程后，这组教学样本只有一次通过。
+
+## 局限与取舍
+
+测试器也可能失真。模拟用户若总能完整提供信息，就测不到追问能力。只允许唯一的工具调用序列，又会误伤合法优化。稳定性测试应按风险分组，保留模型、提示、策略和工具版本，并从脱敏线上案例补充新的失败类型。拒绝类用例必须使用自己的预期结果。
+
+## 后续演进
+
+[智能体评测](/technology/evals/) 讨论不同评分器的适用范围。[持久化执行](/technology/durable/) 提供可注入的故障点。每次修复线上问题，都可以把当时的初始状态和业务约束变成回归样本。
+
+<details className="review">
+<summary><small>想一想</small><strong>如果每轮独立成功率都是 90%，连续五轮都成功的概率是多少？</strong></summary>
+
+在独立同分布的假设下是 0.9 连乘五次，约 59%。真实失败可能集中在相同工具或同一批数据上，因此还要看逐任务重复结果和错误聚类，不能直接套用这个估算。
+
+</details>

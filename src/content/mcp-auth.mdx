@@ -1,0 +1,74 @@
+---
+id: "mcp-auth"
+name: "MCP Authorization"
+cn: "工具授权与业务权限"
+org: "Model Context Protocol"
+date: "2025-11"
+kind: "协议规范"
+category: "工程系统"
+headline: "能发现，不等于能执行。"
+q: "模型已经拿到改址工具的参数定义，为什么订单服务还要自己判断一次权限？"
+intro: "远程 MCP 服务需要验证调用方携带的访问凭证。应用还要检查当前主体能否对这一个资源执行这个动作。用户同意修改、调用方具备权限、订单仍可修改是三道不同的检查。"
+related: ["mcp","structured","interrupt","agent-middleware"]
+source: "https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+最初的工单机器人只能查物流。接入远程工具服务后，同一个宿主既能读取订单，也能申请修改地址。工具描述会告诉模型参数怎么填，结构校验也能保证订单号是字符串，两者都不能证明该订单属于当前用户。特别是文档、历史工单和工具结果都可能携带其他订单号。
+
+## 底层原理
+
+这条时间线采用 2025 年 11 月版规范，讨论受保护的 HTTP 服务。MCP 客户端代表用户请求访问，资源服务器描述可用的授权服务器，客户端取得面向目标资源的访问令牌。资源服务器要验证令牌确实发给自己。不能把给另一个服务签发的令牌直接拿来使用。本地标准输入输出连接的凭据管理方式另当别论。
+
+协议授权只解决其中一层。应用首先由可信认证组件取得用户、租户和权限范围，再以该身份查询订单。业务服务检查所有权、可写状态和目标地址是否属于该用户。模型只传订单和地址的候选标识。即使模型生成了角色、租户或审批字段，也不应把这些字段当作可信身份。
+
+## 业务场景
+
+### 同一个用户同时管理两家店
+
+T1 与 T2 都有 O17，登录用户恰好在两个租户都叫 U7。当前会话属于 T1。工具收到的目的地代号 B 必须在 T1 的地址簿下解析。只用用户编号检查所有权，会把另一个店铺的信息混入本次处理。
+
+## 工程实践
+
+以下函数只示范认证完成后的对象级检查。令牌验证应交给成熟的认证组件，生产中的资源查询应直接限制在允许的租户范围内。
+
+```ts
+type Principal = {
+  tenant: string; user: string; scopes: string[];
+};
+type Resource = { tenant: string; owner: string };
+function canPropose(p: Principal, order: Resource, target: Resource) {
+  return p.scopes.includes("order:change-address") &&
+    [order, target].every(r =>
+      r.tenant === p.tenant && r.owner === p.user);
+}
+const p = { tenant: "T1", user: "U7",
+  scopes: ["order:change-address"] };
+const order = { tenant: "T1", owner: "U7" };
+console.log({
+  own: canPropose(p, order, { tenant: "T1", owner: "U7" }),
+  other: canPropose(p, order, { tenant: "T2", owner: "U7" }),
+});
+```
+
+<ExampleOutput topic="mcp-auth" />
+
+两次调用的用户和动作相同，第二次目标属于 T2，结果为 false。第一次为 true 只允许进入提案环节，后面仍有确认、版本校验和正式提交。
+
+## 局限与取舍
+
+令牌可能在等待审批时过期，权限也可能被管理员撤销。执行时重新取得可信身份并复查权限。日志保留策略版本、拒绝类别和脱敏资源标识，避免记录可直接重放的凭证和完整地址。权限不足时停止执行，不能靠更换工具或反复调用绕开拒绝。
+
+## 后续演进
+
+[MCP](/technology/mcp/) 负责发现和调用能力，[人工中断](/technology/interrupt/) 把业务意图固定为一次可审核的提案。[中间件](/technology/agent-middleware/) 可以提前隐藏无权使用的工具，减轻无效调用。
+
+<details className="review">
+<summary><small>想一想</small><strong>如果只在工具列表里隐藏写接口，为什么还要在执行时校验？</strong></summary>
+
+工具列表可能已经缓存，调用与执行之间权限也可能改变。最终控制点应在真正持有业务写权限的服务，按当前身份、资源、动作和版本重新判断。
+
+</details>

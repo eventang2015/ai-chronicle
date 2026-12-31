@@ -1,0 +1,80 @@
+---
+id: "context-editing"
+name: "Context Editing"
+cn: "上下文编辑与预算"
+org: "Anthropic"
+date: "2025-09"
+kind: "工程实践"
+category: "智能体"
+headline: "把证据留给下一轮。"
+q: "查了十二次物流后，最后一轮为什么反而忘了用户只想改一张订单？"
+intro: "保留目标、约束和待处理动作，清理不再影响决策的旧工具结果。原始记录可以按引用保存在外部。每次调用前重新计算哪些材料值得占用窗口。"
+related: ["context","memgpt","agent-middleware"]
+source: "https://www.anthropic.com/news/context-management"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服智能体可能反复查询物流，再读取区域配送说明和历史沟通。工具返回整份订单时，重复字段会淹没只有十几个字的限制条件。简单取最后几条会留下最新的物流细节，却删掉「仅修改 O17，其他订单不变」。即使请求还能放进模型窗口，决策也可能失去约束。
+
+## 底层原理
+
+上下文编辑可以在接近阈值时移除陈旧的工具调用及结果，保留对话脉络。摘要则把多条消息改写成更短的表示，容易漏掉否定、版本和例外。两种方法都应保留可以回到原始证据的途径。删掉本轮输入中的文本，并不等于从业务存储中删除记录。
+
+下面采用一种应用侧策略。先从窗口上限中扣除输出预留、系统规则和工具定义，再放入不能丢的目标、授权边界和未解决动作。其余材料按当前步骤的价值补充。将每组工具调用和对应结果作为整体处理，避免模型只看见一个没有来源的结果。如果保底信息都超预算，就拆任务或停止，不能删掉权限条件来腾空间。
+
+## 业务场景
+
+### 审批前清理十份快照
+
+改址任务已走到审批环节。保留订单 O17、当前版本 7、目的地代号 B、允许操作的范围以及待审批状态。以前查到的物流轨迹落在受控存储中，只给模型最近的有效快照和可回查编号。审批返回后还要重新读取订单，因为等待过程中版本可能改变。
+
+## 工程实践
+
+以下数字是示意 token 数。每个候选项已将调用和结果成组，按业务优先级从高到低排列。
+
+```ts
+type Block = { id: string; tokens: number };
+function pack(limit: number, reserve: number,
+              required: Block[], candidates: Block[]) {
+  let left = limit - reserve -
+    required.reduce((n, b) => n + b.tokens, 0);
+  if (left < 0) throw new Error("拆分任务");
+  const kept = required.map(b => b.id);
+  for (const b of candidates) {
+    if (b.tokens > left) continue;
+    kept.push(b.id);
+    left -= b.tokens;
+  }
+  return { kept, left };
+}
+console.log(pack(1200, 400, [
+  { id: "rules+tools", tokens: 300 },
+  { id: "O17:v7:pending", tokens: 220 },
+], [
+  { id: "carrier", tokens: 180 },
+  { id: "full-history", tokens: 900 },
+  { id: "policy-ref", tokens: 60 },
+]));
+```
+
+<ExampleOutput topic="context-editing" />
+
+实际可分配 800，必选内容占 520。新物流信息占 180，整份历史放不下，剩余空间还能容纳 60 的政策引用，最后余 40。跳过大块后仍继续找较小的相关证据。
+
+## 局限与取舍
+
+示例没有模拟分词器。真实请求要把消息封装、工具参数定义等一并计入，用请求返回的实际用量校正估计。若下一步依赖被删除的证据，反复回查可能比保留摘要更贵。应在固定工单上比较输入量、重复调用次数和约束遗漏率。
+
+## 后续演进
+
+跨会话的内容可交给 [MemGPT](/technology/memgpt/) 所示的分层记忆管理。稳定前缀的计算可以利用[提示缓存](/technology/prompt-cache/)，但缓存命中仍然占用本轮窗口。
+
+<details className="review">
+<summary><small>想一想</small><strong>订单版本和审批状态都在摘要里，恢复时还需要查订单吗？</strong></summary>
+
+需要。摘要反映过去观察到的状态。恢复应读取当前权威版本，并把版本条件放到最终更新语句中，防止查询完成到提交之间再发生变化。
+
+</details>

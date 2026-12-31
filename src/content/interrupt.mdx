@@ -1,0 +1,74 @@
+---
+id: "interrupt"
+name: "LangGraph Interrupt"
+cn: "人工审批与中断恢复"
+org: "LangChain"
+date: "2024-12"
+kind: "工程实践"
+category: "智能体"
+headline: "等待确认，释放进程。"
+q: "用户隔了半小时才点确认，系统如何知道他同意的是哪一次改址？"
+intro: "人工介入（Human-in-the-loop）将不确定的决定交给人。LangGraph 的 interrupt 能把等待点交还给调用方，配合持久化检查点与线程标识，在收到决定后继续执行。"
+related: ["langgraph","mcp-auth","durable"]
+source: "https://blog.langchain.com/making-it-easier-to-build-human-in-the-loop-agents-with-interrupt/"
+further: ["LangGraph JavaScript · 中断与恢复","https://docs.langchain.com/oss/javascript/langgraph/interrupts"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+如果把一次客服请求从头到尾写成一个 HTTP 处理函数，等待用户确认就要让连接长期挂起。网络断开、容器滚动发布或浏览器关闭都会打断等待。更隐蔽的问题是，聊天里一句「可以」可能对应旧提案，用户刚才又把目标改成了另一个地点。
+
+## 底层原理
+
+把审批视为一份有生命周期的数据。生成提案时固定租户、确认人、订单号、订单版本、不可变的目的地快照、动作类型和截止时间。把提案和等待状态落盘，向客户端返回可供查看的脱敏摘要。恢复请求需要认证，服务端根据提案编号查原文。若目的地发生编辑，生成一份新提案并废止旧提案。
+
+LangGraph 通过检查点记录线程状态，恢复时要使用同一线程标识。中断节点可能从开头重新执行，位于 interrupt 前面的副作用也可能再次发生。因此发送通知、创建审批单等步骤需要去重，或放到独立的已记录步骤中。线程标识是定位运行状态的键，不能代替授权。
+
+## 业务场景
+
+### 版本 7 发出审批，版本 8 已封箱
+
+14 点整，页面展示 O17 从地址 A 改到 B。14 点 03 分，仓库生成面单，版本递增。14 点 05 分，用户点击旧页面的确认。页面仍能证明他当时的意图，却不能授权系统覆盖新的物流状态。现在应该撤销旧提案，重新判断是否还能改址。
+
+## 工程实践
+
+为突出版本比较，下面假设执行者已通过权限校验，B@2 是不可变地址快照的编号，时间用相对分钟表示。
+
+```ts
+type Proposal = {
+  id: string; user: string; order: string;
+  revision: number; target: string; expires: number;
+};
+function resume(p: Proposal, user: string, now: number,
+                current: { id: string; revision: number }) {
+  if (p.user !== user) return "拒绝";
+  if (p.expires <= now) return "已过期";
+  if (p.order !== current.id || p.revision !== current.revision)
+    return "重新核查";
+  return "进入条件更新";
+}
+const p = { id: "P9", user: "U7", order: "O17",
+  revision: 7, target: "B@2", expires: 10 };
+console.log(resume(p, "U7", 5, { id: "O17", revision: 8 }));
+```
+
+<ExampleOutput topic="interrupt" />
+
+确认人和时限均符合要求，但订单版本不符，结果是重新核查。这里没有直接更新订单。即使比较通过，读取之后到写入之前仍有一个并发窗口。
+
+## 局限与取舍
+
+同一用户可能在手机和电脑同时点击确认。审批记录应通过条件更新从等待变成已消费，把操作编号与审批决定在同一事务中保存。重复点击返回已有操作的状态。真正修改订单时再次要求版本匹配并且仍可写，受影响行数为零时进入冲突处理。
+
+## 后续演进
+
+[持久化执行](/technology/durable/) 讨论审批通过后进程意外退出如何接管。[工具授权](/technology/mcp-auth/) 处理的是接管者此刻还有没有执行权限。
+
+<details className="review">
+<summary><small>想一想</small><strong>长期等待可以用一个永不超时的 Promise 实现吗？</strong></summary>
+
+单进程内可以表达等待，但重启后这个对象会丢失。可恢复的实现需要持久化检查点、明确的恢复入口、可信的确认者、过期处理与重复事件去重。
+
+</details>
