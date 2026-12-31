@@ -1,0 +1,70 @@
+---
+id: "tool-market"
+name: "Tool Marketplace"
+cn: "企业工具市场与安装治理"
+org: "MCP 社区"
+date: "2025-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具可被发现以后，仍需决定谁能安装、谁能使用。"
+q: "两个部门都提供订单查询，怎么避免同名工具和升级冲突？"
+intro: "将目录、安装、绑定与执行分开，按发布者、版本、权限和副作用类型治理工具。"
+related: ["mcp-tools","policy-eval","release-bundle"]
+source: "https://blog.modelcontextprotocol.io/posts/2025-09-08-mcp-registry-preview/"
+further: ["MCP 工具规范","https://modelcontextprotocol.io/specification/2025-06-18/server/tools"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+售后组和物流组都发布了一个叫 lookup 的工具。一个接收工单编号，另一个需要运单编号。运营人员在目录中看到了两项，模型也能读到两段说明，却没有任何依据决定哪一个已获本门店批准。
+
+## 底层原理
+
+### 把发现、安装和执行分开
+
+MCP Registry 让服务元数据有公开的分发和发现方式。企业工具市场还需要内部审核、租户安装、版本锁定与运行策略。目录条目描述发布者、服务、能力、契约和维护团队。安装记录表明某个租户批准使用哪个版本及哪些动作。Agent 发布包再选定自己需要的子集。
+
+定义身份时至少包含发布者、服务、动作和契约版本。展示名可以本地化，但执行时使用稳定标识。平台可以把少量可用工具映射成简短别名给模型，服务端保留反向映射。模型返回的是使用建议，执行器仍要校验参数、当前安装和具体资源授权。
+
+## 业务场景
+
+### 上架之前先按业务后果分类
+
+读取工单可以按明确条件重试。创建预约、发通知和退款会产生副作用，必须分别定义确认方式、操作号和结果查询。即使接口参数没有变化，若工具从预览变成真实提交，也应视为不兼容升级。先保留旧版本给在途任务，逐步迁移并检查撤销状态。
+
+A 门店安装了工单读取和改期工具，当前助手只生成建议。因此能看到的能力还应去掉改期。若读取工具被下架，保留旧版快照有助于追溯，却不再提供执行许可。
+
+## 工程实践
+
+按固定的能力标识取交集。这里先计算候选工具，真正调用时还要再核对工单所有权。
+
+```ts
+const install=new Set(["ticket.read@1","ticket.move@2"]);
+const release=["ticket.read@1","refund.create@1"];
+function available(grants:string[],disabled:string[]){
+ return release.filter(id=>install.has(id)&&grants.includes(id)&&!disabled.includes(id));
+}
+console.log([available(["ticket.read@1","refund.create@1"],[]),
+ available(["ticket.read@1"],["ticket.read@1"])]);
+```
+
+<ExampleOutput topic="tool-market" />
+
+第一组只留下工单读取。退款虽然出现在用户权限和发布清单里，但未在门店安装。第二组把读取工具停用，结果为空，调用者应给出缺少能力的说明。
+
+## 局限与取舍
+
+工具数量增加会消耗上下文空间。先按权限与任务类别缩小候选，再按意图排序。保留契约变更、安装、调用和停用记录，监测误选、参数错误和外部失败。检索到的描述不能替代执行契约。
+
+## 后续演进
+
+回到[MCP 工具发现](/technology/mcp-tools/)学习协议层，再进入[模型网关](/technology/gateway-routing/)选择能正确执行契约的模型。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能直接把市场展示的所有工具都发给模型？</strong></summary>
+
+未安装或无权使用的工具会增加错误选择与额外上下文成本。服务端应先构造最小可见集合，调用时再根据最新授权复核。
+
+</details>

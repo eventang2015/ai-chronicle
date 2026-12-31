@@ -1,0 +1,65 @@
+---
+id: "platform-trace"
+name: "Platform Operations"
+cn: "运行追踪、容量与故障演练"
+org: "OpenTelemetry 社区"
+date: "2026-05"
+kind: "工程实践"
+category: "工程系统"
+headline: "将排队、模型等待和结算耗时拆开观察。"
+q: "接口受理只用了几十毫秒，客户为什么等了半分钟？"
+intro: "关联运行、节点、投递和计费事件，按租户处理排队延迟、费用偏差与业务异常。"
+related: ["genai-trace","fair-scheduler","usage-meter"]
+source: "https://opentelemetry.io/blog/2026/genai-observability/"
+further: ["Streams 监控","https://redis.io/docs/latest/develop/data-types/streams/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+网关显示接口耗时 40 毫秒，门店反馈半分钟后才看到处理建议。接口在数据库提交后就返回受理号。若告警只覆盖 HTTP 成功率，整组消费者停止工作也可能一直显示健康。
+
+## 底层原理
+
+### 沿业务运行连接异步证据
+
+记录受理、发布、领取、模型开始与结束、结算和结果可见的时间。跨服务传递追踪上下文，将消费跨度与生产跨度关联。任务被重新投递时创建新的消费跨度，沿同一租户和运行编号查询。运行号可以进入受控追踪，避免把大量唯一编号放进指标标签。
+
+按服务等级观察受理到可见的端到端分位数和时限内交付比例，分母包含到期仍未完成的请求。分别观察未发布事件最老年龄、未领取积压、已领取未确认数量和超龄冻结金额。积压深度相同时，最老任务的年龄往往更能说明客户是否已超时。
+
+## 业务场景
+
+午间流量突增到每秒 6 张，模型步骤平均占用 2 秒。按稳定状态下平均在途量等于吞吐率乘平均停留时间估算，仅推理在途就约 12 个。若只允许 8 个并发，理想吞吐约每秒 4 张，一分钟约多积压 120 张。此时加转发进程无法解除推理瓶颈。
+
+## 工程实践
+
+下面用同一条模拟时间轴拆解关键路径，各段首尾相接，以毫秒为单位。
+
+```ts
+const times=[0,40,140,25140,25640,29640,30000];
+const names=["accept","relay","queue","knowledge","model","settle"];
+const parts=names.map((name,i)=>({name,ms:times[i+1]-times[i]}));
+const total=parts.reduce((sum,p)=>sum+p.ms,0);
+const slow=parts.reduce((a,b)=>a.ms>b.ms?a:b);
+console.log({total,slow,share:Math.round(100*slow.ms/total)});
+```
+
+<ExampleOutput topic="platform-trace" />
+
+排队占了 83%。先检查消费者存活、租户并发上限和供应商配额。若只有一个租户排队，核对调度权重。若所有租户都在等待且没有新领取，检查消费组和发布端是否使用同一个流。
+
+## 局限与取舍
+
+不能把各段的 P99 直接相加当成端到端 P99，慢请求可能来自不同样本。并发分支按关键路径计算。跨机时钟漂移会扭曲差值，进程内耗时优先用单调时钟。默认不采集完整提示词、工单正文或凭据。
+
+## 后续演进
+
+在[平台实验室](/platform/)选择重复投递，预测新增的消费次数和账本笔数，再按[NestJS 实战](/technology/nest-platform/)核对结果。
+
+<details className="review">
+<summary><small>想一想</small><strong>暂停消费者一分钟再恢复，如何判断恢复完成？</strong></summary>
+
+除了观察新任务成功，还需看到最老等待时间下降、旧消息被处理、超龄冻结清零，且重复投递未重复计费。恢复期间预留处理积压的额外吞吐，避免只够承接新流量。
+
+</details>

@@ -1,0 +1,73 @@
+---
+id: "budget-ledger"
+name: "Credit Ledger"
+cn: "额度预占、结算与冲正"
+org: "Stripe"
+date: "2025-02"
+kind: "工程实践"
+category: "工程系统"
+headline: "防止多个请求同时花掉同一笔余额。"
+q: "钱包剩 40 点，四张最多消耗 12 点的工单能同时进入队列吗？"
+intro: "用条件更新和事务保护可用、冻结、累计消费三类余额，处理重复结算和未知用量。"
+related: ["usage-meter","task-outbox","pg-claims"]
+source: "https://stripe.com/blog/introducing-credits-for-usage-based-billing"
+further: ["PostgreSQL 锁机制","https://www.postgresql.org/docs/current/explicit-locking.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+门店余额 40 点，四名坐席同时点击生成。每次最多需要 12 点。四个进程都能读到 40 并通过检查，异步执行完才发现承诺了 48 点。预算必须在承诺执行时落地。
+
+## 底层原理
+
+### 将检查与扣减放进同一次写入
+
+对钱包执行 UPDATE wallet SET available = available - 12, held = held + 12 WHERE tenant = $1 AND available >= 12 RETURNING tenant。在 PostgreSQL 默认的读已提交隔离级别下，对同一行的并发更新会等待，先行更新提交后会在新行版本上重新检查条件。没有返回行就不接单。更强的隔离级别可能需要重试整个事务。
+
+同一事务先按租户与请求号插入运行，只有插入成功才预占并写发件箱。重复请求验证主体和参数后返回原记录。结算时锁住运行行，检查终态，再写唯一用量流水、减少冻结、增加消费并退还差额。多个对象一起更新要约定锁顺序。
+
+## 业务场景
+
+第三张工单入队后只剩 4 点。第一张走主路，释放 4 点，此时可用 8 点，第四张仍然不能进入。第二张在执行前撤权，退还 12 点后才有足够预算。若模型已产生用量而结果未知，需把预占转入核查流程，不能照搬撤权逻辑。
+
+## 工程实践
+
+用串行状态机复算上述流水。数据库中的并发互斥由条件更新和行锁提供。
+
+```ts
+let available=40,spent=0;
+const hold=new Set<number>(),seen=new Set<number>();
+function submit(id:number){
+ if(seen.has(id)||available<12)return false;
+ seen.add(id); hold.add(id);available-=12;return true;
+}
+function finish(id:number,cost:number){
+ if(!Number.isInteger(cost)||cost<0||cost>12)throw Error("cost");
+ if(!hold.delete(id))return;
+ available+=12-cost;spent+=cost;
+}
+const accepted=[1,2,3,4].map(submit);
+finish(1,8);finish(1,8);finish(2,0);
+console.log({accepted,available,held:hold.size*12,spent});
+```
+
+<ExampleOutput topic="budget-ledger" />
+
+可用 20、冻结 12、已消费 8，三项之和仍为 40。守恒只能发现一部分问题，还应核对每个未完成运行的预占明细及每个已结算运行对应的流水。
+
+## 局限与取舍
+
+示例是固定总额的钱包。真实系统引入充值、过期和退款后，保留不可变的借贷记录，冲正追加引用原流水的反向记录并限制累计退款。单一大客户造成热点时可向多个执行分区分配有上限的子额度，回收之前不能再次分配。
+
+## 后续演进
+
+在[NestJS 实战](/technology/nest-platform/)观察结算失败时 PostgreSQL 如何回滚整笔事务。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能给 Redis 冻结键设十分钟过期，然后自动退款？</strong></summary>
+
+执行可能持续更久，或者供应商已完成但回执丢失。到期应触发核查，查到未执行或明确失败后才能释放，未知结果保留冻结并进入人工处置队列。
+
+</details>

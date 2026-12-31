@@ -1,0 +1,73 @@
+---
+id: "knowledge-service"
+name: "Knowledge Service"
+cn: "多租户知识库服务与证据交付"
+org: "AWS"
+date: "2023-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "让每一个引用都能指向此租户此时可见的证据。"
+q: "相同问题与相同文档名，为什么两家门店应该获得不同答复？"
+intro: "分开管理入库和查询链路，绑定快照、权限与版本，处理缓存隔离、撤回和空召回。"
+related: ["retrieval-acl","index-release","release-bundle"]
+source: "https://aws.amazon.com/about-aws/whats-new/2023/11/amazon-bedrock-knowledge-bases/"
+further: ["PostgreSQL 行策略","https://www.postgresql.org/docs/current/ddl-rowsecurity.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+两家商店出售相同型号，顾客的问题也完全相同。一家要求补充购买凭证，另一家要求联系门店。助手在全局搜索中找到了语言最接近的段落，却引用了另一家商店的规定。
+
+## 底层原理
+
+### 让入库和查询独立演进
+
+知识服务的写入链路负责接收、解析、清洗、分块、生成向量并发布可查询版本。每个片段要能追溯到租户、文档版本、原始位置和授权策略。发布之前检查内容完整性与测试问题，再切换当前索引指针。新版本构建失败时，保留先前可用版本。
+
+读取链路根据运行快照确定知识版本，依据当前授权构造允许范围。在支持过滤的检索引擎中尽早限制候选，经过关键词和向量召回、排序后，还要在返回前复核文档是否已被撤回。返回结构应包含证据编号与可引用范围，不能只把拼好的文字交给调用方。
+
+## 业务场景
+
+### 把缓存当作派生数据
+
+若只用问题文本做缓存键，门店 B 可能命中门店 A 的答案。至少要纳入租户、知识版本、权限范围、查询和影响结果的处理版本。权限发生变化时需要主动失效或核对最新策略版本。引用原文的访问入口也要独立校验，不能依赖第一次查询时的授权。
+
+演示系统用 PostgreSQL 中两条短文本代替实际索引，专门验证跨租户读取与版本切换。缺少适用证据时停止生成并释放未使用预占。企业可再对低风险问题提供明确标注的通用说明。
+
+## 工程实践
+
+同一文档代号会在不同组织重复。比较只按文档匹配与加入范围、版本和撤回条件后的结果。
+
+```ts
+const docs=[
+ {tenant:"B",id:"policy",rev:7,body:"B7"},
+ {tenant:"A",id:"policy",rev:7,body:"A7"},
+ {tenant:"A",id:"policy",rev:8,body:"A8"}
+];
+function find(tenant:string,rev:number,revoked:string[]){
+ return docs.filter(d=>d.id==="policy"&&d.tenant===tenant&&
+  d.rev===rev&&!revoked.includes(d.body)).map(d=>d.body);
+}
+console.log([find("A",7,[]),find("B",7,[]),find("A",7,["A7"])]);
+```
+
+<ExampleOutput topic="knowledge-service" />
+
+第三组没有有效证据，即使 A8 已经存在，也不能在没有版本决策的情况下自动替代 A7。示例用短代号标记撤回项，生产应使用稳定的文档版本标识。
+
+## 局限与取舍
+
+强过滤可能降低候选覆盖。评测时将没有权限、确实没有内容和召回不足分别统计。扩大检索范围不能跨越授权边界。对外只提供适合当前用户看到的说明。
+
+## 后续演进
+
+继续看[检索权限与缓存](/technology/retrieval-acl/)和[知识索引发布](/technology/index-release/)，再将证据交给[工作流引擎](/technology/run-engine/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>向量索引已经删除文档，为什么还要检查已有回答？</strong></summary>
+
+生成答案、证据缓存、旧快照与引用链接都可能独立存活。需要维护来源关系、让撤回影响派生内容，并在后续展示时复核当前可见范围。
+
+</details>

@@ -1,0 +1,70 @@
+---
+id: "tenant-placement"
+name: "Tenant Placement"
+cn: "多租户部署与资源隔离"
+org: "AWS"
+date: "2022-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "租户隔离贯穿数据、资源和运行配置。"
+q: "大客户要独立数据，小客户要共享成本，怎样运行同一个平台？"
+intro: "在共享表、独立库与混合部署之间决策。解释租户解析、复合键、连接池上下文和迁移切换。"
+related: ["tenant-rls","policy-eval","fair-scheduler"]
+source: "https://aws.amazon.com/blogs/security/security-practices-in-aws-multi-tenant-saas-environments/"
+further: ["PostgreSQL 行安全策略","https://www.postgresql.org/docs/current/ddl-rowsecurity.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+门店 A 和门店 B 都有一张编号 T1 的工单。两家用同一套服务，售后条款却不同。最容易暴露设计缺口的测试，就是让两家同时提交相同的业务编号与相同的问题，然后检查建议、余额和缓存来源。
+
+## 底层原理
+
+### 从共享到专属
+
+共享表按租户标识划分行，便于集中升级和汇总，但每次查询与关联都要保持边界。独立数据库更容易按客户做备份、迁移和资源规划，代价是连接、升级和运维数量增加。混合部署保留同一套接口，由映射表决定租户落在哪个数据单元。一个单元可以由数据库、执行池和队列分区构成。
+
+身份服务先解析当前用户及可代表的组织。路由器使用服务端验证过的租户查映射，得到目标单元和放置版本。请求体中的门店名称只用于业务选择，不能自行建立成员关系。异步任务应保留稳定租户身份，执行时重新核对映射。
+
+## 业务场景
+
+### 把隔离做进数据关系
+
+练习里的工单以租户和工单号组成主键。运行表也用租户和请求号作为唯一键，引用工单时外键同时包含租户。这样 B 租户的请求不会引用只属于 A 的工单。外键仍然不能判断具体客服有没有权限，必须结合成员和归属检查。
+
+生产可在 PostgreSQL 叠加行级安全策略。使用非表所有者且没有绕过行策略能力的应用角色，若通过事务局部设置传递租户，设置与业务 SQL 应在同一连接、同一事务内完成。不要把租户挂在共享的 NestJS 单例字段上。示例使用显式谓词和复合键，未启用行级策略。
+
+## 工程实践
+
+把租户、执行单元版本和业务标识一起放进缓存键。数组序列化明确字段边界，避免字符串直接拼接产生歧义。
+
+```ts
+const placement:Record<string,[string,number]>={A:["shared",4],B:["dedicated",2]};
+function route(tenant:string,ticket:string){
+ const p=placement[tenant];
+ if(!Object.hasOwn(placement,tenant))return null;
+ return {cell:p[0],key:JSON.stringify([tenant,p[1],ticket])};
+}
+console.log([route("A","T1"),route("B","T1"),route("C","T1")]);
+```
+
+<ExampleOutput topic="tenant-placement" />
+
+同名 T1 有不同缓存身份。找不到映射时停止路由，不回退到某个默认客户。缓存命中前仍需验证当前主体有权读取。
+
+## 局限与取舍
+
+迁移到专属单元要安排基线复制、增量追平、短时写入协调和切换校验。旧执行者必须识别过期的放置版本。只改数据库连接而不处理队列、索引和缓存，容易出现读旧写新的分裂。
+
+## 后续演进
+
+继续看[行级策略](/technology/tenant-rls/)与[授权决策](/technology/policy-eval/)，分别检查数据边界和资源关系。
+
+<details className="review">
+<summary><small>想一想</small><strong>共享一个 Redis 实例，给每个键加租户前缀就足够了吗？</strong></summary>
+
+前缀可以区分数据名称，不能限制每个租户的资源消耗，也不能独立完成访问授权。还需要受控的访问接口、配额、公平调度和按风险划分的执行环境。
+
+</details>

@@ -1,0 +1,70 @@
+---
+id: "release-bundle"
+name: "Release Snapshot"
+cn: "发布快照与工作流兼容性"
+org: "LangChain"
+date: "2024-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "跨天任务需要能解释当时选择的每个依赖。"
+q: "只固定模型名称，为什么第二天恢复时仍然得到不同结果？"
+intro: "从持久化检查点延伸到组合版本管理。区分固定的行为契约和必须实时复核的权限状态。"
+related: ["agent-registry","checkpoints","run-engine"]
+source: "https://www.langchain.com/blog/langgraph-v0-2"
+further: ["注册与治理","https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服同意了助手生成的建议，主管第二天继续处理时，引用的知识页和工具参数已经变化。团队虽然保留了模型名称与对话历史，却找不到最初构造这份建议时使用的完整配置。
+
+## 底层原理
+
+### 检查点只回答一部分问题
+
+工作流检查点记录运行到了哪里、已有哪些状态和下一步需要做什么。让它能够继续执行，还要保存解释这些状态所需的版本。以 LangGraph 的持久化实践为起点，可以在平台上另外维护发布清单，包含图定义版本、状态结构版本、提示编号、知识版本、工具契约、候选模型与费率。
+
+当任务暂停时，将发布清单编号和检查点绑定。恢复时先验证依赖是否仍可解析。若新版节点把原来的字符串改成结构体，旧检查点不能直接传入。可以保留旧执行器，或者在验证迁移函数后生成一份新的检查点，保留对应关系。
+
+## 业务场景
+
+### 哪些必须随时间更新
+
+已知输入与计费口径适合固定。当前成员资格、工具是否被禁用、原始资料是否撤回、客户是否取消则要实时查询。若引用被撤回，即使旧索引仍存在，也不能把受限内容继续交给模型。
+
+对售后单而言，版本 7 允许使用两种模型。主模型暂时不可用时，可以在快照中预先允许的范围内重新路由并记录实际选择。若备用模型不支持当前工具契约，需要暂停或转人工，不能因为它更便宜就降低能力要求。
+
+## 工程实践
+
+下面区分授权拒绝、旧依赖缺失和结构迁移三类恢复障碍。优先执行不依赖旧载荷的权限检查。
+
+```ts
+function resume(allowed:boolean,artifact:boolean,schema:number){
+ if(!allowed)return "deny";
+ if(!artifact)return "recover-release";
+ if(schema===1)return "migrate";
+ return schema===2?"continue":"unsupported";
+}
+console.log([resume(false,true,2),resume(true,false,2),resume(true,true,1),resume(true,true,2)]);
+```
+
+<ExampleOutput topic="release-bundle" />
+
+每种障碍对应不同的负责模块。授权拒绝不能靠重新部署解决，依赖丢失需要恢复版本，结构不兼容要经过显式迁移。
+
+## 局限与取舍
+
+长期保留所有快照会增加成本。按仍在运行、等待申诉和可清理等状态设置保留范围。即使所有版本都固定，随机采样与外部系统状态也不保证每次生成完全相同的文本。对已付费的成功调用优先复用已确认结果。
+
+## 后续演进
+
+继续看[工作流状态推进](/technology/run-engine/)如何从检查点恢复，或查看[注册中心](/technology/agent-registry/)如何切换生产指针。
+
+<details className="review">
+<summary><small>想一想</small><strong>新版本发布成功以后，什么时候能删除旧版本？</strong></summary>
+
+先清点活动运行、暂停中的审批、积压的重试和需要重放的记录。确认没有依赖或迁移验证完成，再按留存要求清理。仅凭当前没有新流量不够。
+
+</details>

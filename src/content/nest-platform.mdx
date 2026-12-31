@@ -1,0 +1,72 @@
+---
+id: "nest-platform"
+name: "NestJS Agent Platform"
+cn: "NestJS 平台实战与端到端验证"
+org: "NestJS · 工程实践"
+date: "2025-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "把注册、鉴权、队列和计费装配成可运行的应用。"
+q: "不接真实模型，能提前验证多少企业平台的业务约束？"
+intro: "使用 NestJS 模块和注入令牌组织运行服务，在 PostgreSQL 事务中核对预占、投递、复核与结算。"
+related: ["platform-planes","outbox-relay","budget-ledger"]
+source: "https://github.com/nestjs/nest/releases/tag/v11.0.0"
+further: ["PGlite 入门","https://pglite.dev/docs/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+团队刚开始提供企业助手时，往往只有几个后端工程师。先把一张工单的写入边界画清楚，能减少跨服务事务和运维负担。仓库里的练习以 NestJS 应用上下文运行，可以在不启动 HTTP 服务的情况下测试核心用例。
+
+## 底层原理
+
+### 从模块依赖到部署单元
+
+CapabilityModule 导出 Policy、Catalog、Knowledge 和 ModelGateway。PlatformModule.register 接收数据库和队列实例，用令牌 DB 与 QUEUE 注入。TypeScript 接口在运行时已擦除，明确的令牌让 Nest 知道构造函数需要哪个对象。默认共享的服务实例不能把当前租户放进成员变量，应沿调用参数传递已认证的主体。
+
+接入 HTTP 后，控制器负责校验请求和返回运行号，身份由可信认证层提供。Runs.submit 在同一个数据库连接上完成鉴权、选版本、建单、冻结与写发件箱。Relay 只传租户和运行号。Worker 收到后由 Processor 重查权威记录，在本地事务成功提交后才确认消息。参阅 [Nest 模块](https://docs.nestjs.com/modules) 与 [pg 事务](https://node-postgres.com/features/transactions)。
+
+## 业务场景
+
+先把 API、转发器、执行器放在一个进程复现实验。扩容时用三个入口分别装配所需模块，让消费者并发受连接池和模型配额约束。真实推理应拆为短事务领任务、释放连接、携带尝试号调用、短事务校验租约并结算。超时进入待核对状态，数据库锁不跨远程调用。
+
+## 工程实践
+
+以下用精简的构造函数注入展示一次提交成功但确认失败的过程。完整的装饰器、SQL、适配器和测试见[示例目录](https://github.com/eventang2015/ai-chronicle/tree/main/examples/platform)。
+
+```ts
+class Consumer {
+ constructor(private settle:(key:string)=>string){}
+ run(key:string,ack:()=>boolean){
+  const state=this.settle(key);
+  return {state,acked:ack()};
+ }
+}
+const ledger=new Set<string>();
+const consumer=new Consumer(key=>{
+ if(ledger.has(key))return "duplicate";
+ ledger.add(key);return "succeeded";
+});
+console.log([consumer.run("A:T1",()=>false),consumer.run("A:T1",()=>true),ledger.size]);
+```
+
+<ExampleOutput topic="nest-platform" />
+
+在仓库根目录使用 Node.js 26，依次运行 `npm ci --prefix examples/platform`、`npm run demo:platform`、`npm test --prefix examples/platform`。终端会显示 succeeded、duplicate 和一行 8 点的用量。示例主动重复发布同一业务运行来复现重复消费。测试中还会使账本写入失败，检查消息是否保留、钱包是否仍冻结。
+
+## 局限与取舍
+
+默认用 PGlite 和单消费者内存队列，能验证 SQL 约束与事务回滚，不能据此推断多连接竞争、消息持久性或生产吞吐。生产前在独立环境用多进程测试同一余额并发扣减、发布后宕机、消费接管及下游超时对账。
+
+## 后续演进
+
+到[平台全景](/technology/platform-planes/)回看服务边界，再在[交互实验室](/platform/)对照代码逐步检查余额。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么 Runs 和 Worker 使用同一套权限规则却要各检查一次？</strong></summary>
+
+入口检查防止无权者占用预算，执行时检查覆盖排队期间的撤权。对外部工具仍要在实际使用资源的一侧执行最终授权，避免把过期的入队决定当作长期许可。
+
+</details>

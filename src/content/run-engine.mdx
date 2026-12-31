@@ -1,0 +1,74 @@
+---
+id: "run-engine"
+name: "Workflow Engine"
+cn: "工作流引擎与状态推进"
+org: "AWS"
+date: "2016-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "把任意时刻的运行状态还原成可检查的事件。"
+q: "工单在模型返回后中断，恢复时应跳过哪几步？"
+intro: "从状态机、节点依赖、等待与重试解释引擎职责，使用条件迁移控制并发回调。"
+related: ["checkpoints","agent-dag","task-wait"]
+source: "https://aws.amazon.com/blogs/aws/new-aws-step-functions-build-distributed-applications-using-visual-workflows/"
+further: ["LangGraph 检查点","https://www.langchain.com/blog/langgraph-v0-2"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一份售后建议需要核对工单、读取政策、生成文字，某些情况下还要等主管复核。把它们串在一个长 HTTP 请求里，连接超时后用户看不到进展，服务重启也难以判断哪一步已经花费了模型额度。
+
+## 底层原理
+
+### 工作流定义和运行实例
+
+定义描述节点、依赖、条件边与停止规则。实例保存每个节点的输入引用、状态、尝试编号、输出证据和截止时间。引擎决定哪些节点可执行，Worker 只负责领取并执行具体步骤。对同一节点的重试应区分“逻辑节点”和“第几次尝试”。
+
+假设节点依次为鉴权、读工单、取知识、生成草稿和结算。读工单和取知识若相互独立且均已授权，可以并行。汇合时按节点身份收集结果，重复的一个分支不能代替另一个分支。缺失政策时转人工或停止，不能把失败当成空字符串继续生成。
+
+## 业务场景
+
+### 状态变化必须带前提
+
+领取生成节点后保存版本和执行代次，事务提交后才调用远程服务。响应回来时用运行编号、节点、代次和预期状态做条件更新。成功的提交同时保存结果引用与下一步待发事件。迟到响应不能推进新的分支。其中涉及实际费用的部分仍需沿尝试编号记账。
+
+长时间等待人工时持久化等待记录并释放进程。确认、取消与截止事件竞争同一状态转换，先提交的有效事件决定后续路径。恢复时读取已完成节点的证据，结果未知的外部动作优先对账。
+
+## 工程实践
+
+演示一个两分支汇合。只有属于当前尝试且身份在预期集合中的成功结果才能推动进度。
+
+```ts
+function join(events:[number,string][]){
+ const pending=new Set(["ticket","policy"]);
+ let schedules=0;
+ for(const [attempt,node] of events){
+   if(attempt!==2||!pending.delete(node))continue;
+   if(pending.size===0)schedules++;
+ }
+ return {pending:[...pending],schedules};
+}
+console.log([join([[2,"ticket"],[2,"ticket"],[1,"policy"]]),
+ join([[2,"ticket"],[2,"policy"],[2,"policy"]])]);
+```
+
+<ExampleOutput topic="run-engine" />
+
+第一组仍在等政策，第二组只安排一次后续生成。真实多进程要把分支去重和下一步登记放在受保护的事务里。进程内集合只能说明状态规则。
+
+## 局限与取舍
+
+并行能减少等待，也会增加同时失败、部分结果过期和取消处理的复杂度。保留每一步的重试上限与全局预算。示例程序将短小的纯本地逻辑合并为一个消费事务，远程调用需要拆成上述多个边界。
+
+## 后续演进
+
+阅读[任务领取](/technology/pg-claims/)和[可靠投递](/technology/outbox-relay/)将状态机接到数据库和队列。
+
+<details className="review">
+<summary><small>想一想</small><strong>模型已经返回结果，保存节点输出时进程退出，可以立即再调模型吗？</strong></summary>
+
+先核对尝试记录、已有结果引用与供应商可查询状态。若结果无法确认，要按费用和重复风险选择等待、人工复核或受预算约束的新尝试，不能假设上一次没有发生。
+
+</details>

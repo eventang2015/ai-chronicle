@@ -1,0 +1,127 @@
+---
+import Layout from "../components/Layout.astro";
+import { PlatformLab } from "../components/PlatformLab";
+import { Code } from "astro:components";
+import service from "../../examples/platform/src/platform.ts?raw";
+import queue from "../../examples/platform/src/queue.ts?raw";
+import schema from "../../examples/platform/schema.sql?raw";
+import test from "../../examples/platform/src/platform.test.ts?raw";
+---
+
+<Layout
+  title="企业 Agent 平台实验室"
+  desc="沿着一笔售后工单追踪多租户授权、版本解析、消息投递与点数结算。附 NestJS、PostgreSQL 和 Redis Streams 示例。"
+  page="lab"
+>
+  <section class="wrap inner pf">
+    <div class="eyebrow">AGENT PLATFORM　/　OPERATIONS LAB</div>
+    <h1>企业 Agent 平台实验室</h1>
+    <p>
+      两家门店都有一张编号 T1
+      的售后工单。助手生成一次处理建议，队列却投递了两次。沿着运行记录，看看门店读了哪份手册、付了几次费。
+    </p>
+    <nav class="pf-links" aria-label="平台实验导航">
+      <a href="/paths/#platform">学习路线 ↗</a>
+      <a href="#guide">实验指南 ↓</a>
+      <a href="#architecture">架构设计 ↓</a>
+      <a href="#source">本地源码 ↓</a>
+    </nav>
+    <PlatformLab client:load />
+    <article>
+      <h2 id="guide">从 40 点余额开始核账</h2>
+      <p>
+        预设会重置整张工单。调整任一条件后默认显示最后一步。点「预占」再逐步前进，核对可用、冻结和消费之和是否一直等于初始点数。投递按消费者收到消息的次数计算，账单按已提交的用量流水笔数计算。
+      </p>
+      <ol>
+        <li>
+          <strong>发布与撤权。</strong>
+          选「重复投递」，在「入队」和「取证」间切换。活动版本已经变成
+          8，工单仍读 A7。再打开撤权，观察为什么读取手册的步骤消失了。试试门店 B
+          的同号工单，比较两份建议。
+        </li>
+        <li>
+          <strong>主路与备用。</strong>主路和备用每千输入 token 分别收 2、3
+          点，每千输出收 8、10 点。算完总价向上取整，再加 2 点服务费。固定输入
+          1,200，典型输出 400，主路共 8 点，备用 10 点。按备用最多输出 600
+          计算，本例预占 12 点。
+        </li>
+        <li>
+          <strong>准入边界。</strong>先把余额降到 11，再加到
+          12。即使主路预计只花 8
+          点，平台也要先保证最坏情况下能完成。若换成多次调用的工作流，每次调用前都要检查剩余上限。
+        </li>
+        <li>
+          <strong>确认丢失。</strong>
+          对比「结算」和「接管」。消费者在数据库提交后退出，队列看不到确认。接管者读到终态，只补确认。若退出发生在提交前，数据库会回滚，接管者需重新处理。
+        </li>
+      </ol>
+      <h2 id="architecture">从一个 NestJS 进程到三个部署单元</h2>
+      <p>
+        <strong>控制面。</strong>管理员从
+        <a href="/technology/tool-market/">工具市场</a>
+        批准只读工具，绑定知识版本、费率和路由约束，再把发布记录写入
+        <a href="/technology/agent-registry/">注册中心</a>
+        。保留历史版本供排队任务解析，当前成员权限单独维护。
+      </p>
+      <p>
+        <strong>API。</strong>生产入口可以用 POST /runs 受理，返回 202
+        和运行号。请求体只含业务输入，认证层提供主体和租户。用租户与幂等键找到同一次意图，同键不同参数返回冲突。GET
+        /runs/:id 读取结果前仍要复核访问权。
+      </p>
+      <p>
+        <strong>转发与调度。</strong>PostgreSQL
+        同时提交运行、预占与发件箱。转发器可以按
+        <a href="/technology/fair-scheduler/">租户轮转</a>选择待处理运行，向
+        Redis Streams
+        发布编号。发布后写回标记存在崩溃窗口。巡检长期排队的运行，核对投递记录并补发，消费者必须允许重复。
+      </p>
+      <p>
+        <strong>Worker。</strong>消费组领取任务，按
+        <a href="/technology/run-engine/">工作流</a>
+        推进。真实远程调用要在短事务之外执行，按尝试号对账，验证租约后提交结果。网关超时且已发出请求时，先确认供应商状态，不能直接套用实验中发送前切换的费用。
+      </p>
+      <h2 id="source">在本地验证 TypeScript 实现</h2>
+      <p>
+        网页用固定规则回放，不接模型或外部服务。命令行示例实际启动 NestJS
+        应用上下文，在 PGlite 执行 PostgreSQL 事务，默认用单消费者内存队列。使用
+        Node.js 26 在仓库根目录运行。
+      </p>
+      <Code
+        lang="bash"
+        code={
+          "npm ci --prefix examples/platform\nnpm run demo:platform\nnpm test --prefix examples/platform"
+        }
+      />
+      <p>
+        命令行主动投递两次同一运行，预期出现 succeeded、duplicate 和一条 8
+        点的流水。展开源码，先找 Runs.submit 中的条件更新，再看
+        Processor.consume 何时返回 duplicate。
+      </p>
+      <details>
+        <summary>schema.sql · 租户复合键、钱包与用量约束</summary>
+        <Code lang="sql" code={schema} />
+      </details>
+      <details>
+        <summary>platform.ts · 模块注入、受理、执行与结算</summary>
+        <Code lang="ts" code={service} />
+      </details>
+      <details>
+        <summary>queue.ts · 内存队列与 Redis Streams 接管</summary>
+        <Code lang="ts" code={queue} />
+      </details>
+      <details>
+        <summary>platform.test.ts · 撤权、余额不足与事务回滚</summary>
+        <Code lang="ts" code={test} />
+      </details>
+      <p>
+        示例聚焦提交与结算，使用可信主体、固定费率和本地知识结果。HTTP
+        认证、完整市场与调度器属于架构设计部分。连接独立 PostgreSQL 和 Redis
+        的方式见
+        <a href="https://github.com/eventang2015/ai-chronicle/tree/main/examples/platform">
+          GitHub 示例说明 ↗
+        </a>
+        。
+      </p>
+    </article>
+  </section>
+</Layout>

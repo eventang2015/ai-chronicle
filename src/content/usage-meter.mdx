@@ -1,0 +1,65 @@
+---
+id: "usage-meter"
+name: "Usage Metering"
+cn: "用量采集、定价与账单对账"
+org: "Stripe"
+date: "2025-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "一张订单、两次模型请求、三次投递，应该怎么记账？"
+q: "重试多花了模型费，为什么不一定能向客户收两次钱？"
+intro: "分开记录原始用量、供应商成本、客户应收与调整，锁定费率版本和取整边界。"
+related: ["budget-ledger","unit-cost","platform-trace"]
+source: "https://stripe.com/blog/how-we-built-it-usage-based-billing"
+further: ["用量事件","https://docs.stripe.com/billing/subscriptions/usage-based/recording-usage-api"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+门店按成功处理的工单购买点数，模型供应商却按输入和输出计量。主路超时后备用给出建议，客户只收到一份结果，月底供应商却列出两条用量。若统计时只看工单终态，平台会低估成本。若直接把消息数乘单价，客户又会多付钱。
+
+## 底层原理
+
+### 一次交付有三种身份
+
+runId 对应一次业务意图，attemptId 对应一次实际推理尝试，消息 ID 只标识一次投递记录。供应商的事件还要带上账户与原始事件 ID，用复合唯一键消除同一事件的重报。两条事件即使 token 数相同，也可能代表两次真实消耗。
+
+建立三层记录。原始事件保留发生时间、接收时间、模型、输入、输出及缓存命中分项。成本记录绑定供应商价目和计价单位。应收记录绑定客户合同、费率快照和交付条件。月末按时间窗和账户做外连接，分别处理内部缺失、外部缺失、计量差异和单价差异。
+
+## 业务场景
+
+门店 A 的合同将最终成功的一次推理折算为点数，另加 2 点服务费，重试开销由平台承担。主路若在发送前已被排除，不产生该次调用的费用。若请求已送达且结果未知，先标为待核对，保留供应商请求号。结果晚到时补记成本，避免补收第二份服务费。
+
+## 工程实践
+
+教学费率 v1 按千 token 报价，先把输入和输出的分子相加，再对每张工单统一向上取整。比较两种路由以及备用的输出上限。
+
+```ts
+function points(model:"primary"|"backup",output:number){
+ const [read,write]=model==="primary"?[2,8]:[3,10];
+ const units=1200*read+output*write;
+ return Math.ceil(units/1000)+2;
+}
+console.log([points("primary",400),points("backup",400),points("backup",600)]);
+```
+
+<ExampleOutput topic="usage-meter" />
+
+主路为 2.4 加 3.2，合并后取整得 6，再加 2 共 8 点。若每项分别向上取整则会收到 9 点。把取整位置写进合同和测试，才能在更换计费服务后重算历史账单。
+
+## 局限与取舍
+
+生产系统按最小单位存整数，规模较大时使用数据库精确数值或大整数。先确认供应商上报的是增量还是累计快照，缓存读取是否已包含在输入里。结账期关闭后收到迟到事件，保留原期间与调整期间，避免静默改写已出账记录。
+
+## 后续演进
+
+到[额度账本](/technology/budget-ledger/)验证并发预占，再到[运行追踪](/technology/platform-trace/)沿请求号定位多付的模型费。
+
+<details className="review">
+<summary><small>想一想</small><strong>两次调用都成功了，为什么不能按工单号对模型用量去重？</strong></summary>
+
+用量表承载真实的调用成本，按工单合并会吞掉重试成本。客户账单的唯一约束才由交付合同决定，本例对同一租户的一次成功运行收一次费。
+
+</details>

@@ -1,0 +1,70 @@
+---
+id: "redis-streams"
+name: "Redis Streams"
+cn: "消息队列、消费组与故障接管"
+org: "Redis"
+date: "2018-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "消息交给 Worker 以后，队列还要记住什么？"
+q: "客户已收到建议，Worker 却在确认消息前退出，会重复计费吗？"
+intro: "跟着一条流消息理解消费组、待确认列表、超时接管与业务幂等。"
+related: ["outbox-relay","task-lease","usage-meter"]
+source: "https://redis.io/blog/redis-5-0-is-here/"
+further: ["Redis Streams 文档","https://redis.io/docs/latest/develop/data-types/streams/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+Worker 从队列拿到工单，执行完建议生成和费用结算。进程在回复队列之前退出。另一位执行者接手时到底应该重新生成、重新扣费，还是只补一个确认？
+
+## 底层原理
+
+### 三种状态由不同系统负责
+
+Redis Stream 是带有条目 ID 的追加式数据结构。生产者通过 XADD 追加运行标识。消费者使用 XREADGROUP 读取所在消费组尚未分配的新消息，在通常需要确认的模式下，已分配未确认的条目进入该组的待确认列表（PEL）。XACK 将条目从该组的待确认列表中移除，原始条目仍可保留。
+
+组内不同消费者分担工作。另建一个独立消费组可以有自己的消费进度。消息是否分配、是否已确认与业务动作是否提交分别由不同证据说明。队列并不了解 PostgreSQL 中的交易结果。
+
+## 业务场景
+
+### 失联后的接管
+
+假设工单在进程退出后已经空闲 60 秒。支持 XAUTOCLAIM 的 Redis 可以按最小空闲时间扫描并接管。调用者要保存返回游标，一个批次没有拿到条目也可能只是当前扫描范围不合适。该命令从 Redis 6.2 起提供，早期 Streams 的发布节点和后续接管能力应分开理解。
+
+空闲只表明一段时间没有被重新投递等操作刷新，不证明原进程已经停止。下游需要检查运行状态和租约代次。演示程序先在事务中锁定运行行，发现已经完成就直接返回重复处理结果，然后确认消息。
+
+## 工程实践
+
+把一次接管拆为接管前置判断和业务恢复判断。示例用毫秒作单位。
+
+```ts
+function reclaim(idle:number,committed:boolean){
+ if(idle<60000)return "wait";
+ return committed?"ack-only":"verify-ownership";
+}
+console.log([reclaim(59000,false),reclaim(60000,true),reclaim(61000,false)]);
+```
+
+<ExampleOutput topic="redis-streams" />
+
+达到阈值且已有成功记录时不再调用模型。没有成功记录也不代表可以马上执行，仍需检查是否存在其他持有者与未决外部结果。
+
+## 局限与取舍
+
+监控组的积压、最老待确认时间、重复投递次数和异常消息。裁剪流之前要评估各消费组的未处理数据，不能只看当前长度。对反复失败的条目保留原始引用和失败原因，转入受控的人工处理或死信流程。
+
+[接管命令文档](https://redis.io/docs/latest/commands/xautoclaim/)给出了游标、空闲阈值与返回格式。
+
+## 后续演进
+
+接着阅读[公平调度](/technology/fair-scheduler/)与[用量核对](/technology/usage-meter/)，把队列确认和结算分开验证。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么只用新消息读取模式可能留下一批永远不再处理的任务？</strong></summary>
+
+曾经交给旧消费者的消息已经进入待确认列表。只读尚未分配的新条目无法恢复它们，必须另外处理已有待确认记录和失联消费者。
+
+</details>

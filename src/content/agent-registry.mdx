@@ -1,0 +1,73 @@
+---
+id: "agent-registry"
+name: "Agent Registry"
+cn: "Agent 注册中心与版本解析"
+org: "AWS"
+date: "2026-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "同一个 Agent 名称如何稳定指向本次运行的契约？"
+q: "运行已排队，管理员切换了默认版本，消费者应该加载哪一份？"
+intro: "区分目录检索、发布指针、不可变版本和运行实例，为历史任务保留可核对的执行依据。"
+related: ["release-bundle","agent-card","tool-market"]
+source: "https://aws.amazon.com/about-aws/whats-new/2026/08/aws-agent-registry-generally-available/"
+further: ["AWS Agent Registry 文档","https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+运营后台展示一个叫“售后助手”的 Agent。今天它使用第 7 版手册，明天换到第 8 版。队列里还有三百张旧工单。若 Worker 只收到助手名称，恢复时就会把新规则套到旧任务上。
+
+## 底层原理
+
+### 目录、版本与运行实例
+
+企业注册中心帮助团队查找能力、维护归属和治理发布。可以把稳定的 Agent 标识、所有者、用途、输入输出契约放在目录层。发布层用不可变版本引用工作流、提示模板、工具白名单、知识快照、可用模型集合和价格表。环境指针说明当前新请求应该选哪一版。
+
+运行实例记录本次解析出的具体版本。指针只在受理时解析一次，后续处理按已存版本取回契约。只记录一个展示名或者一个可随时改变的标签无法复原当时配置。本文以 AWS 的注册能力为时间节点，下面的版本模型是教学设计。
+
+## 业务场景
+
+### 从草稿到可运行版本
+
+发布前检查工具输入结构、所需权限、知识索引状态和最坏调用预算。先生成不可变版本，再用带期望版本的更新切换生产指针。若两个管理员分别从第 7 版发起不同发布，第二次提交不能悄悄覆盖第一次结果。
+
+A 门店第 7 版绑定知识 A7，新版绑定 A8。原任务继续按 A7 起草。若第 7 版因风险被停用，则按撤销策略中断或迁移，不应擅自切到第 8 版后继续执行已确认的动作。
+
+## 工程实践
+
+一个最小指针模型。版本列表事先通过审查，实际数据库更新应在同一条语句里比较旧版本。
+
+```ts
+let active=7;
+const published=new Set([7,8,9]);
+function promote(expected:number,next:number){
+ if(active!==expected||!published.has(next))return false;
+ active=next;
+ return true;
+}
+const run={rev:active};
+const a=promote(7,8),b=promote(7,9);
+console.log({a,b,existing:run.rev,incoming:active});
+```
+
+<ExampleOutput topic="agent-registry" />
+
+第一位管理员成功，第二位要重新读取当前配置。正在排队的任务仍用第 7 版，后来的请求选第 8 版。发现旧契约缺失时停止并告警，不能静默回退最新版本。
+
+## 局限与取舍
+
+注册中心不负责证明实时健康。目录可用、版本已发布和依赖此刻可运行是三个条件。保留发布者、变更原因、兼容性验证和回滚目标，停止清理仍被在途任务引用的依赖。
+
+## 后续演进
+
+查看[组合发布快照](/technology/release-bundle/)和[工具市场](/technology/tool-market/)，学习如何管理一个 Agent 的外部依赖。
+
+<details className="review">
+<summary><small>想一想</small><strong>已经支持按名称搜索 Agent，为什么还要独立的运行解析接口？</strong></summary>
+
+搜索结果可能经过缓存、分页和相关性排序。运行解析必须在明确租户、环境和权限下唯一确定版本，并保留可审计的结果。
+
+</details>

@@ -1,0 +1,72 @@
+---
+id: "gateway-routing"
+name: "Model Gateway"
+cn: "模型网关与多供应商路由"
+org: "Cloudflare"
+date: "2024-05"
+kind: "工程实践"
+category: "工程系统"
+headline: "先排除不合格的模型，再比较延迟与成本。"
+q: "主模型不可用，备用模型更贵且能力不同，能自动切换吗？"
+intro: "统一调用契约，按照能力、区域、剩余时间和预算选路，区分执行尝试与对客收费。"
+related: ["ai-gateway","budget-ledger","usage-meter"]
+source: "https://blog.cloudflare.com/ai-gateway-is-generally-available/"
+further: ["Redis 限流","https://redis.io/docs/latest/develop/use-cases/rate-limiter/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+主模型平时生成一份处理建议大约用 8 点，备用方案要 10 点。主模型出现排队时，运营希望自动切换。可是某些备用模型不支持结构化工具调用，还有些并不满足门店的数据处理要求。
+
+## 底层原理
+
+### 先执行硬约束，再按代价排序
+
+AI 网关可以集中治理模型调用、观察耗时和用量。企业实现通常将具体供应商封装成适配器，统一请求编号、消息、输出结构、超时、结束原因和用量字段。统一接口并不会消除上下文长度、工具参数与错误语义的差异，因此还需要可查询的能力表。
+
+先按租户允许列表、处理区域、输入形态与所需工具筛选。根据剩余时间、故障域、健康状态和本次可用额度继续过滤。只有通过硬条件的候选，才按预测时延、质量与成本排序。两个名称不同的模型若共用同一故障域，切换的收益可能很小。
+
+## 业务场景
+
+### 一次运行可以包含多次尝试
+
+为同一业务运行保留 runId，每次实际请求另分配 attemptId。主模型在发出请求前已被健康检查排除，直接走备用即可。本例的 10 点属于这种情况。如果主模型已接受请求，超时不代表没有产生用量。再次调用前必须核对剩余预算并单独保存两次尝试。
+
+流式回答已经对客户输出一半时，不能把另一份回答直接接在后面。可以让前端展示明确的中断状态，再从可核验的结构化步骤重启。存在外部操作的节点更要先核实原结果。
+
+## 工程实践
+
+下面按能力与最坏费用过滤，优先选择已验证可用的主路。示例价格只用于教学。
+
+```ts
+function route(primary:boolean,hold:number){
+ const models=[
+  {id:"main",tools:true,healthy:primary,max:10},
+  {id:"cheap",tools:false,healthy:true,max:4},
+  {id:"backup",tools:true,healthy:true,max:12}
+ ];
+ return models.find(m=>m.tools&&m.healthy&&m.max<=hold)?.id??"defer";
+}
+console.log([route(true,12),route(false,12),route(false,10)]);
+```
+
+<ExampleOutput topic="gateway-routing" />
+
+主路不可用时，便宜模型因不支持工具被跳过。若仅剩 10 点，即使备用的典型费用恰好是 10 点，按最坏上限仍要延后或重新协商输出长度。
+
+## 局限与取舍
+
+健康数据可能滞后。通过小规模探测与渐进放量避免恢复时集中冲击。按模型、区域与故障原因拆解首字延迟、完成时间、有效成功率与每次解决成本。
+
+## 后续演进
+
+阅读[用量计费](/technology/usage-meter/)计算两种费率，再用[额度账本](/technology/budget-ledger/)验证是否允许切换。
+
+<details className="review">
+<summary><small>想一想</small><strong>把每层重试次数都设置为两次有什么风险？</strong></summary>
+
+若代理、网关和 SDK 各自重试，最坏调用次数会相乘。统一传递截止时间与总尝试预算，由明确的一层做主要重试决策。
+
+</details>

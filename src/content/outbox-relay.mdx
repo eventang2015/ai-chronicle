@@ -1,0 +1,73 @@
+---
+id: "outbox-relay"
+name: "Outbox Relay"
+cn: "可靠投递与发件箱转发"
+org: "AWS"
+date: "2023-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "接受了一张工单，如何让它不会静默消失？"
+q: "数据库提交成功而队列不可用时，API 还能返回已受理吗？"
+intro: "拆分数据库提交、消息发布、投递确认和业务完成，设计转发器、补发和对账路径。"
+related: ["task-outbox","redis-streams","pg-claims"]
+source: "https://aws.amazon.com/blogs/compute/implementing-the-transactional-outbox-pattern-with-amazon-eventbridge-pipes/"
+further: ["node-postgres 事务","https://node-postgres.com/features/transactions"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+API 保存工单后准备发送消息，Redis 暂时不可用。若接口报错，客户端可能重复提交。如果先发消息再写数据库，消费者又可能早于原始事务到达。问题在于两个独立系统之间缺少共同的本地提交点。
+
+## 底层原理
+
+### 一次提交保存三件事
+
+接受请求时用租户和业务请求号创建运行记录，按条件预占预算，再写一条 outbox 待发记录。任一步失败全部回滚。成功后客户端查询运行编号就能看到已受理状态。重复请求必须核对主体、工单和关键参数，同一编号对应不同意图需要返回冲突。
+
+转发器分批读取未发布记录，将运行标识交给队列，得到成功答复后标记已发布。远程发送期间不要持有长数据库事务。多转发器可以先用短事务领取批次。领取后失联时由超时流程接管。
+
+## 业务场景
+
+### 发布以后还有两个故障窗口
+
+第一种是队列已经保存消息，转发器尚未记录成功就崩溃。恢复时可能再发一次，消费者应按业务动作去重。第二种是队列曾经返回成功，却在故障切换或错误清理后不可再读。只看 sent 字段找不到这些失联任务。要定期对比业务运行的等待年龄、投递历史与消费进度。
+
+在平台示例中，只有一个起草动作，因此按租户和运行号去重足够。多节点流程还要增加节点与逻辑操作编号。不要把传输层重新分配的消息 ID 当成唯一收费依据。
+
+## 工程实践
+
+使用两个不同消息编号投递同一业务意图。另一个租户即使也用了相同运行号，仍应独立处理。
+
+```ts
+const messages=[
+ {mid:101,tenant:"A",run:"R1"},{mid:102,tenant:"A",run:"R1"},
+ {mid:103,tenant:"B",run:"R1"}
+];
+const seen=new Set<string>();
+console.log(messages.map(m=>{
+ const key=JSON.stringify([m.tenant,m.run,"draft"]);
+ if(seen.has(key))return "duplicate";
+ seen.add(key);return "process";
+}));
+```
+
+<ExampleOutput topic="outbox-relay" />
+
+第一条和第三条都应处理。内存集合无法跨重启保留，真实应用应把消费标识、结果和账本变化置于同一事务中。外部副作用仍要由接收方按业务号去重或核对。
+
+## 局限与取舍
+
+给转发器设置批次、退避、最大工作量和异常隔离，避免一条坏消息阻塞所有租户。已发布记录需要有归档策略。对账流程也必须服从原始幂等规则，避免补发成为重复收费来源。
+
+## 后续演进
+
+进入[Redis Streams](/technology/redis-streams/)观察已投递消息的状态，或回到[未知结果核对](/technology/task-outbox/)处理外部请求。
+
+<details className="review">
+<summary><small>想一想</small><strong>能否先把待发记录改成已发送，再投递到队列，借此减少重复？</strong></summary>
+
+若改完状态后进程退出，待办就会从普通扫描中消失。可以使用有截止时间的领取状态，但已发送应有明确的成功证据，并保留核对通路。
+
+</details>

@@ -1,0 +1,83 @@
+---
+id: "pg-claims"
+name: "PostgreSQL Job Queue"
+cn: "PostgreSQL 任务领取与并发控制"
+org: "PostgreSQL"
+date: "2016-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "数据库锁只保护这一小段事务，谁保护后续执行？"
+q: "多个 Worker 同时拉取待办任务，如何减少相互等待与重复提交？"
+intro: "从行锁、跳过已锁行、索引和租约看并发领取，区分领取顺序与完成顺序。"
+related: ["task-lease","fair-scheduler","outbox-relay"]
+source: "https://www.postgresql.org/docs/9.5/release-9-5.html"
+further: ["PostgreSQL SELECT","https://www.postgresql.org/docs/current/sql-select.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+有五个 Worker 都在找下一张待处理工单。若每个进程先执行普通查询，几乎同时读到最早的一行，再分别去更新，可能造成重复执行。把整个模型调用放在行锁内又会让其他执行者长时间等候。
+
+## 底层原理
+
+### 领取和执行使用不同的时间尺度
+
+PostgreSQL 的行锁可以让多个领取事务竞争同一行。使用 FOR UPDATE SKIP LOCKED 时，当前查询跳过无法立即取得行锁的候选，继续寻找其他就绪项。它适合多个消费者分配任务，结果却可能缺少暂时被锁的行，不能拿来统计完整账单。
+
+数据库事务内只做短操作。筛选可以执行的行、加锁、登记执行者、推进租约代次，再返回任务上下文。事务结束就释放行锁，随后执行远程任务。租约描述的是事务以外一段时间的责任归属。租约到期后由恢复流程核验原结果，再决定是否重新分配。
+
+## 业务场景
+
+### 一个可扩展的领取模板
+
+假设独立的 jobs 表已有就绪时间、状态、优先级、代次和租约字段，编号在表内唯一。下面是面向异步节点的扩展设计，教学程序的发件箱只做单批次转发。
+
+```sql
+WITH picked AS (
+  SELECT id FROM jobs
+  WHERE state = 'ready' AND ready_at <= now()
+  ORDER BY priority DESC, ready_at, id
+  FOR UPDATE SKIP LOCKED LIMIT 8
+)
+UPDATE jobs AS j
+SET state = 'running', worker_id = $1, epoch = j.epoch + 1,
+    lease_until = now() + interval '30 seconds'
+FROM picked WHERE j.id = picked.id
+RETURNING j.id, j.epoch, j.lease_until;
+```
+
+按数据分布评估只覆盖就绪行的部分索引。高优先级任务很多却大多未到时间时，排序优先和时间过滤优先的索引表现不同。使用真实比例的数据检查扫描行数和执行计划。
+
+## 工程实践
+
+下面演示同一时刻一次领取与一次提交判断。用集合代替已经被其他事务锁住的行。
+
+```ts
+const busy=new Set([1,3]);
+const batch=[1,2,3,4,5].filter(n=>!busy.has(n)).slice(0,2);
+function commit(epoch:number,now:number){
+ return epoch===8&&now<130;
+}
+console.log({batch,old:commit(7,121),current:commit(8,122),late:commit(8,130)});
+```
+
+<ExampleOutput topic="pg-claims" />
+
+这一批拿到了 2 和 4。进程恢复以后，即使目标行没有被锁住，代次过期或超时仍然不能提交。真实提交要用数据库条件更新，同时核对状态和返回行数。
+
+## 局限与取舍
+
+跳过被锁行会打破严格先后顺序，持续有高优先级任务时低优先级队列可能饥饿。需要监测最老等待时间，控制批次大小。若要求某张工单内部严格有序，用业务版本和前置条件额外约束。
+
+## 后续演进
+
+对照[工作租约](/technology/task-lease/)理解旧进程隔离，结合[公平调度](/technology/fair-scheduler/)处理跨租户竞争。
+
+<details className="review">
+<summary><small>想一想</small><strong>既然消息队列也能分配任务，数据库领取还有什么用途？</strong></summary>
+
+给转发器领取待发记录、处理延期任务或修复积压都可以使用数据库队列。要给每个阶段指定一个明确的调度来源，避免数据库轮询与消息推送同时独立启动相同工作。
+
+</details>

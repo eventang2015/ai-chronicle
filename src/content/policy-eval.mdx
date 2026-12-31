@@ -1,0 +1,70 @@
+---
+id: "policy-eval"
+name: "Zanzibar"
+cn: "权限体系与运行时授权"
+org: "Google"
+date: "2019-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "从谁能启动，到谁能读取哪张工单。"
+q: "客服可以调用订单工具，是否就能查询所有门店订单？"
+intro: "组合角色、属性和对象关系，理解授权时效、资源归属与排队期间撤权。"
+related: ["tool-policy","tenant-rls","tool-market"]
+source: "https://research.google/pubs/zanzibar-googles-consistent-global-authorization-system/"
+further: ["行级策略","https://www.postgresql.org/docs/current/ddl-rowsecurity.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服 u1 已经获得“使用售后助手”的角色。主管把他从门店 A 调到另一家门店时，旧队列里还压着十张任务。启动时通过的检查，能否一直代表接下来几小时的读取权限？
+
+## 底层原理
+
+### 不同问题需要不同的授权依据
+
+基于角色的访问控制适合表达“客服可以起草、主管可以批准”。属性条件可以约束租户、所在区域、资源等级与操作金额。对象关系适合表达“这张工单属于用户管理的门店”“此人是该团队成员”。Zanzibar 提供了大规模关系授权与一致性方面的研究案例。
+
+平台可以将决策输入整理成主体、动作、资源和环境。检查当前身份在同一租户下仍有效，再判断角色与具体资源关系，最后结合工具安装范围、Agent 被授予的能力和本次委托内容。可执行集合取交集，明确拒绝应优先于宽泛允许。
+
+## 业务场景
+
+### 排队改变了授权检查的时机
+
+提交阶段验证能否创建任务。Worker 真正读工单、取知识、调用工具时重新检查。用户请求查看已存结果时也要确认访问资格。队列只传可定位运行的标识，服务端重新加载主体与资源，不能将消息中的旧角色直接当成当前事实。
+
+如果成员已被移除，案例停止生成并释放本次未消费的预占。若外部收费已经发生，则分别核对真实消耗和能否继续向用户交付内容。不要用授权拒绝覆盖已经存在的成本记录。
+
+## 工程实践
+
+下面使用简化的直接关系。两位客服角色相同，只有仍在岗且拥有当前工单的主体可以读取。
+
+```ts
+type Subject={tenant:string;user:string;enabled:boolean;role:string};
+const ticket={tenant:"A",owner:"u1"};
+function allow(s:Subject){
+ return s.enabled&&s.tenant===ticket.tenant&&s.role==="support"&&s.user===ticket.owner;
+}
+const a={tenant:"A",user:"u1",enabled:true,role:"support"};
+console.log([allow(a),allow({...a,user:"u2"}),allow({...a,tenant:"B"}),allow({...a,enabled:false})]);
+```
+
+<ExampleOutput topic="policy-eval" />
+
+后三次依次因为资源关系不符、租户不符、资格失效被拒绝。生产中还要对具体动作授权，允许读取并不会自动允许退款或修改地址。
+
+## 局限与取舍
+
+授权缓存要考虑策略版本和关系变更。对敏感读取，如果无法确定决策足够新，应暂停操作。记录决策编号、动作、资源引用和原因，避免为审计保存整份客户资料。
+
+## 后续演进
+
+结合[工具授权](/technology/tool-policy/)与[多租户知识库](/technology/knowledge-service/)检查一次完整读取，在[实验室](/platform/)尝试排队期间撤权。
+
+<details className="review">
+<summary><small>想一想</small><strong>服务账号本身有读取所有工单的能力，为什么还需要用户授权？</strong></summary>
+
+服务账号描述运行基础设施的身份，用户授权描述这次业务请求的范围。执行服务要以当前委托为上限，并记录谁提出请求、哪个 Agent 代为执行。
+
+</details>

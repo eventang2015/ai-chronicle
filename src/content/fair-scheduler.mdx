@@ -1,0 +1,76 @@
+---
+id: "fair-scheduler"
+name: "Tenant Fairness"
+cn: "多租户公平调度与背压"
+org: "AWS"
+date: "2025-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "大客户的批量任务不能耗尽所有在线容量。"
+q: "一家门店瞬间提交十万件批处理，如何保护别家的交互请求？"
+intro: "用分租户队列、轮转、并发额度和成本估计约束排队，分辨吞吐、等待与公平。"
+related: ["bulkhead","pg-claims","gateway-routing"]
+source: "https://aws.amazon.com/about-aws/whats-new/2025/07/amazon-sqs-introduces-fair/"
+further: ["Redis 限流模式","https://redis.io/docs/latest/develop/use-cases/rate-limiter/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+门店 A 在凌晨批量生成历史售后摘要，门店 B 此时只提交了两张在线咨询。若所有任务进入同一先进先出队列，即使平台总吞吐很高，B 的客户也可能长时间得不到回应。
+
+## 底层原理
+
+### 请求数相同，资源消耗仍可能差很多
+
+入口限流控制新任务进入的速度，调度器决定下一份执行资源分配给谁，并发额度限制同时占用的槽位。三者缺一不可。排队等待和实际推理时长也要分开观察。Amazon SQS 的公平队列提供了多租户积压治理的产品案例，这里用一个简化算法解释调度取舍。
+
+最基本的方式是按租户轮转，每一轮让有积压的租户获得机会。若不同任务长度相差很大，可使用差额轮转。每轮给租户累加一份可用成本额度，从队头取出不超过余额的任务。大任务暂时放不下时，额度累积到下一轮。空闲队列要重置或限制累积，避免长期空闲后突然占满资源。
+
+## 业务场景
+
+### 如何与真实队列配合
+
+按在线和批量区分服务等级，为交互任务预留容量。调度器按租户检查剩余并发、估算输入和最大输出、当前供应商额度，再把获准执行的运行号投递到工作队列。消费组本身不会自动执行租户权重。
+
+Redis 可以维护短时并发计数与限流窗口，条件检查和更新需要原子执行。持有者崩溃时要有失效和核对逻辑。真正的收费余额仍在持久账本中，不能拿某一分钟的流量额度当付费余额。
+
+## 工程实践
+
+两家门店每轮各获 3 个工作量单位。A 的每张单要 4 个单位，B 的每张单只要 1 个。
+
+```ts
+const queues=[[4,4],[1,1,1,1]],credit=[0,0];
+const order:string[]=[];
+for(let round=1;round<=3;round++){
+ queues.forEach((q,i)=>{
+  credit[i]+=3;
+  while(q.length&&q[0]<=credit[i]){
+    credit[i]-=q.shift()!;
+    order.push((i?"B":"A")+round);
+  }
+  if(!q.length)credit[i]=0;
+ });
+}
+console.log(order);
+```
+
+<ExampleOutput topic="fair-scheduler" />
+
+第一轮 B 先处理三张，第二轮 A 和 B 各处理一张，第三轮 A 完成第二张。任务数不同，并不直接表示调度不公平，要对照所分配的工作量。
+
+## 局限与取舍
+
+预估成本可能偏离实际，应按真实用量校正后续权重。队头一个超大任务也可能阻塞同租户的短任务，可以划分大小队列。没有合理上限的重试会绕回入口制造新压力，重试仍应计入原租户预算。
+
+## 后续演进
+
+继续看[并发隔离](/technology/bulkhead/)与[额度预占](/technology/budget-ledger/)，区分计算资源与计费余额。
+
+<details className="review">
+<summary><small>想一想</small><strong>什么时候应该拒绝新任务，而不是继续排队？</strong></summary>
+
+当最老等待时间和预计处理时间已经超过任务期限，继续接收只会放大积压。按服务等级选择明确拒绝、降低处理规格或转为稍后执行，并让客户端知道当前状态。
+
+</details>

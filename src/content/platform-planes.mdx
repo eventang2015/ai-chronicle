@@ -1,0 +1,69 @@
+---
+id: "platform-planes"
+name: "Agent Platform"
+cn: "企业 Agent 平台全景与系统分层"
+org: "AWS · SaaS 架构实践"
+date: "2022-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "从一笔请求看清谁管理配置、谁执行业务、谁承担成本。"
+q: "十个业务团队各写一个聊天接口，什么时候需要建设统一平台？"
+intro: "区分控制面、执行面和运营数据，沿工单请求识别同步边界、状态归属与可分拆模块。"
+related: ["tenant-placement","nest-platform","run-engine"]
+source: "https://docs.aws.amazon.com/whitepapers/latest/saas-architecture-fundamentals/control-plane-vs.-application-plane.html"
+further: ["SaaS 架构基础","https://docs.aws.amazon.com/whitepapers/latest/saas-architecture-fundamentals/saas-architecture-fundamentals.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+给客服团队做一个助手，最初只需要查手册、拼提示、调用模型。第二家门店接入后，模型一样，手册和数据范围不同。第三家购买独立额度，还要求能解释某张工单为什么扣了 8 点。此时各团队自己拼接接口，往往会重复实现权限、版本和结算。
+
+## 底层原理
+
+### 先画清两条路径
+
+控制面管理租户开通、Agent 发布、工具安装、知识版本和计价配置。它的输出是一份可引用的运行契约。执行面承接每一次调用，负责验证当前主体、解析契约、预占、排队、执行和记录终态。运营侧再从事件、账本和追踪中回答“慢在哪里、钱花在哪、哪些需要补偿”。这里沿用 SaaS 的平面划分，具体模块是本案例的设计。
+
+两条路径的故障影响不同。发布台暂时不可用，已有任务可以继续使用已经验证的版本。但权限状态无法核实时，不能把旧发布包当作永久放行依据。预先区分允许读取的历史配置和必须实时判断的条件，决定哪些依赖可以短时失效。
+
+## 业务场景
+
+### 一张售后单经过哪些组件
+
+门店 A 的客服 u1 请求为 T1 起草处理建议。NestJS 服务验证身份与工单归属，解析售后助手第 7 版。在 PostgreSQL 的一次提交中写入运行记录、预占 12 点、登记待发消息。此时 API 可以返回运行编号，用户轮询状态或订阅事件。
+
+转发器把编号送入 Redis Streams。Worker 从数据库读回任务，检查当前权限、取知识证据、执行只读工具、选择模型。用量与结果提交之后才确认队列消息。数据库保存可恢复事实，队列加快交付，缓存可以重建。先用模块化单体和独立 Worker 进程即可，等负载与发布节奏确实不同再拆服务。
+
+## 工程实践
+
+先用一段判定函数说明什么叫“已受理”。队列短时不可用时，已提交的发件箱仍能提供恢复依据。
+
+```ts
+function accepted(run:boolean,hold:boolean,event:boolean,queueReady:boolean){
+ if(!run||!hold||!event)return "not-accepted";
+ return queueReady?"queued-for-dispatch":"waiting-relay";
+}
+console.log([accepted(true,true,true,false),accepted(true,true,false,true),
+ accepted(true,true,true,true)]);
+```
+
+<ExampleOutput topic="platform-planes" />
+
+第一种有持久化意图，第二种缺少恢复来源。三个布尔值用于分析故障，正常实现用同一事务消除部分提交。最后一种只代表具备投递条件，用户尚未获得模型结果。
+
+## 局限与取舍
+
+异步接口引入状态查询与积压处理。若队列持续不可用，要根据最老待发时间限制新任务，避免预占长期无法释放。简单的只读问答可走短同步路径，但仍要使用相同的租户、策略与计量契约。
+
+## 后续演进
+
+沿[多租户部署](/technology/tenant-placement/)确定数据位置，或直接到[平台实验室](/platform/)观察一次完整请求。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么平台初期不必把每个能力都做成独立微服务？</strong></summary>
+
+独立服务需要网络调用、发布、追踪和失败处理。先按事实归属划分模块，保留本地事务边界。确需独立扩缩容、隔离或单独交付时再抽出对应能力。
+
+</details>
