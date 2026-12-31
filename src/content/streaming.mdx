@@ -1,0 +1,73 @@
+---
+id: "streaming"
+name: "Streaming ASR"
+cn: "流式转写与增量提交"
+org: "Macháček 等"
+date: "2023-07"
+kind: "研究论文"
+category: "多模态"
+headline: "分开显示正在变化的字幕与已确认文本。"
+q: "三次识别同一句话，怎样让下游只收到一次稳定前缀？"
+intro: "重叠音窗允许模型修订句尾，也会引入重复。用相邻结果的一致部分推进游标，给跨窗修订留出空间。"
+related: ["asr","turn-taking","voice-agent"]
+source: "https://arxiv.org/abs/2307.14743"
+further: ["Whisper","https://arxiv.org/abs/2212.04356"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+屏幕上的字幕先显示“设备 E7”，随后改成“设备 E17”，最后补上“又出现了”。若服务把每次结果都追加到聊天记录，同一段话会出现三次，工具也可能拿着半个编号发起查询。
+
+## 底层原理
+
+### 计算窗口和业务提交点分开推进
+
+离线识别模型获得完整片段后才解码。把它封装成流式服务时，可以每隔一小段时间重跑最近的音频。重叠带来重复计算，却给句尾补足了上下文。Whisper Streaming 使用局部一致性策略，比较连续多次结果，把稳定的部分向前提交。
+
+以相邻两次为例，在已经对齐的未提交区间里找最长公共前缀。提交之后，只向消费者发新增片段。原始字幕仍允许修订后缀。更新过于频繁会加重推理负担，更新太慢则增加确认延迟。两次相同也只能说明当前输出稳定，不能证明听写正确。
+
+## 业务场景
+
+为每次音频采集记录会话、轮次、块序号和音频时间。一个消费者负责临时字幕，另一个只消费带版本的提交事件。若后续结果推翻已提交前缀，发显式更正，重做依赖旧文本的检索。用户说“我刚才讲反了”属于新的业务输入，需要重新核对意图。
+
+## 工程实践
+
+下面输入来自同一个起点，字符已经规范化。滚动窗口真正裁掉音频前缀以后，要先按时间戳对齐，再使用相同逻辑。
+
+```ts
+let previous="",sent="";
+function accept(hyp:string){
+  if(!hyp.startsWith(sent)) return "revision";
+  let common="";
+  for(const c of hyp){
+    if(!previous.startsWith(common+c)) break;
+    common+=c;
+  }
+  const delta=common.slice(sent.length);
+  sent=common;
+  previous=hyp;
+  return delta;
+}
+console.log(["设备E7","设备E17","设备E17报警","设备E17报警","设备E71"].map(accept));
+```
+
+<ExampleOutput topic="streaming" />
+
+第一次只缓存。第二次发出“设备E”，第三次补“17”。第四次提交“报警”，第五次报告需要更正。即便前缀已经稳定，设备字段也要完整并通过确认才能用于派单。
+
+## 局限与取舍
+
+示例遇到更正后应由调用方停止该轮并重建状态。流结束时如果还有未确认尾巴，要处理最终解码或要求复述。线上按音频时间测量从发音结束到文字稳定的延迟，另算修订率与重复提交率。
+
+## 后续演进
+
+读[轮次判断](/technology/turn-taking/)理解为什么稳定字幕还不足以判断发言结束，再看[实时语音 Agent](/technology/voice-agent/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>用最后两个识别结果的字符串交集可以吗？</strong></summary>
+
+交集会丢失顺序，也不能处理重复词。前缀比较必须基于同一个音频起点，跨窗时还要结合时间和已确认位置，防止说了两次的词被误删。
+
+</details>

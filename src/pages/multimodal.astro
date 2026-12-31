@@ -1,0 +1,83 @@
+---
+import Layout from "../components/Layout.astro";
+import { MultimodalLab } from "../components/MultimodalLab";
+import { Code } from "astro:components";
+import engine from "../multimodal.ts?raw";
+---
+
+<Layout
+  title="多模态工程实验室"
+  desc="用虚构报修工单观察抽帧遗漏、图文冲突、多模态检索与语音打断。"
+  page="lab"
+>
+  <section class="wrap inner mm">
+    <div class="eyebrow">MULTIMODAL　/　FIELD LAB</div>
+    <h1>多模态工程实验室</h1>
+    <p>
+      客户说打印机屏幕闪了一下。给你一张模糊的照片和 6
+      秒录像，能找到对应的手册条目吗？调整抽帧间隔，再看看客户改口后系统该怎么回应。所有读数与语音事件均为模拟，无需上传文件或开启麦克风。
+    </p>
+    <nav class="mm-links" aria-label="多模态实验导航">
+      <a href="/paths/#multimodal">学习路线 ↗</a>
+      <a href="#interrupt">语音打断 ↓</a>
+      <a href="#guide">实验指南 ↓</a>
+      <a href="#source">TypeScript ↓</a>
+    </nav>
+    <MultimodalLab client:load />
+    <article>
+      <h2 id="guide">一次只改变一个条件</h2>
+      <ol>
+        <li>
+          <strong>检查采样。</strong>选「抽帧遗漏」。原片在第 2.25 秒显示
+          E17，点「跳到最近采样帧」却只能看到待机画面。保持间隔 1000
+          毫秒，把偏移调到 300 毫秒，系统就能看到第 2.30
+          秒。拖动原片游标只改变预览，采样网格才决定系统能看到什么。
+        </li>
+        <li>
+          <strong>检查冲突。</strong>
+          选「读数冲突」。照片和视频指向不同代码。把间隔调成 1000
+          毫秒、偏移调成零，系统又能给出 E71
+          的条目。此时关键反例被漏掉了。恢复高频采样，就能看见为什么拿到引用仍可能选错条目。
+        </li>
+        <li>
+          <strong>检查版本。</strong>选「手册过期」。即使照片和录像一致，P9
+          的手册与 P8
+          旧版也不能支持结论。重新启用有效手册，对照文本与视觉名次。每路先计算 1
+          / (10 + 名次)，缺席计零，再相加得到融合分数。最终还要求故障码相同。
+        </li>
+        <li>
+          <strong>检查取消。</strong>关闭两项语音保护。第 210
+          毫秒已经入队的旧片段和第 370
+          毫秒才到达的旧片段都会播出。逐一恢复两项保护，观察它们分别挡住了哪一段。
+        </li>
+      </ol>
+      <h2>怎样理解实验边界？</h2>
+      <p>
+        录像用 50 毫秒为一格，报警从 2250 毫秒开始，2550
+        毫秒结束且不含终点。假设所有抽到的报警帧都读对，报修单上的 P8
+        已经核实。照片读数、候选排名和虚构手册条目由程序给定。演示计算实际采样位置、按页去重的排名融合、代码核对与证据冲突。真实系统还需处理清晰度、原片时间戳、权限与拍摄来源。
+      </p>
+      <p>
+        语音实验独立于手册查询。打断时总会停止当前声音，模拟播放器从第 500
+        毫秒起每 160
+        毫秒取一块。这里没有设备延迟、音频合成或真实播放。生产系统还应在出队时复查轮次，并按实际播放进度截断历史。详见
+        <a href="/technology/voice-agent/">语音 Agent 的打断恢复</a>。
+      </p>
+      <h2 id="source">用 TypeScript 重放工单</h2>
+      <p>
+        使用 Node.js 26
+        在仓库根目录运行。命令行与页面共用同一份计算逻辑，不下载模型，也不调用识别服务。
+      </p>
+      <Code
+        lang="bash"
+        code={
+          "npm run demo:multimodal\nnode --test scripts/multimodal.test.mjs"
+        }
+      />
+      <details>
+        <summary>multimodal.ts · 抽帧、证据排序与语音队列</summary>
+        <Code lang="ts" code={engine} />
+      </details>
+    </article>
+  </section>
+</Layout>

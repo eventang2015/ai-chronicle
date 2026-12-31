@@ -29,6 +29,7 @@ const llmops = paths.find(r=>r.id==="llmops")?.steps.some(([id])=>id===t.id);
 const security = paths.find(r=>r.id==="security")?.steps.some(([id])=>id===t.id);
 const capacity = paths.find(r=>r.id==="capacity")?.steps.some(([id])=>id===t.id);
 const training = paths.find(r=>r.id==="training")?.steps.some(([id])=>id===t.id);
+const multimodal = paths.find(r=>r.id==="multimodal")?.steps.some(([id])=>id===t.id);
 const experiment = labFor(t.id);
 const Content = doc.Content;
 const sections = [
@@ -74,6 +75,7 @@ const sections = [
         {security && <a class="sim-cta" href="/security/">AI 安全实验室 · 检查报销送审流程 ↗</a>}
         {capacity && <a class="sim-cta" href="/capacity/">GPU 容量实验室 · 计算显存与并发 ↗</a>}
         {training && <a class="sim-cta" href="/training/">训练实验室 · 对照 RAG 与微调 ↗</a>}
+        {multimodal && <a class="sim-cta" href="/multimodal/">多模态实验室 · 视频取证与语音打断 ↗</a>}
         <Content />
 
         <section class="sources" id="source">

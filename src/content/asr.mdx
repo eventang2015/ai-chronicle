@@ -1,0 +1,74 @@
+---
+id: "asr"
+name: "Whisper · ASR"
+cn: "语音识别与关键字段纠错"
+org: "Radford 等"
+date: "2022-12"
+kind: "研究论文"
+category: "多模态"
+headline: "听清一句话，也可能听错一个编号。"
+q: "客服转写整体很准，为什么还是派错设备？"
+intro: "从 PCM 波形、时频特征讲到序列解码。用编辑距离和关键字段准确率分别衡量听写质量与业务影响。"
+related: ["streaming","tts","voice-agent"]
+source: "https://arxiv.org/abs/2212.04356"
+further: ["Whisper Streaming","https://arxiv.org/abs/2307.14743"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+用户说“打印机报 E 一七”，转写却成了“打印机报 E 七一”。如果整通对话有几百个字，这两个错误对总分影响很小，但手册查询会落在完全不同的条目。自动语音识别（ASR）需要从信号和业务两端排查。
+
+## 底层原理
+
+### 从连续波形到文字
+
+线性 PCM 用一串样本描述振幅。16 kHz、单声道、16 位音频每秒约 32000 字节。把 25 毫秒作为分析窗，对应 400 个样本。每次只前进 10 毫秒，邻窗重叠可以追踪短促的发音变化。对每窗做短时傅里叶变换，汇总各频带的能量，经过梅尔滤波与对数压缩，便得到随时间变化的特征图。
+
+Whisper 一类编码器解码器模型将声学特征编码为序列，解码器结合先前文字和声音上下文预测下一个标记。语言上下文能补全常用词，也可能把罕见的零件编号改成更常见的表达。静音、背景播报与业务黑话都需要专门评估。
+
+## 业务场景
+
+把“E 幺七”“E 一七”和“E17”映射到相同的规范形式，但同时保留原文与时间范围。不确定时让用户逐位复述或拍屏。候选词表只在对应设备范围内启用，防止总把合法的新码强改成旧词。
+
+中文可用字符错误率 CER。将转写变成参考文本所需的最少替换、删除、插入次数相加，除以参考长度。动态规划矩阵的一格代表两个前缀之间的最小编辑代价。
+
+## 工程实践
+
+用一行缓存上一行。演示输入已完成大小写和空格归一，参考为空的片段单独统计误报。
+
+```ts
+function cer(ref:string,hyp:string){
+  const a=[...ref],b=[...hyp];
+  if(!a.length) return null;
+  let row=Array.from({length:b.length+1},(_,i)=>i);
+  for(const [i,c] of a.entries()){
+    const next=[i+1];
+    b.forEach((d,j)=>next.push(Math.min(row[j+1]+1,
+      next[j]+1,row[j]+Number(c!==d))));
+    row=next;
+  }
+  return row[b.length]/a.length;
+}
+console.log([cer("设备报E17","设备报E71"),cer("E17","E117"),cer("","嗯")]);
+```
+
+<ExampleOutput topic="asr" />
+
+前一对需要两次替换，后一对多插入一个字符，两组错误率都约为三分之一。空参考返回空值，不能把静音误识别按零错误处理。
+
+## 局限与取舍
+
+跨通话汇总时使用总编辑次数除以总参考字数，同时报告编号完全匹配、否定词保留和静音误报。按口音、噪声和设备分组，才能判断下一步应该修采集端还是解码端。
+
+## 后续演进
+
+接着看[流式转写](/technology/streaming/)如何限制未定稿内容，再到[实时语音 Agent](/technology/voice-agent/)检查改口后的状态。
+
+<details className="review">
+<summary><small>想一想</small><strong>上采样电话录音到 16 kHz，能恢复原本丢失的高频吗？</strong></summary>
+
+重采样可以适配输入格式，已经在采集时丢失的细节无法凭空恢复。要在真实电话链路上回放测试，并比较关键字段复述的收益。
+
+</details>

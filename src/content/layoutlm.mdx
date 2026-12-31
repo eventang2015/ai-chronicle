@@ -1,0 +1,72 @@
+---
+id: "layoutlm"
+name: "LayoutLM"
+cn: "二维版面与表格关联"
+org: "Xu 等"
+date: "2019-12"
+kind: "研究论文"
+category: "多模态"
+headline: "让故障码和正确的设备同行。"
+q: "识别出的每个字符都对，为什么报修单仍串到了隔壁设备？"
+intro: "将词、页码、位置和字段关系一起处理。用相对重叠和歧义拒绝规则，检验表格中的行列归属。"
+related: ["ocr","docling","donut"]
+source: "https://arxiv.org/abs/1912.13318"
+further: ["Donut","https://arxiv.org/abs/2111.15664"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一张维修清单有两台打印机。第一行 P8 对应 E17，第二行 P9 对应 E71。OCR 将两列分别拼接，结果是“P8 P9 E17 E71”。现在搜索离 E17 最近的机型，反而得到 P9。
+
+## 底层原理
+
+### 版面也是输入
+
+LayoutLM 的一个关键思路是把 OCR 词框的二维位置和文字一起交给 Transformer。先将不同尺寸页面上的坐标归一到统一刻度，再编码左右边界、上下边界和宽高。结合序列位置和文字嵌入，模型可以学习“金额经常出现在标签右侧”“表头约束下方一列”等规律。
+
+给每个词标上字段类型只能回答哪里有机型和故障码。多条记录还需要关系抽取，或者先恢复表格结构，再将字段绑定到行。跨页表格应保留页码与重复表头，单页归一坐标不能直接在不同页之间比较。
+
+## 业务场景
+
+固定模板可以先用确定性规则建立基线。对矫正过倾斜的同页文本框，先限定横向列范围，再用纵向交集长度除以较矮框的高度。两个框完全上下错开时得零。用较矮框作分母，可以容忍大字号标签包住小字号数值。
+
+若一个纵向合并单元格同时覆盖两行，两个得分可能都是满分。这是关联存在歧义的信号。需要回查合并关系或请求复核，不能靠数组里的先后顺序裁决。
+
+## 工程实践
+
+给定机型所在的两个行带，演示普通文本框与跨行文本框。生产还需先按页、列和表格分区。
+
+```ts
+type Band=[number,number];
+const rows:Band[]=[[10,30],[32,52]];
+function bind([a,b]:Band){
+  if(b<=a) return "invalid";
+  const hits=rows.map(([u,v],i)=>({
+    id:["P8","P9"][i],
+    score:Math.max(0,Math.min(v,b)-Math.max(u,a))/Math.min(v-u,b-a)
+  })).filter(x=>x.score>=0.7);
+  return hits.length===1?hits[0].id:"review";
+}
+console.log([bind([14,27]),bind([11,52]),bind([34,48])]);
+```
+
+<ExampleOutput topic="layoutlm" />
+
+中间这个框与两行高度重叠，进入复核。阈值 0.7 只是演示值，应基于实际模板调节，并观察错绑率与送审量。
+
+## 局限与取舍
+
+斜拍、弯曲、跨行备注会破坏水平行带假设。若换模板后性能骤降，按供应商和版式留出测试集，比较规则、版面模型与人工三组，避免同一模板的复印件散落在训练集和测试集。
+
+## 后续演进
+
+到[企业文档解析](/technology/docling/)了解如何保留表头，再看[整页视觉检索](/technology/colpali/)为什么仍可能拼错行。
+
+<details className="review">
+<summary><small>想一想</small><strong>把页面旋转以后还能使用旧框吗？</strong></summary>
+
+需要对文字和坐标应用相同的几何变换，映射四个角后重新求边界。保留逆变换，才能让审核人员在原始扫描件上找到正确位置。
+
+</details>

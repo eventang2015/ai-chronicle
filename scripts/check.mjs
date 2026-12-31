@@ -49,6 +49,9 @@ for (const file of fs
     "related",
   ])
     assert(doc[key]?.length, file + ": " + key);
+  for (const url of [source, doc.further?.[1]].filter(Boolean)) {
+    assert(!/\b(undefined|null)\b/.test(url), file + ": invalid reference " + url);
+  }
   const parts = body.split(/^## /m).slice(1);
   assert.deepEqual(
     parts.map((p) => p.split("\n")[0]),

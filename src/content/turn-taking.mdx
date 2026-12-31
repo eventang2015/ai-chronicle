@@ -1,0 +1,66 @@
+---
+id: "turn-taking"
+name: "Voice Activity Projection"
+cn: "语音活动与轮次判断"
+org: "Ekstedt 与 Skantze"
+date: "2022-05"
+kind: "研究论文"
+category: "多模态"
+headline: "客户停顿时，系统该等还是该接话？"
+q: "客户说完“故障码是”停顿找照片，助手为什么开始抢答？"
+intro: "分清声音活动、轮次结束与用户插话。用一条时间线量化静音阈值对错误截断和等待时间的影响。"
+related: ["asr","streaming","voice-agent"]
+source: "https://arxiv.org/abs/2205.09812"
+further: ["Moshi","https://arxiv.org/abs/2410.00037"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+用户说“故障码是……”后低头寻找照片，停了半秒。一个静音超时器认为轮到助手发言。客户刚开口念编号，助手也开始说话。这次故障即使每个字都识别正确，体验仍然很差。
+
+## 底层原理
+
+### 当前有没有声音，下一刻轮到谁
+
+语音活动检测（VAD）对短帧估计是否存在人声。常见实现使用不同的进入和退出阈值，配合连续帧计数减少状态抖动。起点前多保留一段环形缓冲，避免检测确认时吞掉第一个音节。扬声器回声可能触发误检，要结合回声消除和播放参考信号。
+
+端点判断要识别一次发言何时结束。轮次预测还要分辨“嗯”的附和、短暂思考和真正抢话。Voice Activity Projection 研究从对话历史预测双方未来时间段的活动模式，利用录音本身产生监督信号。线上也可以先用简单静音阈值做可解释基线。
+
+## 业务场景
+
+将转写语义作为补充证据。“编号是”后面缺少内容，可以延长等待。“就这些”后面可以较快回应。出现新声音时先降低音量或暂停播放，确认用户要接管后再终止旧轮。对噪声、咳嗽和附和保留恢复路径，等待也要设置上限。
+
+## 工程实践
+
+有三段已标注的人声。第一和第二段属于同一次发言，第二和第三段之间才是真正的交接。模拟从最后一帧结束开始计时。
+
+```ts
+function policy(wait:number){
+  const spans=[[0,610],[1090,1600],[2550,3000]];
+  const ends=spans.map(([,end],i)=>
+    end+wait<=(spans[i+1]?.[0]??Infinity)?end+wait:null);
+  return {ends,cut:ends[0]!==null,miss:ends[1]===null};
+}
+console.log([policy(300),policy(650),policy(1100)]);
+```
+
+<ExampleOutput topic="turn-taking" />
+
+300 毫秒会截断找照片的停顿，650 毫秒能在这个样本中区分两次间隔，1100 毫秒会把两个轮次连起来。最后一个端点假设录音后仍有足够静音。
+
+## 局限与取舍
+
+这里用完整时间线离线评价。在线系统只能观察已经到达的帧，不能使用未来语音来提前决策。标注真实结束点后，联合比较误截断率、漏交接率和末音到首音的分位数，按语言和环境切片。
+
+## 后续演进
+
+结合[流式转写](/technology/streaming/)区分文本稳定与发言结束，再进入[实时打断恢复](/technology/voice-agent/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>降低静音阈值一定能让用户更快得到有效回答吗？</strong></summary>
+
+误截断会引发重复提问和抢话。首音可能更快，完成整张工单却更慢。需要同时测量任务完成耗时、重说次数和用户打断率。
+
+</details>

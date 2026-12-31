@@ -1,0 +1,73 @@
+---
+id: "mm-eval"
+name: "POPE"
+cn: "多模态幻觉与端到端验收"
+org: "Li 等"
+date: "2023-05"
+kind: "研究论文"
+category: "多模态"
+headline: "让模型在看不清和不存在时做出不同判断。"
+q: "指标上涨是因为看对了证据，还是因为更敢猜了？"
+intro: "从目标存在性测试扩展到遮挡、错版手册和跨模态冲突。联合计算可回答覆盖、条件准确率与错误确认。"
+related: ["vlm","mm-rag","eval-data"]
+source: "https://arxiv.org/abs/2305.10355"
+further: ["Video-MME","https://arxiv.org/abs/2405.21075"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+评测集里大多数照片都出现了故障码，模型每次都说“看到了”，准确率竟然不错。可一遇到待机屏、反光和说明书插图，它也自信地报出同样的号码。要测量它是否真的用了视觉证据，就要让猜测在对照题中暴露出来。
+
+## 底层原理
+
+### 从物体存在性到工单可回答性
+
+POPE 用针对物体是否存在的提问研究视觉语言模型幻觉，负例可以随机选，也可以选常见物体或容易共现的物体。企业可借用这种构造对照的办法，保持问题与设备不变，替换唯一关键条件。
+
+第一张图清晰显示 E17，第二张同一位置是 E71，第三张是清晰的空白屏，第四张被纸遮挡。前三张都有可判定的答案，第四张应表示未知。把清晰的“不存在”和遮挡造成的“不知道”混成一类，会奖励无依据的否定。
+
+## 业务场景
+
+### 给每层设一个独立对照
+
+固定机型和时间区间，分别提供原视频、人工选好的清晰帧、正确文字和正确手册页。换清晰帧就变对，先看抽帧和清晰度。给正确文字才变对，检查 OCR。给正确页面仍解释错，检查表格行与回答生成。按工单分组留出测试集，避免同一段视频的相邻帧散布两边。
+
+发布报告至少包含可判定样本覆盖率、已答可判定题的正确率，以及不可判定题被强行回答的比例。三者分母不同。高风险错误另列，不能靠低风险题的平均分冲掉。
+
+## 工程实践
+
+用空值表示缺乏证据或主动弃答，用明确的字符串表示清晰空屏。分母为零时保留缺失状态。
+
+```ts
+type Verdict=string|null;
+const truth:Verdict[]=["E17","E71","none",null,null];
+const pred:Verdict[]=["E17",null,"none","E17",null];
+const known=truth.map((_,i)=>i).filter(i=>truth[i]!==null);
+const answered=known.filter(i=>pred[i]!==null);
+const risk=truth.filter((v,i)=>v===null&&pred[i]!==null);
+const ratio=(a:number,b:number)=>b?a/b:null;
+console.log({coverage:ratio(answered.length,known.length),
+  accuracy:ratio(answered.filter(i=>truth[i]===pred[i]).length,answered.length),
+  unsupported:ratio(risk.length,truth.length-known.length)});
+```
+
+<ExampleOutput topic="mm-eval" />
+
+已回答的可判定题全部正确，覆盖率却只有三分之二，两个不可判定样本还有一个被强答。只汇报条件准确率会掩盖风险。
+
+## 局限与取舍
+
+合成遮挡不能替代真实反光、噪声与口音。需要独立标注、分歧仲裁、困难样本分层和同题配对比较。样本量小时同时给出计数与不确定性。上线后收集授权范围内的失败原因，避免长期保存不必要的多媒体内容。
+
+## 后续演进
+
+继续阅读[评测数据集](/technology/eval-data/)和[多模态检索](/technology/mm-rag/)，将错误样本回放到对应组件。
+
+<details className="review">
+<summary><small>想一想</small><strong>把阈值调高，模型几乎从不犯错，可以上线吗？</strong></summary>
+
+先检查它是否把大量可答问题都推给人工。将漏答造成的额外处理时间和错误确认造成的业务损失分开估算，再决定允许自动回答的范围。
+
+</details>

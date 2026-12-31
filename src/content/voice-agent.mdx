@@ -1,0 +1,74 @@
+---
+id: "voice-agent"
+name: "Moshi · Voice Agent"
+cn: "实时语音 Agent 与打断恢复"
+org: "Défossez 等"
+date: "2024-09"
+kind: "研究论文"
+category: "多模态"
+headline: "用户改口后，旧回答不能继续播放。"
+q: "生成已取消，耳机里为什么还在播上一轮的语音？"
+intro: "对比级联与全双工语音架构。用轮次编号、音频队列和播放确认处理迟到分片及工具回执。"
+related: ["turn-taking","tts","gpt4o"]
+source: "https://arxiv.org/abs/2410.00037"
+further: ["Voice Activity Projection","https://arxiv.org/abs/2205.09812"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+助手正在读“您这台 P9……”，客户插话“是 P8”。服务端取消了旧请求，但已经进入网络和扬声器缓冲区的片段继续播放。随后旧的检索结果又到达，覆盖了正确的 P8 信息。实时交互要求在多个异步边界处理同一次改口。
+
+## 底层原理
+
+### 两种语音架构
+
+级联系统把语音识别、语言模型与工具、语音合成分开。好处是能检查每段文字和工具参数。代价是多个等待阶段，语气和重叠讲话也容易在纯文字接口丢失。Moshi 展示了另一种思路，利用音频编解码器将波形表示为离散序列，同时建模用户与系统的声音流，并引入与生成语音对齐的文本信息，支持边听边说。
+
+无论生成方式如何，服务仍要处理授权、排队、取消与回执。把首音拆成端点等待、必要检索、首个可朗读短句、合成首块和播放缓冲。阶段并行时按实际时间戳找关键路径，不能把重叠耗时重复相加。
+
+## 业务场景
+
+### 一次打断如何穿过整个系统
+
+确认用户接管时，先递增会话内的轮次号，停播并清空旧队列，再向上游发取消信号。检索、合成、网络接收和播放出队都校验轮次。历史只保留实际播放到的位置。晚到的查询结果可以丢弃，晚到的派单成功回执却必须按业务操作号入账并核对状态，防止重复派单。
+
+## 工程实践
+
+模拟客户端接收音频块。清空队列解决已经到达的旧数据，轮次检查解决清空以后才抵达的旧数据。
+
+```ts
+let turn=1;
+const queue:string[]=[];
+function receive(epoch:number,text:string){
+  if(epoch!==turn) return false;
+  queue.push(text);
+  return true;
+}
+receive(1,"P9");
+turn++;
+queue.length=0;
+const late=receive(1,"对应旧手册");
+receive(2,"确认是 P8");
+console.log({late,queue});
+```
+
+<ExampleOutput topic="voice-agent" />
+
+只有第二轮片段进入队列。单独清空队列挡不住迟到分片，单独检查轮次也不会清掉已经排好的片段。到[多模态实验室](/multimodal/)分别关闭两项措施观察差异。
+
+## 局限与取舍
+
+生产消息还应携带会话实例、序号与音频采样位置。处理重连、重复和乱序，限制缓冲时长，停止已安排的播放节点。无法撤回已经播出的声音，应记录打断到静音的时间，并明确纠正已讲错的内容。
+
+## 后续演进
+
+继续看[轮次判断](/technology/turn-taking/)和[工具契约](/technology/tool-contract/)，把语音取消和业务动作状态分别管理。
+
+<details className="review">
+<summary><small>想一想</small><strong>用户说“算了”，派单请求却已发出，应该直接说已取消吗？</strong></summary>
+
+先停止旧播报，查询原操作的确切结果。若已经生效，按业务能力发起独立撤销并等待确认。结果未知时保留待核实状态，避免用语音连接状态推断业务结果。
+
+</details>
