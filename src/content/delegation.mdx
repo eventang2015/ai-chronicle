@@ -1,0 +1,73 @@
+---
+id: "delegation"
+name: "Delegated Access"
+cn: "跨智能体委派与最小权限"
+org: "IETF · RFC 8693"
+date: "2020-01"
+kind: "协议发布"
+category: "工程系统"
+headline: "任务可以转交，权限要逐跳判断。"
+q: "员工允许采购助手查看预算，报价智能体也能直接读取公司预算吗？"
+intro: "OAuth 2.0 Token Exchange 描述委派与身份代行的令牌交换机制。多智能体接入时，还要用应用策略限制调用目标、业务动作、资源范围和授权有效期。"
+related: ["mcp-auth","agent-card","agent-dag"]
+source: "https://www.rfc-editor.org/rfc/rfc8693.html"
+further: ["MCP · HTTP 授权","https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+用户是申请人，采购协调器是实际操作的服务，供应商智能体属于另一个组织。如果把入口拿到的身份材料沿链路直接传给下一跳，接收者可能根本不是原先允许访问的资源。操作记录也难以回答是谁代表谁执行了哪一项工作。
+
+## 底层原理
+
+### 主体、执行者与目标资源
+
+主体表示所代表的身份，执行者表示正在代表它工作的服务。委派需要保留这种关系，身份代行的表示方式则可能只呈现被代表的主体。RFC 8693 定义向授权服务器请求交换的机制，部署方仍要明确哪些服务可以请求哪些目标和范围。它并不要求所有 MCP 或 A2A 系统使用同一种交换流程。
+
+不同资源应各自验证接收的授权材料是否适用于自身。MCP 工具发现、A2A 能力卡、模型生成的参数和聊天中的「同意」都不能替资源服务做出授权判断。跨团队调用只传任务所需字段，服务端从已验证身份获得租户和权限。
+
+### 把范围落实到每个动作
+
+申请人能看 R17，协调器只获准代理询价，当前节点也只允许询价。对同一组动作取交集，再检查目标租户、资源归属、任务修订与有效期。下单这样的高风险动作还需要核对具体批准内容。远端返回一张报价，不会自然增加审批权限。
+
+## 业务场景
+
+财务 Agent 只接收申请编号和成本中心，供应商只接收物料、数量与交付条件。两者都不需要对方的原始输出。审批通过后，若用户权限已被撤回，写入网关应重新判定并停止，不能只依赖工作流开始时的授权快照。
+
+## 工程实践
+
+输入为已完成身份验证后的本地策略数据。例子演示资源与动作的联合检查，没有处理任何真实凭证。
+
+```ts
+type Grant={tenant:string;request:string;actions:string[];until:number};
+const grant:Grant={tenant:"T1",request:"R17",actions:["quote"],until:90};
+function allow(tenant:string,id:string,action:string,now:number){
+  const agent=["quote","draft"];
+  const stage=["quote"];
+  return grant.tenant===tenant&&grant.request===id&&now<grant.until
+    &&[grant.actions,agent,stage].every(s=>s.includes(action));
+}
+console.log([allow("T1","R17","quote",80),allow("T2","R17","quote",80),
+  allow("T1","R17","draft",80),allow("T1","R17","quote",90)]);
+```
+
+<ExampleOutput topic="delegation" />
+
+只有第一项满足所有约束。即使协调器有创建草稿的程序能力，这一次委派也没有授予它。到期时刻本身已不在允许区间内。
+
+## 局限与取舍
+
+授权检查与真实写入之间仍可能发生变化。把关键资源修订与审批范围绑定，在接收端再次检查。审计应记录主体、执行服务、目标、决策依据与结果，避免保存原始凭证或不必要的采购细节。授权缺失时按受信任流程重新获取，不能通过扩大工具目录绕开限制。
+
+## 后续演进
+
+[MCP 授权](/technology/mcp-auth/)讲解资源服务的职责，[能力卡](/technology/agent-card/)描述智能体可以提供的服务，[补偿事务](/technology/saga/)处理授权变化时已经产生的业务效果。
+
+<details className="review">
+<summary><small>想一想</small><strong>审批人同意采购 12 台，供应商随后把报价换成 18 台，还能复用批准吗？</strong></summary>
+
+不能直接复用。应将申请版本、资源数量、金额、币种与有效期绑定到审批，发现变化后重新校验或发起新审批。已发出的远端任务也需要标记为旧版本。
+
+</details>

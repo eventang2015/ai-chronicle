@@ -1,0 +1,137 @@
+---
+import Layout from "../components/Layout.astro";
+import { Coordination } from "../components/Coordination";
+import { Code } from "astro:components";
+import source from "../coordination.ts?raw";
+---
+
+<Layout
+  title="多智能体协作实验室"
+  desc="用采购询价回放 MCP 工具发现、A2A 任务通信、共享状态、审批和故障恢复。"
+  page="lab"
+>
+  <section class="wrap inner co">
+    <div class="eyebrow">MCP × A2A　/　PROCUREMENT</div>
+    <h1>多智能体协作实验室</h1>
+    <p>
+      申请 R17 需要 16
+      台显示器。协调器查库存、委派询价与预算核对，审批后只创建采购草稿。点击步骤查看报文和当时的共享状态。全部为本地模拟。
+    </p>
+    <div class="co-links">
+      <a href="/paths/#coordination">学习路线 ↗</a>
+      <a href="#guide">对照实验 ↓</a>
+      <a href="#architecture">架构设计 ↓</a>
+      <a href="#source">TypeScript ↓</a>
+    </div>
+    <Coordination client:load />
+    <article class="co-notes">
+      <h2 id="guide">五个对照实验</h2>
+      <p>
+        每次先恢复默认策略。切换场景时保留配置，修改参数会重新演算并选中最后一步。手机上点击数字可查看对应事件。展开明细可以对照
+        JSON-RPC 方法、参数与实际返回。
+      </p>
+      <ol>
+        <li>
+          <strong>正常协作。</strong> 依次查看 tools/list、tools/call 和
+          SendMessage。库存服务只执行一次查询。报价助手收到 12
+          台的需求，自己维护任务 t7。内部预算上限没有发给供应商。把预算调到 1300
+          元，再设为 1320 元，检查哪一次允许预留。
+        </li>
+        <li>
+          <strong>补充币种。</strong>{" "}
+          比较两次向报价助手发送的消息。补充动作使用新的消息编号，同时带上原任务和上下文。任务要求补资料时，用户不需要重新发起整笔采购。
+        </li>
+        <li>
+          <strong>报价断流。</strong> 关闭自动恢复，再开启。观察协调器用 GetTask
+          查询原任务，避免再派一次询价。切换「预算先返回」，检查哪个分支碰到行版本冲突。两份结果都应该保留下来。
+        </li>
+        <li>
+          <strong>旧报价迟到。</strong> 上次修订的 900
+          元报价更便宜，但不属于本次委派。查看忽略事件前后的记录版本。另选「授权撤回」，即使审批通过，写入前的检查也必须阻止操作。
+        </li>
+        <li>
+          <strong>回执丢失与明确拒绝。</strong>{" "}
+          关闭自动恢复，分别测试这两种故障。前者保留预留并按原操作号等待核对；后者确认没有草稿，可以释放额度。再选择「补偿失败」，重新打开恢复，检查是否只重试释放。
+        </li>
+      </ol>
+      <h2 id="architecture">这套系统为什么同时用两种协议？</h2>
+      <p>
+        <strong>调用一个能力。</strong>{" "}
+        协调器知道要查什么、如何解释返回值，并负责下一步。库存服务只提供确定性的可用量，适合通过
+        MCP 接入。若系统只有一个固定后端和一个调用方，也可以直接使用现有 API。
+      </p>
+      <p>
+        <strong>委派一个目标。</strong>{" "}
+        报价助手由供应团队维护，可能自己联系多个渠道、追问币种并稍后提交报价。财务助手单独核对内部预算。两个
+        Agent
+        各有自己的任务记录，协调器只交换必要输入、进度和最终产物。对方内部怎样用模型或工具，不需要暴露给调用者。
+      </p>
+      <p>
+        <strong>把业务决策留在服务端。</strong>{" "}
+        申请修订、审批范围、预算预留与创建草稿由确定性程序验证。即使两个 Agent
+        都同意，也不能代替授权。业务写入只有一个入口，避免报价、预算和协调器各自创建同一笔草稿。
+      </p>
+      <h2>从 Node.js 服务到可恢复工作流</h2>
+      <p>
+        入口服务把主体、申请修订和操作范围写入
+        PostgreSQL。调度器按依赖派发任务，客户端适配器分别负责 MCP 和
+        A2A。为每条委派保存提供方、远端任务号、上下文编号、当前状态与截止时间。不要用单个会话编号代表整张采购申请。先保存发送意图，再派发请求。首次委派回执丢失且没有任务号时，需要远端支持业务键去重或外部核对。
+      </p>
+      <p>
+        工作进程接收事件后，在一个事务里登记来源与事件标识、按行版本更新分支结果、写入下一条待发命令。事务提交后由后台进程投递。消费端仍要去重。这里两个分支都从
+        v0 开始，第一个结果推进到 v1，第二个重新读取再合并到 v2。申请修订 3
+        则代表采购需求本身，两种版本的含义不同。
+      </p>
+      <p>
+        汇合时核对 SKU、数量、含税金额、币种、报价有效期和预算快照。示例单价 110
+        元，12 台为 1320
+        元。只有申请人已获批、权限仍有效并且额度足够，才能在预算服务中原子预留。真实系统应按同一业务键保存请求摘要，冲突时拒绝同键不同内容。预留、草稿和释放分别拥有独立操作号。
+      </p>
+      <p>
+        值班时按申请号关联两个远端任务和每次协议请求，分别观察等待补充资料的时间、过期回执数量、任务恢复耗时和未释放预留金额。补偿积压即使只影响少数请求，也会持续占用共享预算。超过核对期限后应带上原操作号与最后一次权威观察转人工。
+      </p>
+      <h2>协议与模拟边界</h2>
+      <p>
+        报文采用{" "}
+        <a
+          class="blue"
+          href="https://modelcontextprotocol.io/specification/2026-07-28/changelog"
+        >
+          MCP 2026-07-28
+        </a>{" "}
+        与{" "}
+        <a class="blue" href="https://a2a-protocol.org/v1.0.0/specification/">
+          A2A 1.0 的 JSON-RPC 绑定
+        </a>
+        。请求和响应为教学样例，省略凭证和非关键传输细节。订阅只展示首个快照。目录中已有受信任的接口配置，能力卡选择可在{" "}
+        <a class="blue" href="/technology/agent-card/">
+          Agent Card 专题
+        </a>
+        单独练习。
+      </p>
+      <p>
+        协议调用次数只统计 MCP 和 A2A
+        请求。共享记录版本只记录两份分支结果的合并。实际草稿数量来自模拟采购平台，回执丢失时协调器并不知道真实数量。提供方、金额单位与身份判定为预设条件。演练没有运行真实模型、网络传输、授权服务器、数据库事务或后台任务，不能用于验证外部服务的互操作性。
+      </p>
+      <h2 id="source">用 TypeScript 复现</h2>
+      <p>
+        在项目根目录用 Node.js 26
+        安装依赖，运行命令对比八种场景，再执行回归测试。网页与终端使用相同的事件生成器。
+      </p>
+      <Code lang="sh" code={"npm run demo:coordination\nnpm test"} />
+      <details>
+        <summary>查看本页使用的 TypeScript 编排逻辑</summary>
+        <Code lang="ts" code={source} />
+      </details>
+      <div class="co-links">
+        <a href="https://github.com/eventang2015/ai-chronicle/blob/main/src/coordination.ts">
+          源码 ↗
+        </a>
+        <a href="https://github.com/eventang2015/ai-chronicle/blob/main/scripts/coordination.test.mjs">
+          测试 ↗
+        </a>
+        <a href="/workbench/">Harness 实验室 ↗</a>
+      </div>
+    </article>
+  </section>
+</Layout>

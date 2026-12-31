@@ -118,6 +118,11 @@ export function Study() {
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        {route.id === "coordination" && (
+          <a className="sim-cta" href="/coordination/">
+            回放 MCP 工具与 A2A 任务协作 ↗
+          </a>
+        )}
         {route.id === "harness-lab" && (
           <a className="sim-cta" href="/workbench/">
             演练提示、上下文与执行约束 ↗

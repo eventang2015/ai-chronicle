@@ -1,0 +1,76 @@
+---
+id: "mcp-version"
+name: "MCP Discovery"
+cn: "MCP 版本协商与能力发现"
+org: "MCP · 2026-07-28"
+date: "2026-07"
+kind: "协议发布"
+category: "工程系统"
+headline: "先确定双方正在说哪一版协议。"
+q: "旧教程先发 initialize，为什么新版示例直接列出工具？"
+intro: "MCP 把宿主、协议客户端和能力提供方分开。2026 年 7 月版转向无协议会话的逐请求元数据。下面对照 2025-11-25 与 2026-07-28 两份规范解释差异。"
+related: ["mcp","json-rpc","mcp-tools"]
+source: "https://modelcontextprotocol.io/specification/2026-07-28/changelog"
+further: ["MCP · 2025-11-25 初始化流程","https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一个采购助手连接库存、合同和工单服务。它们不一定同步升级。迁移时如果只替换方法名，老客户端会等初始化响应，新客户端却认为每次调用都应自带版本信息。版本不兼容可能发生在业务工具真正被调用之前。
+
+## 底层原理
+
+### 分清宿主、客户端和服务端
+
+宿主是用户所在的应用，掌握用户身份、策略和模型上下文。它为不同服务维护各自的客户端配置。客户端负责序列化、能力匹配、请求关联和传输。服务端实现具体工具与资源，并在自己的信任边界内做访问判断。模型只提出使用哪项能力，不直接决定连接目标。
+
+2025-11-25 版由客户端发送 initialize，服务端返回所选协议版本及能力。双方就绪后客户端发 notifications/initialized。2026-07-28 版移除了这一握手。每个请求在 params 的 _meta 中声明协议版本和客户端能力，客户端还应提供自身信息。新版服务端必须支持 server/discover，客户端可以事先发现，也可以直接调用并处理版本不支持的响应。
+
+### 无协议会话怎样保存业务状态
+
+库存服务可以把查询快照的句柄作为工具返回值，下次显式传回。服务端仍需检查句柄归属、有效期和访问范围。不要把跨天审批的状态存在某条 HTTP 连接里。用户任务、授权状态与连接的生命周期不同。
+
+## 业务场景
+
+新库存服务和旧工单服务同时运行。接入层为每个端点固定兼容策略，记录实际采用的版号。在不能确认兼容性时先停止产生副作用的调用，检查部署清单。超时或业务拒绝都不足以证明需要降到旧版。
+
+## 工程实践
+
+输入是适配器已解析的支持版本，示例生成新版请求正文或提示走单独的旧版客户端。代码不发送网络请求。
+
+```ts
+function route(versions:string[]){
+  const v="2026-07-28";
+  if(!versions.includes(v))
+    return versions.includes("2025-11-25")?"legacy-handshake":"stop";
+  return {jsonrpc:"2.0",id:"r1",method:"tools/list",params:{
+    _meta:{
+      "io.modelcontextprotocol/protocolVersion":v,
+      "io.modelcontextprotocol/clientCapabilities":{},
+      "io.modelcontextprotocol/clientInfo":{name:"buyer",version:"1.0"}
+    }
+  }};
+}
+console.log([route(["2026-07-28"]),route(["2025-11-25"]),route([])]);
+```
+
+<ExampleOutput topic="mcp-version" />
+
+第一条携带新版元数据，第二条交给旧版初始化流程，第三条没有共同版本。发现列表和工具结果应按实际协议解码。代码只展示请求体，使用 HTTP 时还需要相应的请求头。
+
+## 局限与取舍
+
+没有协议会话并不意味着可以无限复用其他人的目录。能力缓存要考虑服务地址、版本、授权范围和有效期。一次发现成功不能保证稍后的工具调用也一定有权执行。升级前分别跑新旧客户端的只读契约测试，观察版本错误和目录刷新失败。
+
+## 后续演进
+
+继续读[工具发现与调用](/technology/mcp-tools/)和[传输与断线处理](/technology/mcp-transport/)。早期发布背景见 [MCP](/technology/mcp/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>server/discover 成功后是否还需要 tools/list？</strong></summary>
+
+前者回答服务支持的版本与能力，后者提供具体工具及其参数定义。如果已有适用且有效的目录缓存，可以按缓存规则复用。真正执行前仍要校验主体和资源。
+
+</details>

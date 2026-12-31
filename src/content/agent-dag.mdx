@@ -1,0 +1,74 @@
+---
+id: "agent-dag"
+name: "Agent DAG"
+cn: "多智能体任务编排与汇合"
+org: "Apache Airflow · 2.10.0 文档"
+date: "2024-08"
+kind: "工程实践"
+category: "智能体"
+headline: "哪些工作可以并行，谁决定何时完成？"
+q: "询价智能体和预算智能体都在运行，哪一步可以提前做，哪一步必须等齐？"
+intro: "有向无环图 DAG 用依赖关系描述执行顺序。这里借用 Airflow 的调度概念，把多智能体委派、确定性计算、人工审批和写入放在同一张业务流程图上。"
+related: ["orchestrator","shared-state","saga"]
+source: "https://airflow.apache.org/docs/apache-airflow/2.10.0/core-concepts/dags.html"
+further: ["Apache Airflow · 2.10.0 发布记录","https://airflow.apache.org/blog/airflow-2.10.0/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+把「完成采购」交给三个会聊天的角色，报价 Agent 可能等财务给预算，财务又等报价 Agent 给金额。对话不断继续，却没有任何新事实。设计工作流的第一步是明确每项工作的输入、输出、所有者与结束条件。
+
+## 底层原理
+
+### 三种协作结构
+
+中心协调适合有明确责任主体和最终写入者的流程。对等转交适合用户问题由一个领域转入另一个领域，交接时要带上未完成事项和授权边界。发布订阅适合多个消费者独立处理同一事实。若无人负责汇合，事件发出去并不能证明整单完成。
+
+将已知依赖画成 DAG。入度表示一个节点还在等多少个前置结果。初始入度为零的节点进入就绪队列，每完成一项就减少后继的未满足依赖。检测到仍有工作却没有可调度节点时，检查环路、缺失依赖和外部等待。补资料可作为单个节点内部的状态迁移，设置轮次上限，不必把任意循环塞进静态图。
+
+### 并行度和关键路径
+
+库存查询 80 ms，预算读取 120 ms，询价必须先知道采购缺口并耗时 900 ms。两条分支都到齐后校验 40 ms。忽略排队，最早汇合时间为 max(80 + 900, 120) + 40，即 1020 ms。把预算读取再优化一半不会缩短这条关键路径。
+
+## 业务场景
+
+申请需要 16 台显示器，库存有 4 台。协调器仅把缺口 12 台和物料规格交给供应方，预算上限保留在内部。预算读取和库存查询并行，询价依赖库存。财务建议不是正式预留，远端报价也不是批准。汇合时检查两条结果的申请修订一致，再生成审批摘要。
+
+## 工程实践
+
+一个简化的就绪选择器。已完成与正在执行的节点都不能重复派发。这里只展示数据依赖，实际派发还要检查前置结果是否有效。
+
+```ts
+const deps:Record<string,string[]>={
+  stock:[],budget:[],quote:["stock"],
+  check:["quote","budget"],draft:["check","approval"],approval:["check"]
+};
+function ready(done:string[],busy:string[]){
+  const ok=new Set(done);
+  return Object.keys(deps).filter(k=>!ok.has(k)&&!busy.includes(k)
+    &&deps[k].every(x=>ok.has(x)));
+}
+console.log([ready([],[]),ready(["stock"],["budget"]),
+  ready(["stock","quote","budget"],[])]);
+```
+
+<ExampleOutput topic="agent-dag" />
+
+初始库存和预算可并行。库存完成时无需等待预算即可询价。两个结果到齐后才开放校验。审批未完成前不会调度草稿创建。
+
+## 局限与取舍
+
+多副本调度器需要事务抢占，不能都依据同一份内存快照派发任务。设置全局并发、每家供应商的额度与任务截止时间。若多家报价只需任选一家，明确最低有效份数与停止条件。若所有必需项缺一不可，超时就暂停审批，不能只取最快的结果。
+
+## 后续演进
+
+[协调器与执行者](/technology/orchestrator/)补充分工原则，[共享状态](/technology/shared-state/)负责并发更新，[补偿事务](/technology/saga/)负责处理已生效的前置动作。
+
+<details className="review">
+<summary><small>想一想</small><strong>在 Node.js 中写一个 Promise.all 就足够了吗？</strong></summary>
+
+它能等待进程中的多个 Promise，但某个分支拒绝时不会自动取消其他远端任务，也不持久化结果。跨小时的委派应保存每个任务号、已完成证据和恢复策略，再决定哪些分支可以重试。
+
+</details>

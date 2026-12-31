@@ -23,6 +23,7 @@ const caseStudy = paths.find(r=>r.id==="production")?.steps.some(([id])=>id===t.
 const reliability = paths.find(r=>r.id==="resilience")?.steps.some(([id])=>id===t.id);
 const knowledge = paths.find(r=>r.id==="knowledge")?.steps.some(([id])=>id===t.id);
 const workbench = paths.find(r=>r.id==="harness-lab")?.steps.some(([id])=>id===t.id);
+const coordination = paths.find(r=>r.id==="coordination")?.steps.some(([id])=>id===t.id);
 const experiment = labFor(t.id);
 const Content = doc.Content;
 const sections = [
@@ -62,6 +63,7 @@ const sections = [
         {reliability && <a class="sim-cta" href="/reliability/">AI 高可用演练 · 模型故障与服务恢复 ↗</a>}
         {knowledge && <a class="sim-cta" href="/knowledge/">企业知识库实验室 · 对照召回、重排与引用 ↗</a>}
         {workbench && <a class="sim-cta" href="/workbench/">提示词与 Harness 实验室 · 预约助手的执行轨迹 ↗</a>}
+        {coordination && <a class="sim-cta" href="/coordination/">多智能体协作实验室 · MCP 与 A2A 报文回放 ↗</a>}
         <Content />
 
         <section class="sources" id="source">

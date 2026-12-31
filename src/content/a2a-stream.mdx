@@ -1,0 +1,75 @@
+---
+id: "a2a-stream"
+name: "A2A Streaming"
+cn: "任务订阅、交付物与断线恢复"
+org: "A2A Project · v1.0.0"
+date: "2026-03"
+kind: "协议发布"
+category: "智能体"
+headline: "先恢复任务事实，再继续听进度。"
+q: "报价文件刚传到一半连接就断了，重新委派、继续拼接还是查询原任务？"
+intro: "A2A 用任务快照、状态更新与交付物更新表示不同事实。接收方应能从服务端状态重建当前视图，避免把事件到达顺序当成执行顺序。"
+related: ["a2a-task","shared-state","saga"]
+source: "https://a2a-protocol.org/v1.0.0/specification/"
+further: ["A2A · 1.0.0 发布记录","https://github.com/a2aproject/A2A/releases/tag/v1.0.0"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+供应商说「正在复核」，稍后推送一份报价的前半段。浏览器断线重连时，采购服务可能已经收到了最终文件。若页面把自己的局部缓存当成权威状态，会错过结果、重复拼接或误报失败。
+
+## 底层原理
+
+### 选一种进度获取方式
+
+只需要低频查看时，保存任务号并调用 GetTask。若能力卡声明支持流式更新，发起任务可使用 SendStreamingMessage，追踪已有非终态任务可使用 SubscribeToTask。订阅的首个事件应是当前任务快照，之后再接收变化。终态任务不能重新订阅，读取最终状态即可。
+
+推送适合客户端无法一直保持连接的场景。接收服务要验证来源、任务归属和数据结构。把推送用作触发核查的信号，可以简化乱序处理。需要限制查询频率，避免一次网络抖动让所有任务同时轮询。
+
+### 状态与交付物分别处理
+
+StreamResponse 每次承载一种事件。statusUpdate 更新任务状态，artifactUpdate 携带交付物。artifactId 在任务范围内标识产物。append 为真表示向已有同编号内容追加，lastChunk 表示这份产物的最后一块。某份文件写完，不代表整个任务已经完成。任务也可能同时产出报价与运输说明。
+
+## 业务场景
+
+R17 的报价应包含物料、数量、币种与含税总价。断流后先按原提供方与任务号调用 GetTask。若任务已完成，用权威产物替换本地未完成的内容，再验证业务字段。如果任务仍在执行，重新建立订阅或退回轮询。不要把半张报价直接交给审批。
+
+## 工程实践
+
+示例使用简化的快照投影，把是否接受交付与是否继续订阅分开。只认指定任务的正式报价文件。
+
+```ts
+type Snapshot={id:string;state:string;artifacts:{artifactId:string;total:number}[]};
+function recover(s:Snapshot,stream:boolean){
+  if(s.id!=="t7")return "ignore";
+  if(s.state==="TASK_STATE_WORKING")return stream?"subscribe":"poll";
+  if(s.state!=="TASK_STATE_COMPLETED")return "inspect-state";
+  const quote=s.artifacts.find(x=>x.artifactId==="quote");
+  return quote?.total===132000?"verify-details":"review";
+}
+const done={id:"t7",state:"TASK_STATE_COMPLETED",artifacts:[]};
+console.log([recover({...done,state:"TASK_STATE_WORKING"},false),
+  recover(done,true),recover({...done,artifacts:[
+    {artifactId:"quote",total:132000}]},true)]);
+```
+
+<ExampleOutput topic="a2a-stream" />
+
+运行中且不支持流式就轮询。已完成却没有产物时交给复核。总价匹配也只进入进一步校验。这里的 total 是本地从产物解析出的分值，不是协议内置的报价字段。
+
+## 局限与取舍
+
+没有双方约定的分片序号时，不能仅凭内容相同就删除一段，合法文件也可能包含重复段落。断线后优先以权威快照恢复。任务找不到时还要区分可见性、保留期限和提供方切换，不能直接断言任务从未存在。
+
+## 后续演进
+
+用[共享状态](/technology/shared-state/)控制本地视图更新，再用[补偿事务](/technology/saga/)处理已经发生的外部动作。
+
+<details className="review">
+<summary><small>想一想</small><strong>客户端关闭订阅连接等于取消远端工作吗？</strong></summary>
+
+不能据此推断任务已取消。若确实要停，应显式请求 CancelTask 并检查响应。任务可能已完成或不可取消。已生效的业务操作另按补偿协议处理。
+
+</details>

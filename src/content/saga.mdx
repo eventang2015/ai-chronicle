@@ -1,0 +1,71 @@
+---
+id: "saga"
+name: "Saga"
+cn: "跨服务补偿与故障恢复"
+org: "García-Molina 与 Salem"
+date: "1987-05"
+kind: "研究论文"
+category: "工程系统"
+headline: "已经成功的那一步，谁来收尾？"
+q: "财务已经预留预算，采购服务却没有返回创建结果。现在应该释放额度吗？"
+intro: "Saga 把长事务拆为多个可独立提交的局部操作，并为需要撤销的效果设计补偿。跨智能体系统还要处理人工等待、重复投递和外部写入结果不明。"
+related: ["durable","agent-dag","shared-state"]
+source: "https://www.cs.cornell.edu/andru/cs711/2002fa/reading/sagas.pdf"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+企业采购涉及库存服务、供应商、财务预算和采购平台。若从询价开始就持有一个数据库事务，几个小时的人工等待会占用资源。更重要的是，供应商平台不会加入你的本地回滚。已经提交到其他系统的效果需要单独的业务动作来处理。
+
+## 底层原理
+
+### 正向步骤与补偿步骤
+
+每个服务在自己的事务中写入状态。协调器负责决定下一步，并在发出命令前登记业务操作号。预算服务预留额度后返回预留编号，采购平台再按同一申请版本创建草稿。若草稿明确被拒绝，可以按原预留编号释放额度。释放是新的可审计操作，不能删除原预留记录。
+
+补偿通常按依赖逆序进行。若先占库存再预留预算，预留失败时需要释放库存。多个互不依赖的预留可独立撤销。已经发出的通知无法真正收回，只能追加更正。因此在设计流程时就要区分可以重试、可以补偿和必须人工裁决的动作。
+
+### 最重要的第三种状态
+
+错误需要区分「明确未提交」与「提交结果未知」。网络超时时，草稿可能已经创建。过早释放预算会造成草稿没有对应额度，再换编号重试还可能多出第二张草稿。使用原操作号查询权威记录。若查询副本存在延迟，暂时查不到也不能作为确定失败的证据。
+
+## 业务场景
+
+申请 R17 获批后预留 132000 分，采购平台已经建单但响应丢失。协调器记录待核对。后台恢复查到同一业务号的草稿后绑定原预留，完成任务。另一笔申请被平台明确拒绝，释放失败时留下待补偿记录，设置重试间隔和人工处理期限。
+
+## 工程实践
+
+下面只演示接到外部观察后的决策。重复释放通过同一预留编号关联，真实接收方还需在事务中做幂等判断。
+
+```ts
+type Outcome="created"|"rejected"|"unknown";
+function plan(outcome:Outcome,release:"ok"|"failed"|"none"){
+  if(outcome==="created")return "keep-reservation";
+  if(outcome==="unknown")return "reconcile-by-key";
+  if(release==="ok")return "compensated";
+  return release==="failed"?"retry-release":"release";
+}
+console.log([plan("unknown","none"),plan("created","none"),
+  plan("rejected","failed"),plan("rejected","ok")]);
+```
+
+<ExampleOutput topic="saga" />
+
+结果不明时只核对，不释放。成功时保留预留关系。明确拒绝后，根据释放结果决定继续补偿还是结束。采购草稿与正式支付是不同阶段，示例到草稿为止。
+
+## 局限与取舍
+
+幂等键必须与动作及请求内容一起核对。创建草稿和释放预留不能共用一个去重结果。同一键携带不同金额时应停止并排查冲突。监控待核对任务的年龄、未释放金额、重复补偿和人工接管时长。即使主流程成功率很高，长期悬挂的小部分预留仍会耗尽可用额度。
+
+## 后续演进
+
+把[持久化执行](/technology/durable/)接入重启恢复，用[共享状态](/technology/shared-state/)解决并发回执，再在[多智能体协作实验室](/coordination/)比较丢回执和明确拒绝的恢复路径。
+
+<details className="review">
+<summary><small>想一想</small><strong>执行了 CancelTask，已经预留的额度是否会自动退回？</strong></summary>
+
+取消远端任务和解除财务预留属于不同的服务契约。先核对取消结果与实际草稿状态，再由预留服务执行相应补偿。即使取消失败，也要确保待核对记录没有丢失。
+
+</details>

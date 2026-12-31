@@ -1,0 +1,71 @@
+---
+id: "a2a-task"
+name: "A2A Messaging"
+cn: "消息、任务与多轮补充"
+org: "A2A Project · v1.0.0"
+date: "2026-03"
+kind: "协议发布"
+category: "智能体"
+headline: "让追问回到原来的任务。"
+q: "供应商追问币种，直接发送一句「人民币」会发生什么？"
+intro: "A2A 允许接收方直接回复消息，也能创建可跟踪的任务。区分上下文、任务、消息和交付物，才能在多轮交互中恢复到正确的位置。"
+related: ["agent-card","a2a-stream","json-rpc"]
+source: "https://a2a-protocol.org/v1.0.0/specification/"
+further: ["A2A · 1.0.0 发布记录","https://github.com/a2aproject/A2A/releases/tag/v1.0.0"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+采购申请 R17 同时询问两家供应商，双方都问「含不含税」。仅按最近一条对话匹配，可能把给甲的条件补给乙。若重新发起一份独立请求，还可能多出一份重复报价。调用方需要一张本地委派记录，保存提供方、业务申请、远端任务和待补充字段。
+
+## 底层原理
+
+### 一条消息怎样变成任务
+
+以 A2A 1.0 的 JSON-RPC 绑定为例，客户端发送 SendMessage。messageId 标识这条消息，role 描述发送侧，parts 可承载文字或其他内容。若请求可以立刻回答，结果可以是 message。若对方建立任务，结果为 task，任务对象的 id 是后续消息中使用的 taskId。
+
+contextId 将多条消息和多个任务归在相关上下文中。同一上下文可以有报价和运输两个不同任务。首次委派通常让服务端分配上下文，按原样保存返回的标识。补充消息带上原 taskId 和新的 messageId。若同时给出 contextId，它必须与任务匹配。
+
+### RPC 返回并不等于任务结束
+
+默认发送会等待任务进入终态或中断状态。configuration.returnImmediately 设为 true 时，可以在创建任务后尽早拿到任务对象。收到 TASK_STATE_INPUT_REQUIRED 表示需要补资料，TASK_STATE_AUTH_REQUIRED 表示需要处理身份或授权。不能把两者都当成「再发一遍问题」。完成、失败、取消和拒绝属于终态，后续工作需要新任务。
+
+## 业务场景
+
+供应商接下 12 台显示器的询价，返回上下文 c8、任务 t7，随后要求确认币种。协调器先从本次申请核实币种与税费口径，再向 t7 补充「CNY，含税」。远端返回 completed 后，仍需读取正式报价产物并核对有效期。任务完成和采购获批属于两个业务判断。
+
+## 工程实践
+
+生成两次发送正文。示例编号仅用于单次演示；生产中由消息创建者分配唯一标识。HTTP 头和传输由外层适配器处理。
+
+```ts
+function send(seq:number,text:string,ref?:{taskId:string;contextId:string}){
+  return {jsonrpc:"2.0",id:"rpc-"+seq,method:"SendMessage",
+    params:{message:{messageId:"m-"+seq,role:"ROLE_USER",
+      parts:[{text}],...ref},configuration:{returnImmediately:true}}};
+}
+const initial=send(1,"R17，询价 12 台 M24");
+const follow=send(2,"CNY，含税",{taskId:"t7",contextId:"c8"});
+console.log([initial.params.message,follow.params.message]);
+```
+
+<ExampleOutput topic="a2a-task" />
+
+第一条没有假造远端任务号。第二条有独立的消息编号，同时引用服务端已分配的任务与上下文。本文固定 1.0 绑定，早期版本的斜杠方法名不能直接套用。
+
+## 局限与取舍
+
+若第一次响应在远端创建任务后丢失，客户端可能根本不知道任务号。消息编号具有标识作用，不应假设所有对端都会自动按它去重。需要双方额外约定业务请求键和核查接口。没有可靠映射时保留待核对状态，不要重新委派高成本工作。
+
+## 后续演进
+
+[A2A 流与产物](/technology/a2a-stream/)处理任务进度和正式交付，[共享状态](/technology/shared-state/)解决并行回传冲突。
+
+<details className="review">
+<summary><small>想一想</small><strong>同一 contextId 下已经有一个完成的报价任务，能继续向它发送增加数量的要求吗？</strong></summary>
+
+终态任务不能接收后续消息。可以新建一个任务，按需保留上下文并引用原任务。数量变化应形成新业务修订，原报价与旧审批不能自动沿用。
+
+</details>

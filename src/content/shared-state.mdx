@@ -1,0 +1,74 @@
+---
+id: "shared-state"
+name: "Logical Clocks"
+cn: "共享状态、因果顺序与并发更新"
+org: "Leslie Lamport"
+date: "1978-07"
+kind: "研究论文"
+category: "工程系统"
+headline: "两个智能体同时写回结果，谁的更新会丢？"
+q: "预算和报价都成功了，为什么最后的任务记录里只有报价？"
+intro: "Lamport 从事件的先后关系讨论分布式顺序。把这一视角用于多智能体系统，可以分清因果依赖、并发结果和本地提交顺序，并设计避免覆盖的共享状态。"
+related: ["agent-dag","a2a-stream","durable"]
+source: "https://www.microsoft.com/en-us/research/publication/time-clocks-ordering-events-distributed-system/"
+further: ["PostgreSQL · 事务隔离与条件更新","https://www.postgresql.org/docs/current/transaction-iso.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+两个工作进程同时读到任务版本 7。第一个把预算写回，第二个把带有报价的旧对象整体覆盖。数据库事务分别成功，预算却消失了。聊天历史里同时出现两条成功消息，无法代替一个可以核对的业务状态。
+
+## 底层原理
+
+### 因果顺序不等于墙上时钟
+
+同一进程内的先后、消息发送先于接收，以及这些关系的传递性，可以确定部分事件顺序。没有因果路径的两件事可能并发。Lamport 逻辑时钟在本地事件时递增，收到消息时取本地与对方计数较大值再加一。若 A 先于 B，时钟值会反映这个方向；单凭数字大小却无法反推因果关系。
+
+采购系统更常用单条聚合记录的条件更新。这里采用三个不同标识。申请修订代表用户到底要买什么；记录版本用于比较并交换，即 CAS；远端任务号绑定哪一次委派。进度通知晚到时，不能凭接收时间把完成状态退回运行中。
+
+### 区分可以合并与必须作废的更新
+
+预算分支只写预算，询价分支只写报价。两者属于同一申请修订，且来自当前任务时，CAS 冲突后可重新读取并只合并自己负责的字段。如果申请数量变了，就必须重新校验依赖它的报价。即使原来的响应刚到，也不能当成新方案的依据。
+
+## 业务场景
+
+当 R17 的数量从 12 台变为 18 台时，创建新的业务修订，旧审批与报价不再适用。把旧任务标为被替代，保留审计记录。第三方报价服务若继续推送，只更新归档任务，不改变当前待审批金额。
+
+## 工程实践
+
+下面模拟数据库条件更新。生产可执行 UPDATE 并在 WHERE 同时核对申请编号、业务修订与行版本，受影响行数为零时重新读取。
+
+```ts
+const state={rev:3,version:7,quote:0,budget:0};
+function put(rev:number,seen:number,key:"quote"|"budget",value:number){
+  if(rev!==state.rev)return "obsolete";
+  if(seen!==state.version)return "reload";
+  state[key]=value;
+  state.version++;
+  return "saved";
+}
+const calls=[put(3,7,"budget",150000),put(3,7,"quote",132000),
+  put(3,8,"quote",132000),put(2,9,"quote",90000)];
+console.log({calls,state});
+```
+
+<ExampleOutput topic="shared-state" />
+
+预算先提交，报价第一次发现行版本冲突，再读后成功写入。最后一条属于旧申请修订，即使行版本碰巧正确也不能覆盖当前报价。最终记录版本为 9。
+
+## 局限与取舍
+
+示例省略了事件去重。生产中可在同一事务中登记来源与事件编号，提交被接受的字段更新，并追加下一步待发送事件。CAS 冲突需要回滚本次去重登记，避免还没合并就永久跳过。高争用场景可按申请分区串行消费，保留条件更新兜底。
+
+## 后续演进
+
+[A2A 任务流](/technology/a2a-stream/)提供远端观察，[任务编排](/technology/agent-dag/)决定何时汇合，[持久化执行](/technology/durable/)处理进程重启。
+
+<details className="review">
+<summary><small>想一想</small><strong>统一用服务器时间排序，为什么仍然无法处理迟到的旧报价？</strong></summary>
+
+刚收到只说明消息晚到，不代表它针对当前需求。校验业务修订、远端提供方和活动任务标识，再检查状态迁移是否合法。时间戳适合判断新鲜度和耗时，不能决定所有权。
+
+</details>

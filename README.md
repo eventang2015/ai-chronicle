@@ -2,14 +2,14 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
-[提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
+[多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
 
 ![AI演进志首页与交互时间线](docs/cover.png)
 
 ## 从哪里开始
 
-- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 114 个技术节点。支持左右方向键和触屏滑动。
-- **学习路线**　15 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
+- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 125 个技术节点。支持左右方向键和触屏滑动。
+- **学习路线**　16 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
 - **技术索引和图谱**　按 Ctrl + K 全文搜索，或围绕某个节点查看关联技术。图谱连线只表示关联阅读。
 - **专题**　每篇包含背景、原理、业务场景、TypeScript 示例和输出、取舍、演进、思考题与原始资料。时间指所引用的代表事件，早期研究和首次产品发布分开标注。
 - **Agent 工程实战**　用同一张订单演练正常改址、跨租户拒绝、物流超时、审批后封箱、回执丢失与双执行器接管。可以拒绝提案、回看步骤，比较原编号查询和同号重投。
@@ -34,6 +34,12 @@ npm run dev
 | `npm run check` | 校验专题结构、链接、学习路线与自测，执行示例，生成索引并检查组件类型 |
 | `npm run build` | 完成校验并输出静态站点到 `dist/` |
 | `npm run preview` | 在本机预览构建结果 |
+
+## MCP、A2A 与多智能体协作
+
+[学习路线](https://ai-chronicle-3tl.pages.dev/paths/#coordination)从协议报文讲到任务委派、并行汇合和补偿事务。在 Node.js 26 下运行 `npm run demo:coordination`，查看 8 种采购场景的状态、草稿数量和预算预留。网页和终端共用 [TypeScript 编排逻辑](src/coordination.ts)，[回归测试](scripts/coordination.test.mjs)随生产构建执行。
+
+教学报文采用 MCP 2026-07-28 和 A2A 1.0 JSON-RPC 绑定。案例使用固定的本地数据，不连接模型、外部协议服务或真实采购系统。
 
 ## 提示词、上下文与 Harness Engineering
 

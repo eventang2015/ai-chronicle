@@ -1,0 +1,386 @@
+.co h1 {
+  margin-bottom: 14px;
+}
+.co p,
+.co li {
+  line-height: 1.82;
+  color: var(--sub);
+}
+.co h2 {
+  font-size: clamp(20px, 2vw, 27px);
+  margin: 6px 0;
+  letter-spacing: -0.02em;
+}
+.co-links,
+.co-policy,
+.co-policy div,
+.co-policy label,
+.co-policy button,
+.co-caption,
+.co-caption button,
+.co-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.co-links {
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 16px 0 24px;
+}
+.co-links a,
+.co-links button,
+.co-policy button,
+.co-caption button,
+.co summary {
+  color: var(--blue);
+  font-weight: 600;
+  font-size: 14px;
+}
+.co-tabs {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  border-bottom: 1px solid var(--rule);
+}
+.co-tabs button {
+  justify-content: center;
+  min-height: 52px;
+  font-weight: 650;
+  border-bottom: 3px solid transparent;
+}
+.co-tabs button[aria-pressed="true"] {
+  background: linear-gradient(transparent, var(--tint));
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.co-policy,
+.co-caption {
+  justify-content: space-between;
+}
+.co-policy {
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 22px 0;
+  font-size: 15px;
+}
+.co-policy div {
+  gap: 20px;
+}
+.co-policy label,
+.co-policy input {
+  cursor: pointer;
+}
+.co-policy input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--solid);
+}
+.co-policy input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+}
+.co-policy input[type="range"] {
+  width: 140px;
+}
+.co-policy input:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.co-policy b,
+.co-head small,
+.co-join,
+.co-steps small,
+.co-steps em {
+  font-family: var(--mono);
+}
+.co-result {
+  padding: 16px 20px;
+  background: var(--tint);
+  border-left: 3px solid var(--blue);
+  margin-bottom: 20px;
+  gap: 10px 20px;
+  flex-wrap: wrap;
+  line-height: 1.6;
+}
+.co-result strong {
+  color: var(--blue);
+}
+.co-panel {
+  border-radius: 11px;
+  border: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: minmax(288px, 31%) minmax(0, 1fr);
+  overflow: hidden;
+}
+.co-lab aside {
+  min-width: 0;
+  background: var(--surface);
+  padding: 18px;
+}
+.co-caption {
+  min-height: 36px;
+  padding: 0 6px;
+}
+.co-caption span {
+  font-size: 14px;
+  color: var(--sub);
+}
+.co-caption button:disabled {
+  opacity: 0.48;
+  color: var(--sub);
+  cursor: default;
+}
+.co-steps {
+  margin-top: 10px;
+}
+.co-steps button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 6px;
+  text-align: left;
+  padding: 10px 8px;
+  align-items: center;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.co-steps button[aria-pressed="true"] {
+  background: var(--solid);
+  color: white;
+}
+.co-steps small,
+.co-steps em {
+  font-size: 12px;
+  font-style: normal;
+}
+.co-view {
+  padding: 18px 30px;
+}
+.co-head {
+  margin: 16px 0 24px;
+  min-height: 118px;
+  border-top: 1px solid var(--fine);
+  padding-top: 18px;
+}
+.co-head small {
+  font-size: 13px;
+  color: var(--blue);
+  font-weight: bold;
+}
+.co-map,
+.co-ledger {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  text-align: center;
+}
+.co-map > div,
+.co-ledger {
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  padding: 16px 0;
+}
+.co-map span,
+.co-ledger div,
+.co-hint {
+  font-size: 13px;
+  color: var(--sub);
+}
+.co-map strong,
+.co-ledger b {
+  display: block;
+  margin-top: 6px;
+  font-size: 18px;
+  color: var(--text);
+}
+.co-map > div[data-active="true"] {
+  border-color: var(--blue);
+  background: var(--tint);
+}
+.co-join {
+  color: var(--blue);
+  font-size: 13px;
+  text-align: center;
+  padding: 14px;
+}
+.co-ledger {
+  background: var(--surface);
+  border: 0;
+}
+.co-hint {
+  margin: 14px 0;
+}
+.co summary {
+  justify-content: space-between;
+  padding: 14px 0;
+}
+.co-wire pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  padding: 16px;
+  max-height: 410px;
+  overflow: auto;
+}
+.co pre {
+  font: 14px/1.7 var(--mono);
+  border-radius: 8px;
+  padding: 16px;
+  overflow: auto;
+}
+.co-notes {
+  max-width: 800px;
+  margin: 50px auto;
+}
+.co-notes h2 {
+  margin: 38px 0 15px;
+}
+.co-notes li,
+.co-notes p {
+  margin: 14px 0;
+}
+.co-notes strong {
+  color: var(--text);
+}
+.co-notes ol {
+  padding-left: 1.4em;
+}
+.co-notes details {
+  margin-top: 20px;
+}
+@media (max-width: 1000px) {
+  .co-tabs {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .co-policy,
+  .co-policy button {
+    font-size: 14px;
+  }
+  .co-policy div {
+    gap: 12px;
+  }
+  .co-view {
+    padding: 16px;
+  }
+}
+@media (max-width: 820px) {
+  .co-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .co-lab aside {
+    padding: 12px;
+  }
+  .co-caption {
+    padding: 0;
+  }
+  .co-steps {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .co-steps button {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0;
+    min-height: 35px;
+    border: 1px solid var(--fine);
+  }
+  .co-steps button span,
+  .co-steps button em {
+    display: none;
+  }
+  .co-steps small {
+    font-size: 14px;
+  }
+  .co-head {
+    min-height: 0;
+  }
+  .co-map strong,
+  .co-ledger b {
+    font-size: 16px;
+  }
+  .co-map span,
+  .co-ledger div {
+    font-size: 12px;
+  }
+  .co-map,
+  .co-ledger {
+    gap: 5px;
+  }
+  .co-policy div {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 600px) {
+  .co h1 {
+    font-size: 8vw;
+  }
+  .co-links {
+    margin: 12px 0 18px;
+    gap: 8px 12px;
+  }
+  .co-links a,
+  .co-links button,
+  .co-policy,
+  .co-policy button,
+  .co-tabs button,
+  .co-caption button {
+    font-size: 13px;
+  }
+  .co-policy {
+    margin: 14px 0;
+  }
+  .co-policy label,
+  .co-policy div {
+    gap: 5px;
+  }
+  .co-policy input[type="range"] {
+    width: 28vw;
+  }
+  .co-policy input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+  }
+  .co-tabs button {
+    min-height: 42px;
+  }
+  .co-result {
+    font-size: 14px;
+    gap: 4px;
+    padding: 12px;
+  }
+  .co-view {
+    padding: 12px;
+  }
+  .co pre {
+    font-size: 12px;
+  }
+  .co-head {
+    margin: 10px 0 18px;
+    padding-top: 12px;
+  }
+  .co-head p {
+    font-size: 15px;
+  }
+  .co-map strong,
+  .co-ledger b {
+    font-size: 14px;
+  }
+}
+@media (max-width: 362px) {
+  .co-policy,
+  .co-policy button,
+  .co-map span,
+  .co-ledger div {
+    font-size: 12px;
+  }
+  .co-policy input[type="checkbox"] {
+    width: 13px;
+    height: 13px;
+  }
+  .co-policy label {
+    gap: 3px;
+  }
+}

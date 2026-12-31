@@ -1,0 +1,70 @@
+---
+id: "json-rpc"
+name: "JSON-RPC 2.0"
+cn: "远程调用与请求关联"
+org: "JSON-RPC Working Group"
+date: "2010-03"
+kind: "协议发布"
+category: "工程系统"
+headline: "先把每条响应交给正确的请求。"
+q: "两个智能体同时查库存，第二条先回来，谁负责把它交回对应的任务？"
+intro: "JSON-RPC 定义如何用 JSON 表达方法、参数、响应和错误。MCP 和 A2A 的 JSON-RPC 绑定都用到了它。读懂这一层，才容易分清通信编号、任务编号和业务编号。"
+related: ["mcp-version","a2a-task","durable"]
+source: "https://www.jsonrpc.org/specification"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+采购协调器同时处理两张申请单，第一张查键盘，第二张查显示器。若程序只维护一条按发送顺序排列的回调队列，显示器的结果可能被记到键盘名下。长连接、并行 HTTP 请求和消息重试都会暴露这个错误。
+
+## 底层原理
+
+### 一层通信解决哪件事
+
+请求包含 jsonrpc、method、可选的 params 和用于关联响应的 id。这里统一用字符串编号。成功响应有 result，失败响应有 error，二者只能出现一个。错误对象通常含整数 code 和 message，可附带 data。遇到无法确定请求身份的错误，不能随手取一条等待中的任务来接收。
+
+通知省略 id，接收端不应为这条通知返回 JSON-RPC 响应。它适合不需要本次应答的信号。需要验证对方是否接受报价任务时必须选有回执的调用方式。底层 HTTP 接受了请求，并不能证明任务已经完成。
+
+### 三种生命周期
+
+RPC 编号用来找到这次请求的等待者。远端任务号标识一段可能持续数小时的工作。业务操作号标识一次逻辑效果，例如申请 R17 的第 3 版只能生成一张草稿。一次查询超时可以换 RPC 编号，继续查原任务。若要重试写入，就必须遵守接收方的幂等约定。
+
+## 业务场景
+
+协调器给两个不同的客户端实例都分配了编号 8。单用数字作全局键会冲突。可以让每个连接或客户端有独立等待表，并给重新建立的实例分配新代号。超时清理后到达的迟到结果进入诊断记录，避免误交给另一次调用。
+
+## 工程实践
+
+下面假设通信层已经校验了响应结构，在一个客户端内用 Map 进行一次性分发。使用 has 区分空结果和没有等待者。
+
+```ts
+const pending=new Map([["r1","键盘"],["r2","显示器"]]);
+function deliver(id:string,stock:number){
+  if(!pending.has(id)) return "unmatched";
+  const item=pending.get(id);
+  pending.delete(id);
+  return {item,stock};
+}
+console.log([deliver("r2",0),deliver("r1",8),deliver("r2",0)]);
+```
+
+<ExampleOutput topic="json-rpc" />
+
+显示器先得到零库存，键盘随后得到八件，重复响应不会再次唤醒调用者。零库存是一次有效观察。传输失败、权限不足与业务无货需要不同的处理分支。
+
+## 局限与取舍
+
+等待表本身不具备持久化能力。进程重启后，应从任务记录恢复未完成的业务操作。给表中每条记录设置截止时间和释放路径，避免远端故障耗尽本地内存。不同上层协议对批处理、传输和方法名另有约束，不能仅凭 JSON 格式相似互换客户端。
+
+## 后续演进
+
+[MCP 版本与发现](/technology/mcp-version/)解释如何获得服务能力，[A2A 消息与任务](/technology/a2a-task/)说明一次调用结束后怎样继续工作。
+
+<details className="review">
+<summary><small>想一想</small><strong>把同一条 JSON-RPC 请求原样重发，能保证只创建一张采购单吗？</strong></summary>
+
+不能。id 主要负责关联请求和响应。将稳定业务操作号保存到接收端，用唯一约束、请求内容比对和结果查询处理重复。尚未查明结果时，不能换业务号再试。
+
+</details>

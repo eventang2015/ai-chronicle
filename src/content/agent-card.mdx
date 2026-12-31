@@ -1,0 +1,78 @@
+---
+id: "agent-card"
+name: "Agent Card"
+cn: "智能体发现与接口选择"
+org: "A2A Project · v1.0.0"
+date: "2026-03"
+kind: "协议发布"
+category: "智能体"
+headline: "先找到能谈这笔业务的服务。"
+q: "目录里有三个报价智能体，怎样选出能接收采购需求且兼容本地客户端的那一个？"
+intro: "A2A 用 Agent Card 描述智能体的能力、技能、接入方式和安全要求。本篇以 1.0.0 规范和 JSON-RPC 绑定为例，拆开业务匹配、接口兼容与访问授权。"
+related: ["a2a","a2a-task","delegation"]
+source: "https://a2a-protocol.org/v1.0.0/specification/"
+further: ["A2A · 1.0.0 发布记录","https://github.com/a2aproject/A2A/releases/tag/v1.0.0"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+在一个进程里，协调器可以直接调用报价模块。换成供应商自己维护的智能体后，双方的更新节奏、模型、工具和任务队列都不同。调用方只想知道它接受什么需求、能否异步处理、返回什么结果，并不需要看到对方内部的提示词。
+
+## 底层原理
+
+### 能力卡里有三个层面
+
+部署方可以在约定位置 /.well-known/agent-card.json 发布能力卡，也可以通过企业登记目录提供。skills 描述业务技能，例如显示器批量报价。默认输入输出媒体类型和技能上的覆盖设置说明如何交换内容。capabilities 描述是否支持流式更新、推送等交互特性。
+
+supportedInterfaces 按提供方偏好列出接口组合，每项带有 url、protocolBinding 和 protocolVersion。调用方应选择自己支持且满足业务策略的第一项。卡片顶层的 version 是智能体实现版本，不是协议版本。使用 1.0 的 HTTP 请求要发送 A2A-Version 头，不能拿应用的发布号代替。
+
+### 目录和授权分开
+
+公开描述只说明对方声称能做什么。企业应维护可信提供方与允许的接口，验证来源和授权要求。缓存按提供方、版本和授权范围隔离。面向特定用户的扩展信息不能当作所有人共享的目录。
+
+## 业务场景
+
+两个供应商都支持询价。甲只提供本客户端暂未支持的绑定，乙支持 JSONRPC，但不提供流式更新。若业务只需要最终报价，可以选择乙并查询任务。若合同要求持续进度，必须明确暴露能力缺口，不能假装支持。
+
+## 工程实践
+
+例子只取能力卡的必要投影。提供方已在内部目录核准，接口地址使用保留的示例域名。筛选保留声明的优先顺序。
+
+```ts
+const card={
+  version:"4.2.1",skills:[{id:"quote"}],
+  capabilities:{streaming:false},
+  supportedInterfaces:[
+    {protocolVersion:"1.0",protocolBinding:"GRPC",url:"https://vendor.example/grpc"},
+    {protocolVersion:"1.0",protocolBinding:"JSONRPC",url:"https://vendor.example/rpc"}
+  ]
+};
+function pick(skill:string,stream:boolean){
+  if(!card.skills.some(x=>x.id===skill))return null;
+  if(stream&&!card.capabilities.streaming)return null;
+  return card.supportedInterfaces.find(x=>
+    x.protocolBinding==="JSONRPC"&&x.protocolVersion==="1.0")?.url??null;
+}
+console.log([pick("quote",false),pick("quote",true),pick("buy",false)]);
+```
+
+<ExampleOutput topic="agent-card" />
+
+只有普通询价找到了兼容地址。没有流式能力与没有采购技能是两类失败，实际接入层应保留原因。此处没有发起任何网络请求。
+
+## 局限与取舍
+
+两个智能体都声称能报价，并不能证明税费、币种和计量单位完全一致。正式接入前用固定样本验证输入、输出、超时、取消和错误模型。把接口选择与业务质量评分分开记录，避免把偶发延迟当作永久不兼容。
+
+## 后续演进
+
+[A2A 消息与任务](/technology/a2a-task/)接上实际委派，[委派授权](/technology/delegation/)限制下一跳能够操作的资源。
+
+<details className="review">
+<summary><small>想一想</small><strong>卡片写着可以下单，为什么采购协调器仍然不能向它下单？</strong></summary>
+
+卡片声明的是远端能力。还要检查当前调用身份、用户授权、组织采购策略与本次审批范围。询价角色即使发现写入能力，也只能执行询价。
+
+</details>

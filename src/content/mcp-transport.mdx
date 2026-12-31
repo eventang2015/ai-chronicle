@@ -1,0 +1,77 @@
+---
+id: "mcp-transport"
+name: "Streamable HTTP"
+cn: "MCP 传输、流式响应与断线"
+org: "MCP · Streamable HTTP"
+date: "2026-07"
+kind: "协议发布"
+category: "工程系统"
+headline: "传输结束不等于业务已经结束。"
+q: "工具返回到一半连接断开，客户端能从最后一条事件继续读取吗？"
+intro: "MCP 可以使用标准输入输出或 Streamable HTTP。本篇按 2026-07-28 版解释消息边界、请求头、取消和重新请求，并指出早期恢复示例的适用范围。"
+related: ["mcp-version","mcp-tools","retry-budget"]
+source: "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http"
+further: ["MCP · 传输概览","https://modelcontextprotocol.io/specification/2026-07-28/basic/transports"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+开发机上，Node.js 宿主启动一个本地进程；生产环境里，多台宿主通过网关访问统一库存服务。相同的方法和参数可以复用，进程退出、网关缓冲和连接中断却需要不同的处理。
+
+## 底层原理
+
+### 两种消息边界
+
+标准输入输出方式中，客户端与子进程通过换行分隔的 JSON-RPC 消息交流。一次读取可能包含半行，也可能包含多行。应使用增量解码与行缓冲，普通日志写到标准错误，避免调试文字混进协议流。
+
+Streamable HTTP 通过 POST 发送 JSON-RPC 请求。客户端声明可接收 application/json 和 text/event-stream。前者一次返回，后者按服务端发送事件 SSE 的规则拆帧。网络分片和 SSE 事件并不一一对应。代理若缓冲整个响应，用户可能等到最后才收到所有进度。
+
+### 版本变化影响恢复
+
+2026-07-28 版的请求头需要与正文中的版本、方法对应。tools/call 同时镜像工具名称。新版移除了旧式 SSE 事件重投和 Last-Event-ID 恢复机制，关闭响应流会触发取消处理。取消传播到服务端时，下游业务动作可能已经发生。是否安全重发取决于实际效果与工具契约。
+
+## 业务场景
+
+只读盘点中断时，可以在预算内以新 RPC 编号重查，并把最新快照标明。若是创建草稿时断线，应先凭原业务操作号核对结果。若是等待远端 Agent 报价，则按 A2A 任务号恢复。三种中断不能共用一个「再调用一次」按钮。
+
+## 工程实践
+
+示例构造一个 ASCII 工具名的请求并从正文派生 HTTP 头。真实系统使用受信任的端点和标准客户端处理认证、编码、超时及响应解析。
+
+```ts
+const version="2026-07-28";
+const body={jsonrpc:"2.0",id:"stock-1",method:"tools/call",params:{
+  name:"inventory.read",arguments:{sku:"M24"},
+  _meta:{"io.modelcontextprotocol/protocolVersion":version,
+    "io.modelcontextprotocol/clientCapabilities":{},
+    "io.modelcontextprotocol/clientInfo":{name:"buyer",version:"1.0"}}
+}};
+const headers={
+  "Content-Type":"application/json",
+  "Accept":"application/json, text/event-stream",
+  "MCP-Protocol-Version":version,
+  "Mcp-Method":body.method,"Mcp-Name":body.params.name
+};
+console.log({headers,id:body.id});
+```
+
+<ExampleOutput topic="mcp-transport" />
+
+这里打印的头部与正文来自同一份定义。若接入层硬编码另一个方法或版号，请求可能在业务处理之前就被拒绝。请求标识只属于这次往返。
+
+## 局限与取舍
+
+把首个事件等待时间、事件间隔和总截止时间分开。保活信息不能无限延长任务预算。慢消费者要限制缓冲量，主动取消后还需核对在途副作用。排障时分别记录网络断开、远端确认取消和最终业务状态。
+
+## 后续演进
+
+[重试预算](/technology/retry-budget/)限制额外流量，[A2A 流式任务](/technology/a2a-stream/)介绍另一种按任务恢复的模型。
+
+<details className="review">
+<summary><small>想一想</small><strong>SSE 连接一直有进度事件，是否可以取消总超时？</strong></summary>
+
+不可以。进度只表明有数据传来，任务可能一直停在同一阶段。保留总体截止时间和无实质进展上限。超时后记录原操作号与最后可信状态，等待核对或转人工。
+
+</details>

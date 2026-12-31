@@ -1,0 +1,78 @@
+---
+id: "mcp-tools"
+name: "MCP Tools"
+cn: "工具目录、分页与调用结果"
+org: "MCP · Tools"
+date: "2026-07"
+kind: "协议发布"
+category: "工程系统"
+headline: "列出工具只是第一步。"
+q: "库存工具返回 HTTP 200，为什么不能直接让协调器按零库存采购？"
+intro: "以 MCP 2026-07-28 为例，跟踪一次 tools/list、tools/call 以及调用结果的处理。目录、输入校验、协议错误、工具错误和业务空值各有不同的含义。"
+related: ["mcp-version","tool-contract","mcp-transport"]
+source: "https://modelcontextprotocol.io/specification/2026-07-28/server/tools"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+仓库服务有上百个工具。宿主取了第一页就宣布找不到 inventory.read，另一份实现又把调用超时转换成库存 0。两者都能让系统做出错误采购决定。接入层需要向上游保留故障发生的阶段。
+
+## 底层原理
+
+### 如何获得可用的工具集合
+
+客户端发 tools/list。逐页读取 tools 和 nextCursor，后者存在时作为下一次请求的 cursor 原样传回。游标不透明，不能把它当作页码自行递增。记录已见游标并设置最大页数。目录一直变化或超限时把构建标为未完成，不要用一半目录覆盖旧快照。
+
+新版目录结果中的 ttlMs 提供新鲜度提示，cacheScope 区分公共和私有缓存范围。服务端支持并启用目录变更订阅时，变更通知可以触发失效。私有目录必须按授权范围隔离。工具描述与参数模式同时保存，内部用服务标识加工具名避免同名冲突。
+
+### 调用与解码
+
+模型建议查询后，宿主依据工具的 inputSchema 校验参数，再结合可信会话确认仓库访问范围。tools/call 的 params 里包含 name 和 arguments，新版还带请求元数据。协议返回 error 时先查方法、参数或版本。拿到 result 后，先识别 resultType。需要补充输入时暂停本次计划。完整结果还要检查 isError，再核对业务字段与 outputSchema。
+
+## 业务场景
+
+申请 R17 要给新工位配 12 个显示器。只有成功查到可用库存才能计算缺口。如果工具执行失败，协调器应暂停依赖库存的采购量计算。即便读数有效，库存快照也可能变化，创建采购草稿前还需核对业务修订。
+
+## 工程实践
+
+以下只演示响应分类。输入是已完成 JSON-RPC 结构校验的新版响应。业务结果约定库存为非负安全整数。
+
+```ts
+type Reply={error:{code:number}}|{result:{
+  resultType:"complete"|"input_required";
+  isError?:boolean;structuredContent?:{available?:unknown}
+}};
+function classify(x:Reply){
+  if("error" in x)return "rpc-error";
+  const r=x.result;
+  if(r.resultType==="input_required")return "pause";
+  if(r.isError)return "tool-error";
+  const n=r.structuredContent?.available;
+  return typeof n==="number"&&Number.isSafeInteger(n)&&n>=0?n:"invalid";
+}
+console.log([classify({error:{code:-32602}}),
+  classify({result:{resultType:"input_required"}}),
+  classify({result:{resultType:"complete",isError:true}}),
+  classify({result:{resultType:"complete",structuredContent:{available:0}}})]);
+```
+
+<ExampleOutput topic="mcp-tools" />
+
+前三条分别进入协议错误、补充输入和工具失败，最后的零可以进入缺口计算。若返回文本「库存未知」，不能用类型转换将它变成可用数量。
+
+## 局限与取舍
+
+目录标题和只读提示用来帮助选择工具，不构成授权。服务端仍需校验调用者。对于可变工具契约，保存当时使用的版本和参数摘要。若参数验证失败，刷新目录并重新生成提案，不能盲目删除未知字段后执行写操作。
+
+## 后续演进
+
+[工具设计](/technology/tool-contract/)讨论契约粒度，[工具搜索](/technology/tool-search/)讲怎样挑出本轮定义，[传输层](/technology/mcp-transport/)解释网络异常。
+
+<details className="review">
+<summary><small>想一想</small><strong>一页工具列表里没有目标工具，可以据此断定权限不足吗？</strong></summary>
+
+先看是否仍有下一页、缓存是否过期、连接端点和身份是否正确。完整目录没有出现也只能说明当前视角下不可用。权限判定以资源服务的实际校验为准。
+
+</details>
