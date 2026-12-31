@@ -3,12 +3,15 @@ import { all, read, save, url, at, favorites } from "../data";
 import { internal, resume } from "../progress";
 import paths from "../paths.json";
 import courses from "../shorts.json";
+import { PlanSummary } from "./PlanSummary";
+import { addPlanFields } from "../day-progress";
 import { stages } from "../stages";
 import labs from "../labs.json";
 
 type Pair = [string, string];
 const course = (id: string) => "/course/" + id + "/";
 const entries = new Map<string, (s: string) => boolean>();
+addPlanFields(entries);
 const flag = (s: string) => s === "1" || s === "0";
 const text = (s: string) => s.length > 0 && s.length <= 160;
 const link = (s: string) => !!internal(s);
@@ -69,13 +72,16 @@ function restore(s: string) {
   let n = 0;
   for (const [k, v] of incoming as Pair[]) {
     const old = read(k);
-    if (k !== "saved" && old) continue;
+    if (k !== "saved" && old) {
+      continue;
+    }
     const merged =
       k === "saved"
         ? JSON.stringify([...new Set([...favorites(), ...JSON.parse(v)])])
         : v;
     save(k, merged);
-    if (read(k) === merged) n++;
+    if (read(k) !== merged) throw new Error("storage");
+    n++;
   }
   return n;
 }
@@ -124,7 +130,54 @@ export function Dashboard() {
       window.removeEventListener("storage", load);
     };
   }, []);
-  if (!ready) return <p>正在读取本机进度…</p>;
+  useEffect(() => {
+    if (ready && location.hash === "#backup")
+      document.getElementById("backup")?.scrollIntoView();
+  }, [!!ready]);
+  return (
+    <>
+      {ready ? <PersonalProgress /> : <p>正在读取本机进度…</p>}
+      <div className="my-backup" id="backup">
+        <h2>带走学习进度</h2>
+        <p>
+          记录只在当前浏览器。备份包含打卡、复盘笔记和结课评分。换设备前导出
+          JSON，导入时补齐空缺、合并收藏，已有记录以本机为准。
+        </p>
+        <button className="secondary" onClick={backup}>
+          导出记录 ↓
+        </button>
+        <label className="secondary">
+          导入记录 ↑
+          <input
+            type="file"
+            accept="application/json,.json"
+            aria-label="导入记录"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              try {
+                if (file.size > 512000) throw Error();
+                const n = restore(await file.text());
+                show((v) => v + 1);
+                tell("已合并 " + n + " 项记录。");
+              } catch (e) {
+                tell(
+                  e instanceof Error && e.message === "storage"
+                    ? "存储失败，部分记录可能未导入。"
+                    : "无法读取，请使用本站或独立打卡页导出的进度文件。",
+                );
+              }
+            }}
+          />
+        </label>
+        <p role="status">{message}</p>
+      </div>
+    </>
+  );
+}
+
+function PersonalProgress() {
   const done = courses.filter((t) => read("course-" + t.slug) === "done");
   const seen = all.filter((t) => read("read-" + t.id) === "1");
   const wrong = paths.filter((p) => read("wrong-" + p.id) === "1");
@@ -149,6 +202,7 @@ export function Dashboard() {
     "路线与自测";
   return (
     <>
+      <PlanSummary />
       <div className="my-top">
         <div>
           <div className="eyebrow">{resume() ? "接着上次读" : "推荐起点"}</div>
@@ -255,38 +309,6 @@ export function Dashboard() {
           empty="在专题末尾选择读完并下一篇。"
           items={seen.map((t) => [url(t.id), t.cn])}
         />
-      </div>
-      <div className="my-backup">
-        <h2>带走学习进度</h2>
-        <p>
-          记录只在当前浏览器。换设备前导出
-          JSON，导入时补齐空缺、合并收藏，已有记录以本机为准。
-        </p>
-        <button className="secondary" onClick={backup}>
-          导出记录 ↓
-        </button>
-        <label className="secondary">
-          导入记录 ↑
-          <input
-            type="file"
-            accept="application/json,.json"
-            aria-label="导入记录"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (!file) return;
-              try {
-                if (file.size > 512000) throw Error();
-                const n = restore(await file.text());
-                show((v) => v + 1);
-                tell("已合并 " + n + " 项记录。");
-              } catch {
-                tell("无法读取，请使用本站导出的进度文件。");
-              }
-            }}
-          />
-        </label>
-        <p role="status">{message}</p>
       </div>
     </>
   );

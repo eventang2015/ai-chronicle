@@ -1,6 +1,7 @@
 import { all, at, url } from "./data";
 import courses from "./shorts.json";
 import routes from "./paths.json";
+import dayTitles from "./day-titles.json";
 import labs from "./labs.json";
 type Hit = { href: string; name: string; cn: string; kind: string };
 const aliases: Record<string, string> = {
@@ -20,6 +21,26 @@ export const topic = (id: string): Hit => ({
 });
 const norm = (s: string) => s.toLowerCase().replace(/[、,，/\s·_-]/g, "");
 const entries = [
+  {
+    hit: {
+      href: "/plan/",
+      name: "56 天学习计划",
+      cn: "8 周 · 每日任务",
+      kind: "计划",
+    },
+    alias: ["打卡", "学习计划", "56天", "每日任务", "今日任务"],
+    text: "Node.js 后端 每日打卡 学习日历",
+  },
+  ...dayTitles.map((title, i) => ({
+    hit: {
+      href: "/plan/#d" + (i + 1),
+      name: title,
+      cn: "第 " + (i + 1) + " 天",
+      kind: "计划",
+    },
+    alias: ["Day" + (i + 1)],
+    text: "",
+  })),
   ...courses.map((c, i) => ({
     hit: {
       href: "/course/" + c.slug + "/",

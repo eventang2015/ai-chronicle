@@ -1,0 +1,15 @@
+---
+import Layout from "../components/Layout.astro";
+import { DailyPlan } from "../components/DailyPlan";
+import "../styles/daily.css";
+---
+
+<Layout
+  title="56 天 AI 学习计划"
+  page="me"
+  desc="给 Node.js 后端开发者的 8 周学习计划。每天 1 至 2 小时，读短课、做实验、复述原理，最后用 20 道题验收只读售后助手。"
+>
+  <section class="wrap daily">
+    <DailyPlan client:load />
+  </section>
+</Layout>

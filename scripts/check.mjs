@@ -192,6 +192,11 @@ fs.writeFileSync(
   ),
 );
 fs.writeFileSync("src/samples.json", JSON.stringify(samples));
+const daily = JSON.parse(fs.readFileSync("src/daily.json", "utf8"));
+fs.writeFileSync(
+  "src/day-titles.json",
+  JSON.stringify(daily.days.map((d) => d.title)),
+);
 console.log(
   records.length + " articles, references and TypeScript examples checked",
 );

@@ -24,8 +24,18 @@ const ids = JSON.parse(read("src/records.json")).map((t) => t.id);
 const routes = JSON.parse(read("src/paths.json")).map((t) => t.id);
 function check(raw, from) {
   const { pathname, hash } = new URL(raw, origin + from);
+  if (pathname.endsWith(".csv")) {
+    assert(
+      fs.statSync("dist" + pathname).isFile() &&
+        read("dist" + pathname) === read("public" + pathname),
+      from + " => " + raw,
+    );
+    return;
+  }
   assert(html.has(pathname), from + " => " + raw);
   if (!hash) return;
+  if (pathname === "/plan/" && /^#d([1-9]|[1-4][0-9]|5[0-6])$/.test(hash))
+    return;
   const id = decodeURIComponent(hash.slice(1));
   if (["/", "/graph/"].includes(pathname) && ids.includes(id)) return;
   if (pathname === "/paths/" && routes.includes(id)) return;
@@ -40,6 +50,8 @@ for (const [path, body] of html)
   for (const [, link] of body.matchAll(/<a\s[^>]*?href="([/#][^"]*)"/g))
     check(link, path);
 for (const lab of labs) check(lab.href, "/");
+for (const task of JSON.parse(read("src/daily.json")).days)
+  for (const link of task.links) check(link, "/plan/");
 const pages = [...html.keys()].filter((p) => p !== "/me/");
 fs.writeFileSync(
   "dist/sitemap.xml",

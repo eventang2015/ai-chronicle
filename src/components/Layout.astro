@@ -49,6 +49,7 @@ const {
     <main id="main" tabindex="-1" data-page={page}>
       <slot />
     </main>
+    <a class="daily-back" hidden href="/plan/"></a>
     <footer class="wrap">
       <span>
         AI演进志 <i>/</i> AI CHRONICLE
@@ -60,6 +61,15 @@ const {
 
 <script>
   import { save } from "../data";
+  import { dayNumber } from "../day-progress";
+  const n = dayNumber(new URLSearchParams(location.search).get("day") || "");
+  if (n && location.pathname !== "/plan/") {
+    const a = document.querySelector<HTMLAnchorElement>(".daily-back")!;
+    a.href = "/plan/#d" + n;
+    a.textContent = "← 第 " + n + " 天 · 返回任务";
+    a.hidden = false;
+    document.body.classList.add("from-daily");
+  }
   const lab = document.querySelector('main[data-page="lab"]');
   if (lab && !location.pathname.startsWith("/principles/")) {
     const log = (event: Event) => {

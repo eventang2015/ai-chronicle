@@ -1,0 +1,379 @@
+.daily {
+  max-width: 1130px;
+  padding: 44px 0 80px;
+}
+.dp-head,
+.dp-actions,
+.dp-rail,
+.dp-arrows,
+.dp-runs,
+.dp-text {
+  display: flex;
+  align-items: center;
+}
+.dp-head,
+.dp-arrows {
+  justify-content: space-between;
+}
+.dp-head a,
+.dp-text,
+.dp-help a,
+.dp-runs a,
+.dp-arrows button {
+  color: var(--blue);
+  font-weight: 600;
+}
+.dp-head a,
+.dp-text,
+.dp-arrows button,
+.dp-runs a,
+.dp-runs button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 6px;
+}
+.dp-head .eyebrow {
+  gap: 8px;
+}
+.daily .daily-meter {
+  margin: 10px 0 32px;
+}
+.dp-grid {
+  display: grid;
+  grid-template-columns: minmax(285px, 32%) minmax(0, 1fr);
+  gap: 7%;
+}
+.dp-aside h2 {
+  font-size: 20px;
+  margin: 8px 0 16px;
+}
+.dp-weeks button {
+  display: grid;
+  grid-template-columns: 30px 1fr 32px;
+  gap: 6px;
+  align-items: center;
+  min-height: 56px;
+  width: 100%;
+  padding: 8px;
+  text-align: left;
+  font-size: 15px;
+  border-bottom: 1px solid var(--fine);
+}
+.dp-weeks span,
+.dp-weeks small {
+  font: 14px var(--mono);
+  color: var(--muted);
+}
+.dp-weeks button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--blue);
+  font-weight: 700;
+}
+.dp-weeks button:hover,
+.dp-rail button:hover {
+  color: var(--blue);
+}
+.dp-week-info {
+  margin-top: 26px;
+  line-height: 1.7;
+}
+.daily p {
+  line-height: 1.8;
+  font-size: 16px;
+  margin: 8px 0 16px;
+  color: var(--sub);
+}
+.dp-week-info p,
+.daily .dp-help {
+  font-size: 14px;
+}
+.dp-rail {
+  gap: 5px;
+}
+.dp-rail button {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  justify-content: center;
+  position: relative;
+  background: var(--surface);
+  font: 600 16px var(--mono);
+  border-radius: 5px;
+}
+.dp-rail svg {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  color: var(--blue);
+  stroke-width: 3;
+}
+.dp-rail button[aria-current],
+.dp-runs button[aria-pressed="true"] {
+  background: var(--solid);
+  color: white;
+}
+.dp-rail button[aria-current] svg {
+  color: white;
+}
+.dp-task {
+  padding-top: 30px;
+}
+.dp-task h1 {
+  font-size: clamp(30px, 3.5vw, 44px);
+  line-height: 1.3;
+  margin: 10px 0 14px;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.dp-links {
+  margin: 18px 0;
+  border-block: 1px solid var(--rule);
+}
+.dp-resource {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+.dp-resource + .dp-resource {
+  border-top: 1px solid var(--fine);
+}
+.dp-resource a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--blue);
+  font-weight: 600;
+  min-height: 44px;
+  line-height: 1.45;
+}
+.dp-resource a:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.dp-resource svg {
+  width: 19px;
+  flex: none;
+}
+.dp-resource a:first-child span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.dp-resource small {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 400;
+  margin: 3px 0;
+}
+.dp-resource a + a {
+  border-left: 1px solid var(--rule);
+  padding: 0 4px 0 14px;
+  font-size: 14px;
+  flex: none;
+}
+.dp-check {
+  background: var(--tint);
+  border-left: 3px solid var(--blue);
+  padding: 14px 18px;
+}
+.dp-check b {
+  font-size: 14px;
+  color: var(--blue);
+}
+.dp-check p {
+  margin: 4px 0 0;
+  color: var(--text);
+}
+.dp-actions {
+  margin: 18px 0 24px;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.dp-actions button {
+  min-height: 46px;
+  gap: 8px;
+}
+.dp-arrows {
+  border-top: 1px solid var(--rule);
+  padding: 8px 0;
+  font-size: 14px;
+}
+.dp-arrows button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.dp-arrows svg {
+  width: 17px;
+}
+.daily summary {
+  min-height: 50px;
+  gap: 6px;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 12px 0;
+  line-height: 1.5;
+  justify-content: space-between;
+}
+.daily summary:after {
+  font-size: 20px;
+  color: var(--blue);
+}
+.daily details[open] {
+  padding-bottom: 14px;
+}
+.daily details[open] > summary {
+  color: var(--blue);
+}
+.daily details:not([open]) > summary:after {
+  content: "+";
+}
+.daily textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 12px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.daily pre {
+  background: var(--surface);
+  padding: 12px;
+  overflow: auto;
+  font: 14px/1.7 var(--mono);
+}
+.daily .dp-help {
+  border-top: 1px solid var(--rule);
+  padding-top: 20px;
+}
+.dp-runs {
+  gap: 10px;
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+.dp-runs button {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0 16px;
+}
+.dp-runs a {
+  margin-left: auto;
+  font-size: 14px;
+}
+.dp-scores {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.dp-scores div {
+  background: var(--surface);
+  padding: 12px 8px;
+  font-size: 14px;
+}
+.dp-scores b {
+  display: block;
+  font: 700 20px var(--mono);
+  margin: 10px 0;
+}
+.dp-scores span {
+  color: var(--muted);
+}
+.dp-exam details summary {
+  font-weight: 500;
+}
+.dp-notice {
+  background: var(--text);
+  color: var(--bg);
+  padding: 12px;
+  position: sticky;
+  bottom: 12px;
+}
+.dp-mobile {
+  display: none;
+}
+@media (max-width: 820px) {
+  .daily {
+    padding: 16px 0 50px;
+  }
+  .dp-grid {
+    display: block;
+  }
+  .dp-weeks,
+  .dp-week-info,
+  .dp-aside h2 {
+    display: none;
+  }
+  .dp-mobile {
+    display: block;
+  }
+  .daily .daily-meter {
+    margin: 3px 0 14px;
+  }
+  .dp-head a,
+  .dp-head .eyebrow {
+    font-size: 14px;
+  }
+  .dp-mobile select {
+    width: 100%;
+    margin-bottom: 10px;
+    color: var(--text);
+    background: var(--bg);
+    font: inherit;
+    height: 44px;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: 0 8px;
+    text-overflow: ellipsis;
+  }
+  .dp-rail {
+    gap: 3px;
+  }
+  .dp-rail button {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .dp-task {
+    padding-top: 20px;
+  }
+  .dp-actions {
+    gap: 12px;
+    margin: 14px 0;
+  }
+  .dp-actions button {
+    padding-inline: 14px;
+    font-size: 15px;
+  }
+  .dp-links {
+    margin: 12px 0;
+  }
+  .dp-check {
+    padding: 12px 14px;
+  }
+  .dp-task h1 {
+    margin: 6px 0 10px;
+  }
+  .dp-check p,
+  .dp-resource a {
+    font-size: 15px;
+  }
+}
+@media (max-width: 365px) {
+  .dp-actions button {
+    padding-inline: 9px;
+    font-size: 14px;
+  }
+  .dp-arrows button {
+    gap: 0;
+  }
+  .dp-head .eyebrow svg {
+    display: none;
+  }
+  .dp-mobile select {
+    font-size: 15px;
+  }
+}

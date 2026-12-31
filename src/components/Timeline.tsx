@@ -225,11 +225,11 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/course/">
-        <span className="eyebrow">V4.5　/　46 LESSONS</span>
-        <strong>46 节基础课，读懂 369 篇 AI 专题</strong>
+      <a className="agent-promo" href="/plan/">
+        <span className="eyebrow">V4.6　/　56 DAYS</span>
+        <strong>56 天学 AI · 从第一条规则到售后助手</strong>
         <span>
-          进入课程 <ArrowRight size={17} />
+          查看计划 <ArrowRight size={17} />
         </span>
       </a>
       <section className="below">
