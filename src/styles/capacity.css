@@ -1,0 +1,415 @@
+.cap h1 {
+  margin-bottom: 14px;
+}
+.cap p,
+.cap li {
+  color: var(--sub);
+  line-height: 1.8;
+}
+.cap-links,
+.cap-row,
+.cap-bits,
+.cap-check,
+.cap-slider > span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cap-links {
+  gap: 10px 22px;
+  margin: 16px 0 26px;
+}
+.cap a,
+.cap summary {
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 600;
+}
+.cap-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-bottom: 1px solid var(--rule);
+}
+.cap-tabs button {
+  font-size: 15px;
+  font-weight: 650;
+  padding: 14px 0;
+  justify-content: center;
+  border-bottom: 3px solid transparent;
+}
+.cap-tabs button[aria-pressed="true"] {
+  color: var(--blue);
+  background: linear-gradient(transparent, var(--tint));
+  border-color: var(--blue);
+}
+.cap-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr);
+  margin-top: 20px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.cap-input,
+.cap-result {
+  min-width: 0;
+  padding: 26px;
+}
+.cap-input {
+  background: var(--surface);
+  border-right: 1px solid var(--rule);
+  font-size: 14px;
+}
+.cap-fields {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 16px;
+}
+.cap label {
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+.cap select,
+.cap-bits button {
+  font-family: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  font-size: 14px;
+  padding: 9px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cap select {
+  width: 100%;
+  display: block;
+  margin: 8px 0 18px;
+}
+.cap-row,
+.cap-slider > span {
+  justify-content: space-between;
+}
+.cap-bits {
+  gap: 6px;
+}
+.cap-bits button {
+  padding: 7px 14px;
+}
+.cap-bits button[aria-pressed="true"] {
+  background: var(--solid);
+  color: white;
+  border-color: var(--solid);
+}
+.cap button:hover {
+  border-color: var(--blue);
+}
+.cap-slider {
+  display: block;
+  margin-top: 14px;
+}
+.cap-slider b,
+.cap-verdict,
+.cap-run .cap-row b:last-child {
+  color: var(--blue);
+}
+.cap input {
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--solid);
+  flex: none;
+}
+.cap-slider input {
+  width: 100%;
+  height: 20px;
+  display: block;
+  margin-top: 4px;
+}
+.cap-check {
+  margin-top: 18px;
+}
+.cap-check input {
+  width: 16px;
+  height: 16px;
+}
+.cap small {
+  color: var(--sub);
+  font-size: 13px;
+}
+.cap-result {
+  --warn: #b33f19;
+  --accent: #087e73;
+  --steel: #8592aa;
+  --extra: #885ac9;
+}
+[data-theme="dark"] .cap-result {
+  --warn: #ff987e;
+  --accent: #46c4af;
+  --steel: #8690a9;
+  --extra: #b090fa;
+}
+.cap-verdict[data-over="true"] {
+  color: var(--warn);
+}
+.cap-total {
+  color: var(--sub);
+  margin: 14px 0 18px;
+  font-family: var(--mono);
+}
+.cap-total strong {
+  font-size: clamp(36px, 4vw, 54px);
+  letter-spacing: -0.055em;
+  color: var(--text);
+}
+.cap-bar {
+  display: flex;
+  position: relative;
+  background: var(--fine);
+  height: 32px;
+  border-radius: 6px;
+}
+.cap-bar i:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.cap-bar em {
+  position: absolute;
+  height: calc(100% + 12px);
+  top: -6px;
+  background: var(--warn);
+  width: 3px;
+  outline: 2px solid var(--bg);
+}
+.cap-c0 {
+  background: var(--blue);
+}
+.cap-c1 {
+  background: var(--steel);
+}
+.cap-c2 {
+  background: var(--accent);
+}
+.cap-c3 {
+  background: var(--extra);
+}
+.cap-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 24px;
+  margin: 22px 0;
+}
+.cap-legend span {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--sub);
+  font-size: 14px;
+}
+.cap-legend i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex: none;
+}
+.cap-legend b {
+  margin-left: auto;
+  color: var(--text);
+  font-family: var(--mono);
+}
+.cap-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  text-align: center;
+}
+.cap-stats div {
+  padding: 15px 0;
+  background: var(--surface);
+  border-radius: 8px;
+}
+.cap-stats b {
+  display: block;
+  font-size: 18px;
+  margin-top: 5px;
+}
+.cap-result p {
+  font-size: 15px;
+  margin: 14px 0 8px;
+}
+.cap summary {
+  justify-content: space-between;
+  padding: 14px 0;
+}
+.cap pre {
+  font: 14px/1.7 var(--mono);
+  overflow: auto;
+  max-width: 100%;
+  border-radius: 10px;
+  padding: 16px;
+}
+.cap article {
+  max-width: 800px;
+  margin: 46px auto;
+}
+.cap article h2 {
+  margin: 36px 0 15px;
+  font-size: clamp(20px, 2.2vw, 27px);
+}
+.cap article p,
+.cap article li {
+  margin: 14px 0;
+}
+.cap article strong {
+  color: var(--text);
+}
+.cap article ol {
+  padding-left: 1.4em;
+}
+.cap article details {
+  margin-top: 12px;
+}
+.cap-perf .cap-fields {
+  grid-template-columns: 1fr 1fr;
+  gap: 26px;
+}
+.cap-run {
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 18px 20px 6px;
+  margin-top: 20px;
+}
+.cap-dots {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin: 14px 0;
+}
+.cap-dots span {
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 0;
+  text-align: center;
+  border-radius: 6px;
+  color: var(--sub);
+}
+.cap-dots span[data-pass="true"] {
+  background: var(--tint);
+  color: var(--blue);
+}
+.cap-run details p {
+  font-size: 14px;
+}
+@media (max-width: 980px) {
+  .cap-input,
+  .cap-result {
+    padding: 18px;
+  }
+  .cap-legend {
+    gap: 10px 14px;
+  }
+  .cap-stats b {
+    font-size: 16px;
+  }
+}
+@media (max-width: 800px) {
+  .cap-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cap-input {
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .cap-tabs button {
+    font-size: 13px;
+  }
+}
+@media (max-width: 600px) {
+  .cap h1 {
+    font-size: 8vw;
+  }
+  .cap-links {
+    gap: 8px 12px;
+    margin: 12px 0;
+  }
+  .cap-links a,
+  .cap small,
+  .cap-legend span,
+  .cap pre {
+    font-size: 12px;
+  }
+  .cap-tabs button {
+    padding: 10px 0;
+    font-size: 13px;
+  }
+  .cap-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cap-grid {
+    margin-top: 12px;
+  }
+  .cap-input,
+  .cap-result {
+    padding: 14px;
+  }
+  .cap-stats b,
+  .cap-result p {
+    font-size: 14px;
+  }
+  .cap-legend span {
+    gap: 4px;
+  }
+  .cap-fields {
+    gap: 10px;
+  }
+  .cap-slider {
+    margin-top: 10px;
+  }
+  .cap-bits button {
+    padding: 7px 12px;
+  }
+  .cap-run {
+    padding: 14px 12px 4px;
+  }
+  .cap-perf .cap-fields {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .cap-dots {
+    gap: 4px;
+  }
+  .cap-dots span {
+    font-size: 11px;
+  }
+  .cap-run .cap-row b,
+  .cap-run details p {
+    font-size: 13px;
+  }
+  .cap-run details {
+    margin-top: 4px;
+  }
+  .cap-check {
+    margin-top: 12px;
+  }
+}
+@media (max-width: 355px) {
+  .cap select,
+  .cap label,
+  .cap-bits button {
+    font-size: 13px;
+  }
+  .cap-stats b {
+    font-size: 12px;
+  }
+  .cap-bits button {
+    padding: 7px 9px;
+  }
+  .cap-legend {
+    column-gap: 10px;
+  }
+  .cap-legend span {
+    font-size: 11px;
+  }
+}

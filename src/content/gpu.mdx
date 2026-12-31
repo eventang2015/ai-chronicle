@@ -1,0 +1,70 @@
+---
+id: "gpu"
+name: "GPU & Tensor Cores"
+cn: "GPU 并行计算与显存层次"
+org: "NVIDIA · CUDA 9"
+date: "2017-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "一次矩阵乘法，数据要在芯片里走多远？"
+q: "同一张卡跑得动一条请求，为什么增加并发后吞吐还会提高？"
+intro: "GPU 用大量线程并行处理相似的运算。理解矩阵分块、数据复用与不同层级的存储，才能解释推理服务的吞吐、延迟和显存占用。"
+related: ["transformer","roofline","flash"]
+source: "https://developer.nvidia.com/blog/programming-tensor-cores-cuda-9/"
+further: ["NVIDIA · GPU 性能基础","https://docs.nvidia.com/deeplearning/performance/dl-performance-gpu-background/index.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一名后端工程师把客服问题逐条送给模型，GPU 已经有负载，但每秒产出的文字很少。把同时到达的请求合在一起，吞吐明显上升。要解释这种变化，可以从模型里反复出现的线性层开始。
+
+## 底层原理
+
+### 从线性层到并行线程
+
+线性层把一批隐藏向量乘以权重矩阵。输入有 M 行、每行 K 个数，权重有 K 行、N 列，结果的每个元素都是长度 K 的点积。按一次乘加计两次浮点运算，工作量约为 2 × M × K × N。不同输出块可并行计算，同一块内还会复用输入和权重。
+
+在 NVIDIA GPU 上，计算内核会启动许多线程块，流式多处理器 SM 接收线程块，线程按 warp 成组调度。普通算术单元处理通用计算，Tensor Core 擅长特定形状和精度的矩阵乘加。算子形状、数据类型和底层实现共同决定能否用好硬件。
+
+### 为什么数据放在哪里如此重要
+
+权重常驻显存，计算块从显存经缓存读取数据，在片上共享存储和寄存器中重复使用小块，再写回结果。片上资源速度快但容量小，一个块若使用过多寄存器或共享存储，可同时驻留的线程块就会变少。分块需要在复用和并发之间取舍。
+
+## 业务场景
+
+客服预填充时，一段输入的多个位置可以一起进入线性层。逐词解码时，每条活跃序列通常只贡献一个新位置。若有足够多的独立会话，就能让一次矩阵运算处理更多行，摊薄读取同一组权重的成本。
+
+## 工程实践
+
+假设一层权重只读一次，输入与输出均为两字节。下面计算工作量与最低数据量。模型刻意忽略了缓存失效、中间结果和额外算子。
+
+```ts
+function linear(m:number,k:number,n:number){
+  const flops=2*m*k*n;
+  const bytes=2*(m*k+k*n+m*n);
+  return {rows:m,weightMiB:k*n*2/2**20,
+    intensity:Number((flops/bytes).toFixed(2))};
+}
+console.log([linear(1,4096,4096),linear(32,4096,4096)]);
+```
+
+<ExampleOutput topic="gpu" />
+
+同一矩阵的权重是 32 MiB。把一行改成 32 行，单位数据量对应的运算数大幅增加。这解释了合批为何可能提高效率，同时还要测等待合批多花了多少时间。
+
+## 局限与取舍
+
+GPU 利用率高只表明采样时段内设备忙碌，未必说明矩阵单元已饱和。还要看内存带宽、算子时间、CPU 侧分词与排队。小任务频繁提交和主机到设备的反复搬运也可能主导耗时。
+
+## 后续演进
+
+用[屋顶线模型](/technology/roofline/)估算两种瓶颈的分界，再看[分块注意力](/technology/flash/)如何减少中间数据往返。
+
+<details className="review">
+<summary><small>想一想</small><strong>直接增加服务进程数能否提高单卡吞吐？</strong></summary>
+
+独立进程可能重复加载权重和分配缓存池，还会争用计算与显存。先检查一个引擎内的动态合批能力、请求到达率和设备空闲原因，再比较多进程方案。
+
+</details>

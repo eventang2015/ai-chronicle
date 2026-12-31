@@ -2,14 +2,14 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
-[AI 安全实验室](https://ai-chronicle-3tl.pages.dev/security/) · [LLMOps 发布实验室](https://ai-chronicle-3tl.pages.dev/llmops/) · [工作流实验室](https://ai-chronicle-3tl.pages.dev/workflow/) · [多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
+[GPU 容量实验室](https://ai-chronicle-3tl.pages.dev/capacity/) · [AI 安全实验室](https://ai-chronicle-3tl.pages.dev/security/) · [LLMOps 发布实验室](https://ai-chronicle-3tl.pages.dev/llmops/) · [工作流实验室](https://ai-chronicle-3tl.pages.dev/workflow/) · [多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
 
 ![AI演进志首页与交互时间线](docs/cover.png)
 
 ## 从哪里开始
 
-- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 160 个技术节点。支持左右方向键和触屏滑动。
-- **学习路线**　19 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
+- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 172 个技术节点。支持左右方向键和触屏滑动。
+- **学习路线**　20 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
 - **技术索引和图谱**　按 Ctrl + K 全文搜索，或围绕某个节点查看关联技术。图谱连线只表示关联阅读。
 - **专题**　每篇包含背景、原理、业务场景、TypeScript 示例和输出、取舍、演进、思考题与原始资料。时间指所引用的代表事件，早期研究和首次产品发布分开标注。
 - **Agent 工程实战**　用同一张订单演练正常改址、跨租户拒绝、物流超时、审批后封箱、回执丢失与双执行器接管。可以拒绝提案、回看步骤，比较原编号查询和同号重投。
@@ -34,6 +34,12 @@ npm run dev
 | `npm run check` | 校验专题结构、链接、学习路线与自测，执行示例，生成索引并检查组件类型 |
 | `npm run build` | 完成校验并输出静态站点到 `dist/` |
 | `npm run preview` | 在本机预览构建结果 |
+
+## AI 基础设施与推理工程
+
+[16 步学习路线](https://ai-chronicle-3tl.pages.dev/paths/#capacity)从矩阵计算讲到单卡预算、模型部署、压测和多模型架构。Node.js 26 执行 `npm run demo:capacity` 可查看五种教学配置、两组性能样本和离线流式解析。网页使用 [TypeScript 估算器](src/capacity.ts)，不访问本机服务。数据均为模拟，不能代替硬件实测。
+
+[本地客户端](scripts/inference-client.ts) 不带参数时仅回放内置数据。若已自行启动示例服务，可从仓库根目录执行 `node scripts/inference-client.ts ollama` 或 `node scripts/inference-client.ts vllm`。两者分别访问本机 11434 和 8000 端口。具体模型和启动命令见 [Ollama](https://ai-chronicle-3tl.pages.dev/technology/ollama/) 与 [vLLM](https://ai-chronicle-3tl.pages.dev/technology/vllm/)。
 
 ## AI 应用安全工程
 

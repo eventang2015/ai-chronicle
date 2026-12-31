@@ -1,0 +1,66 @@
+---
+id: "gqa"
+name: "Grouped-Query Attention"
+cn: "多头、共享键值与分组查询"
+org: "Ainslie 等"
+date: "2023-05"
+kind: "工程实践"
+category: "工程系统"
+headline: "查询头数相同，为什么两种模型的缓存差了四倍？"
+q: "32 个注意力头的模型，显存公式里应该填 32 还是 8？"
+intro: "分组查询注意力 GQA 让一组查询头共享一对键值头，在保留多种查询表示的同时，降低缓存存储和读取的压力。"
+related: ["kv-cache","transformer","vram"]
+source: "https://arxiv.org/abs/2305.13245"
+further: ["Transformers · 缓存原理","https://huggingface.co/docs/transformers/en/cache_explanation"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+两份配置都写着 32 个注意力头，团队按同一个公式给它们申请显存。上线前发现其中一份配置另有 num_key_value_heads，值是 8。估算把负责提问的头和需要长期保存的头混在了一起。
+
+## 底层原理
+
+### 原理从一层注意力开始
+
+多头注意力 MHA 中，通常每个查询头有自己的 K、V 头。多查询注意力 MQA 把所有查询头对应到一对共享 K、V。GQA 选择中间方案。32 个查询头配 8 个 KV 头时，每四个查询头为一组。组内查询向量仍不同，所以即便共享历史键值，也可能得到不同的注意力分布和输出。
+
+在普通全注意力层里，分组改变了需要长期保存的 K、V 数量。若内核能复用同一组读入的数据，带宽压力也可能降低。计算注意力分数时仍然要处理各个查询头，不能据此推断总耗时也按相同比例缩短。
+
+## 业务场景
+
+企业长报告助手要处理 8192 个位置。保持 32 层、每头 128 维和两字节缓存不变，MHA 的每条缓存为 4 GiB，8 个 KV 头的 GQA 为 1 GiB，单 KV 头的 MQA 为 0.125 GiB。这个对照只比较缓存，实际模型权重和质量也会变化。
+
+## 工程实践
+
+把第 13 号查询头映射到其所属的键值组。使用从零开始的头编号，假设每组大小相同。
+
+```ts
+function group(kv:number){
+  const q=32;
+  if(!Number.isInteger(kv)||kv<=0||q%kv!==0)throw Error("heads");
+  const cache=2*32*kv*128*2*8192;
+  return {kv,owner:Math.floor(13/(q/kv)),GiB:cache/2**30};
+}
+console.log([group(32),group(8),group(1)]);
+```
+
+<ExampleOutput topic="gqa" />
+
+在 GQA 配置下，12 到 15 号查询头共同使用第 3 号 KV 头。缓存估算读的是 8。当模型配置已经给出 head_dim 时，应优先使用模型实际定义，不能一律从隐藏维度猜测。
+
+## 局限与取舍
+
+GQA 是模型结构。不能把已训练好的 MHA 模型的配置数字改小就期待正常工作。模型转换涉及权重与训练过程。多卡部署还要考虑 KV 头能否均分，有些配置会复制部分缓存。混合注意力层应按层求和。
+
+## 后续演进
+
+打开[容量实验室](/capacity/)切换两种 8B 结构，再读[多卡并行](/technology/model-parallel/)了解头数与设备数的关系。
+
+<details className="review">
+<summary><small>想一想</small><strong>两个模型参数量都写着 8B，为什么要分别测最大并发？</strong></summary>
+
+相近的权重规模不决定层数、KV 头数、每头维度或缓存精度。先读取各自结构并估算每 Token 的消耗，再用相同业务长度实测可用容量和延迟。
+
+</details>

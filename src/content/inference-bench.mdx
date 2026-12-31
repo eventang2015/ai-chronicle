@@ -1,0 +1,75 @@
+---
+id: "inference-bench"
+name: "Inference Benchmark"
+cn: "首字延迟、逐词延迟与达标吞吐"
+org: "DistServe"
+date: "2024-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "让压测回答用户能否及时读到一段完整答案。"
+q: "输出吞吐提高一半，为什么达标的客服请求反而更少？"
+intro: "推理评测要区分首个有效输出 TTFT、首个输出后的平均每 Token 时间 TPOT、总响应时间和满足目标的请求速率 Goodput。比较必须固定计时边界和负载分布。"
+related: ["distserve","vllm","quality-slo"]
+source: "https://arxiv.org/abs/2401.09670"
+further: ["NVIDIA · 推理指标","https://docs.nvidia.com/nim/benchmarking/llm/latest/metrics.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+团队把允许并行的请求调大后，每秒输出的 Token 从 40.4 变为 60.6。用户却更常等着空白页面。设备可以更有效地合批，同时每个用户也可能等得更久。系统总产出和用户体验需要分别计量。
+
+## 底层原理
+
+### 在哪一端开始和结束计时
+
+客户端从发出请求开始计时，记录首个有效内容和最后一个内容到达的时间。只含角色的事件不算首个可见内容。网络分块、代理缓冲和多个 Token 合并返回都会影响这个近似值。服务端可以进一步拆出排队、预填充、采样与传输。
+
+本课程把 TPOT 定义为最后一个 Token 时间减去第一个 Token 时间，再除以输出 Token 数减一。只有一个 Token 时没有逐词间隔，不要除以零。平均值可能掩盖中途卡顿，有逐 Token 时间戳时还应检查相邻间隔分布。请求总耗时还可能包含收尾与回执传输。
+
+## 业务场景
+
+在[容量实验室](/capacity/#throughput)比较两组十秒窗口的固定样本。每条成功请求产出 101 个 Token。要求首个输出不超过 500 毫秒，之后平均每 Token 不超过 20 毫秒。第一组四条都达标，第二组六条中只有两条达标。达标吞吐从每秒 0.4 条降到 0.2 条。
+
+### 设计一轮可重复的本地评测
+
+先预热，分别构造短输入长输出、长输入短输出和混合流量。固定模型与生成设置，逐步提高到达率，记录超时、排队、缓存占用和延迟分位。对自己的本机测试实例可参考 [vLLM 压测命令文档](https://docs.vllm.ai/en/stable/cli/bench/serve/)，先核对当前版本参数。
+
+```bash
+vllm bench serve --help
+vllm bench serve --model Qwen/Qwen2.5-0.5B-Instruct --host 127.0.0.1 --port 8000 --dataset-name random --random-input-len 256 --random-output-len 64 --num-prompts 20 --request-rate 2
+```
+
+## 工程实践
+
+按请求分别判定。这里把无逐词间隔的单 Token 成功请求只按首字目标验收。生产记录还要保留错误和取消原因。
+
+```ts
+function classify(first:number,last:number,n:number){
+ if(n<1||last<first)return false;
+ const tpot=n===1?null:(last-first)/(n-1);
+ return first<=500&&(tpot===null||tpot<=20);
+}
+console.log([classify(500,2500,101),classify(600,900,101),
+ classify(200,2400,101),classify(300,300,1)]);
+```
+
+<ExampleOutput topic="inference-bench" />
+
+第一条刚好达标，第二条首字过慢，第三条后续生成太慢。仅看每条请求的总耗时就无法区分应该优化哪一个阶段。
+
+## 局限与取舍
+
+固定并发的闭环测试中，一个请求完成才会发下一条，服务变慢时实际到达率也会下降。按计划发起的开放负载能更直接暴露队列增长。验证客户端本身没有成为瓶颈，确认预热、测量和排空的时间口径。小规模示例不能推导可靠的 P99。
+
+## 后续演进
+
+对照[分块预填充](/technology/sarathi/)优化首字与逐词间隔，再按[多模型路由](/technology/model-pool/)拆分相互干扰的请求。
+
+<details className="review">
+<summary><small>想一想</small><strong>两台副本各自的 P95 可以直接平均吗？</strong></summary>
+
+分位数不能这样合并。使用原始请求样本或相同分桶的可合并直方图，还要按输入长度、任务类型和版本拆分，避免聚合结果掩盖慢路径。
+
+</details>

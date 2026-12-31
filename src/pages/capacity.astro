@@ -1,0 +1,106 @@
+---
+import Layout from "../components/Layout.astro";
+import { CapacityLab, Throughput } from "../components/CapacityLab";
+import { Code } from "astro:components";
+import engine from "../capacity.ts?raw";
+import client from "../../scripts/inference-client.ts?raw";
+---
+
+<Layout
+  title="GPU 容量实验室"
+  desc="计算模型权重、KV Cache 和单卡并发预算，比较推理时延与达标吞吐，阅读 Ollama 和 vLLM 流式调用示例。"
+  page="lab"
+>
+  <section class="wrap inner cap">
+    <div class="eyebrow">GPU　/　CAPACITY LAB</div>
+    <h1>GPU 容量实验室</h1>
+    <p>
+      一张 24 GiB
+      的卡，能同时回答八份长报告吗？切换权重位宽、上下文与并发数，看看显存花在哪里。模型结构和负载为教学假设，网页只在本地计算。
+    </p>
+    <nav class="cap-links" aria-label="容量实验导航">
+      <a href="/paths/#capacity">学习路线 ↗</a>
+      <a href="#guide">对照实验 ↓</a>
+      <a href="#throughput">达标吞吐 ↓</a>
+      <a href="#client">本地客户端 ↓</a>
+    </nav>
+    <CapacityLab client:load />
+    <article>
+      <p>
+        彩色条按 GiB
+        对比各项需求。超预算时，竖线标出单卡容量，右侧是无法容纳的部分。当前只核算显存，无法判断模型支持的最大上下文、设备算力或真实服务速度。
+      </p>
+      <h2 id="guide">四组对照实验</h2>
+      <ol>
+        <li>
+          <strong>权重不变，缩短上下文。</strong>
+          选择「长文问答」，先记下每条缓存。再把输入降到 3584，保留 512
+          个输出。每条 KV 从 1 GiB 降为 0.5
+          GiB，八条可以放入预算。减少输入时还要复测答案是否遗漏证据。
+        </li>
+        <li>
+          <strong>固定参数量，对比 KV 头数。</strong>重新选择「长文问答」，将 8B
+          的 GQA 换为 MHA。每条缓存从 1 GiB 增为 4
+          GiB。这里用相同总参数量控制权重开销，只改变缓存结构。实际模型需要读取真实配置。
+        </li>
+        <li>
+          <strong>从 16 位降到 4 位。</strong>恢复长文问答，选择 4
+          位。观察权重与缓存的变化，再打开计算过程。这里假设低位权重每 64
+          个参数共用一个两字节比例，不含零点，KV 始终每元素两字节。
+        </li>
+        <li>
+          <strong>切换双模型共卡。</strong>
+          取消另一个模型的常驻预算，观察可容纳的序列数。再切到「加载不足」，即使只来一条请求，也要先解决模型放置。多卡布局可继续阅读
+          <a href="/technology/model-parallel/">并行部署</a>。
+        </li>
+      </ol>
+      <p>
+        估算使用单卡、等长独立请求、全注意力、无前缀共享和 16
+        个位置一块的假设。运行预留由你指定，包含工作空间和运行时开销。这里按最大输出预留，实际引擎可按需分配。小于
+        0.01 GiB 的差异可能在两位小数显示中被舍入。
+      </p>
+      <Throughput client:load />
+      <p>
+        保持后续上限为 20 毫秒，将首个 Token 上限放宽到 1000
+        毫秒，再把后续上限调到 30
+        毫秒。比较每次有多少请求满足两项条件。更多调优方法见
+        <a href="/technology/inference-bench/">推理压测</a>和
+        <a href="/lab/">调度实验室</a>。
+      </p>
+      <h2 id="client">从 Node.js 接收流式结果</h2>
+      <p>
+        仓库根目录运行以下命令，使用 Node.js
+        26。默认只回放内置数据，逐字节拆分中文文本，测试客户端能否跨网络块正确拼接。无需安装推理引擎或下载权重。
+      </p>
+      <Code
+        lang="bash"
+        code={"npm run demo:capacity\nnode --test scripts/capacity.test.mjs"}
+      />
+      <p>
+        可选练习需要你已启动对应的本地服务。先按{" "}
+        <a href="/technology/ollama/">Ollama</a> 或{" "}
+        <a href="/technology/vllm/">vLLM</a>{" "}
+        的教程选择一个环境，再执行对应的一行。客户端只访问回环地址，不在网页内运行。
+      </p>
+      <Code
+        lang="bash"
+        code={
+          "node scripts/inference-client.ts ollama\nnode scripts/inference-client.ts vllm"
+        }
+      />
+      <p>
+        Ollama 使用逐行 JSON，vLLM 示例处理单行 data
+        事件。收到首个非空内容时记录等待时间，正常结束后输出总时长。时间包含客户端传输，不能用网络块数推算
+        Token 数。示例只处理普通文本对话，省略工具调用与复杂事件类型。
+      </p>
+      <details>
+        <summary>inference-client.ts · 本地调用与离线回放</summary>
+        <Code lang="ts" code={client} />
+      </details>
+      <details>
+        <summary>capacity.ts · 容量公式与性能样本</summary>
+        <Code lang="ts" code={engine} />
+      </details>
+    </article>
+  </section>
+</Layout>

@@ -1,0 +1,65 @@
+---
+id: "roofline"
+name: "Roofline"
+cn: "算力、带宽与推理瓶颈"
+org: "UC Berkeley"
+date: "2008-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "先估算运算与搬运各要多久，再决定该优化哪里。"
+q: "为什么算力翻倍后，单用户生成速度几乎没有变化？"
+intro: "Roofline 用算术强度把计算吞吐和内存带宽联系起来。对给定层次的存储，算子每搬运一字节能做多少次运算，决定了哪一个硬件上限更早生效。"
+related: ["gpu","distserve","inference-bench"]
+source: "https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.html"
+further: ["NVIDIA · GPU 性能基础","https://docs.nvidia.com/deeplearning/performance/dl-performance-gpu-background/index.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+团队在评估两种推理卡。新卡矩阵运算峰值高很多，显存带宽却相近。批量长文预处理明显变快，客服单请求逐词输出变化很小。两种工作用同一套权重，计算和数据复用方式却不同。
+
+## 底层原理
+
+### 用两个下界定位限制因素
+
+假设算子做 F 次浮点运算，在显存边界搬运 D 字节。硬件相应精度的算力为 P FLOP/s，带宽为 B 字节每秒。计算至少用 F / P 秒，搬运至少用 D / B 秒。二者能够完全重叠的理想情况下，也不能快于两者中的较大值。等价地，可达吞吐上限为 P 和 B × (F / D) 中较小的一个。
+
+P / B 就是两条上限相遇时的算术强度。低于分界时，进一步增加峰值算力很难改善这个上限。若不同算子使用不同精度或瓶颈发生在片上缓存，就要分别选择匹配的算力与带宽口径。
+
+## 业务场景
+
+用一个简化的稠密模型演示。80 亿参数，每个权重两字节。单步一次读取约 16 GB 权重，每条序列约需要 160 亿次浮点运算。设备假设有 100 TFLOP/s 和 800 GB/s，分界约为 125 FLOP/字节。单序列解码中，一字节约对应一次运算。合批可以增加复用，但 KV 读取量也会增加。
+
+## 工程实践
+
+固定整批只读取一次权重，先忽略注意力与其他内存流量。这里 GB 和 TF 都用十进制。
+
+```ts
+function floorMs(batch:number){
+  const compute=16e9*batch/100e12*1000;
+  const memory=16e9/800e9*1000;
+  return {batch,compute,memory,lower:Math.max(compute,memory)};
+}
+console.log([floorMs(1),floorMs(128)]);
+```
+
+<ExampleOutput topic="roofline" />
+
+单序列读权重的时间下界是 20 毫秒。128 条序列共同计算时，运算下界达到 20.48 毫秒。这是整批走一步的理想下界，不能把它当作用户端每个字的实测时间。
+
+## 局限与取舍
+
+真实解码还会扫描 KV、执行归一化、采样和跨设备通信。长上下文下 KV 的读取成本可能超过权重。选择优化手段前，先用同样的输入长度、并发和采样参数测量预填充与解码，再看量化、合批或更快互连分别改变哪一项。
+
+## 后续演进
+
+读[模型量化](/technology/weight-quant/)了解权重读流量如何变化，再用[性能评测](/technology/inference-bench/)对照用户侧指标。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能直接把算力耗时与带宽耗时相加当作预测值？</strong></summary>
+
+不同部分可能流水重叠，也可能等待依赖。简单求和假设串行，取最大值描述理想下界。实际时间还包含两者没有建模的工作，需要实验验证。
+
+</details>

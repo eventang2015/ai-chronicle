@@ -27,6 +27,7 @@ const coordination = paths.find(r=>r.id==="coordination")?.steps.some(([id])=>id
 const workflow = paths.find(r=>r.id==="workflow")?.steps.some(([id])=>id===t.id);
 const llmops = paths.find(r=>r.id==="llmops")?.steps.some(([id])=>id===t.id);
 const security = paths.find(r=>r.id==="security")?.steps.some(([id])=>id===t.id);
+const capacity = paths.find(r=>r.id==="capacity")?.steps.some(([id])=>id===t.id);
 const experiment = labFor(t.id);
 const Content = doc.Content;
 const sections = [
@@ -70,6 +71,7 @@ const sections = [
         {workflow && <a class="sim-cta" href="/workflow/">工作流实验室 · 回放 LangGraph 换货工单 ↗</a>}
         {llmops && <a class="sim-cta" href="/llmops/">LLMOps 发布实验室 · 评估开票助手 ↗</a>}
         {security && <a class="sim-cta" href="/security/">AI 安全实验室 · 检查报销送审流程 ↗</a>}
+        {capacity && <a class="sim-cta" href="/capacity/">GPU 容量实验室 · 计算显存与并发 ↗</a>}
         <Content />
 
         <section class="sources" id="source">

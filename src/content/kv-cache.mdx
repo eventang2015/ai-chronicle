@@ -1,0 +1,64 @@
+---
+id: "kv-cache"
+name: "KV Cache"
+cn: "键值缓存与逐词解码"
+org: "Fast Transformer Decoding"
+date: "2019-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "缓存已经算过的历史，下一步仍要读它。"
+q: "为什么生成第一个 Token 之后会变快，长对话后面却又越来越慢？"
+intro: "标准因果自注意力中，已确定前缀在每层的键和值可以复用。解码时只为新位置追加 KV，再用当前查询访问允许看到的历史。"
+related: ["transformer","gqa","paged"]
+source: "https://arxiv.org/abs/1911.02150"
+further: ["Transformers · 缓存原理","https://huggingface.co/docs/transformers/en/cache_explanation"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服机器人先读一份长合同，再连续生成几百个 Token。若每次把整段前缀重新送进所有层，前一次已经完成的大量线性映射又要计算。因果注意力限制旧位置查看未来内容，因此在相同模型、位置与上下文条件下，旧位置的表示可以继续使用。
+
+## 底层原理
+
+### 从第一次预填充到下一步
+
+预填充把输入映射为每层的查询 Q、键 K 与值 V。注意力根据查询和键的匹配分数加权汇总值。最后一个输入位置的输出可以用于选择第一个生成 Token。下一轮把已选择的 Token 作为新输入，逐层生成新的 Q、K、V，将 K 与 V 追加到缓存，当前 Q 读历史并产生下一步的预测。
+
+过去的 Q 已完成当时的查询，新位置不需要用旧 Q 重新检索，因此常规缓存主要保存 K 和 V。每步一般仍要读取越来越多历史。对全注意力而言，单步注意力随上下文长度近似线性增长，缓存节省了重算，也换来了显存容量与读带宽需求。
+
+## 业务场景
+
+以 32 层、8 个 KV 头、每头 128 维、每元素 2 字节为例。每 Token 字节数为 2 × 层数 × KV 头数 × 每头维度 × 元素字节数。最前面的 2 是 K 和 V 各一份。结果为 131072 字节，即 128 KiB。8192 个位置占 1 GiB，四条同长度请求就占 4 GiB。
+
+## 工程实践
+
+下面按每条请求各自占用整块来估算。比较三个不同长度的序列，注意刚跨过块边界的情况。
+
+```ts
+const bytes=2*32*8*128*2;
+function slots(n:number){return Math.ceil(n/16)*16}
+const lengths=[16,17,8192];
+console.log({perKiB:bytes/1024,
+  allocatedMiB:lengths.map(n=>slots(n)*bytes/2**20)});
+```
+
+<ExampleOutput topic="kv-cache" />
+
+长度 16 占一块，17 需要两块。这里为容量规划保留完整输出上限，实际最后一个已输出的 Token 未必已再次送入模型。分支采样和共享前缀会继续改变物理占用。
+
+## 局限与取舍
+
+滑动窗口可能只保留最近一段，各层窗口也可能不同。压缩潜变量、跨层共享或量化 KV 都需要按具体实现重新算。权重量化不会自动改变 KV 的存储精度。跨请求复用还要求模型版本、适配器、位置和可复用前缀等条件一致，并遵守租户隔离策略。
+
+## 后续演进
+
+通过[分组查询注意力](/technology/gqa/)减少 KV 头数，结合[分页缓存](/technology/paged/)理解逻辑序列和物理块的映射。
+
+<details className="review">
+<summary><small>想一想</small><strong>命中了长前缀，后续生成就不再消耗注意力带宽了吗？</strong></summary>
+
+命中减少了对应前缀的预填充计算。新 Token 仍然需要根据自己的查询读取可见的历史键值，长前缀可能继续影响逐词延迟。
+
+</details>

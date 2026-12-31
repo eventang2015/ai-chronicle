@@ -1,0 +1,79 @@
+---
+id: "vllm"
+name: "vLLM"
+cn: "模型服务、连续批处理与调度参数"
+org: "vLLM"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "从启动命令读懂模型服务的三个不同上限。"
+q: "把最大序列数改到 128，就真的能同时处理 128 份长报告吗？"
+intro: "vLLM 把模型加载、请求排队、批量调度、KV 块管理和生成结果返回组织成推理服务。三类上限分别约束单条长度、每轮并行序列和每轮处理的 Token。"
+related: ["paged","sarathi","model-parallel"]
+source: "https://arxiv.org/abs/2309.06180"
+further: ["vLLM · 推理服务","https://docs.vllm.ai/en/stable/serving/online_serving/openai_compatible_server/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+部门知识库里，一份两万字合同与几十条短问答同时到达。为每个用户单独启动模型进程会重复占用权重。推理服务可以由一组常驻执行器处理多个请求，按每一轮空出的资源重新组织批次。
+
+## 底层原理
+
+### 一次请求在引擎里怎样移动
+
+服务入口解析模型、消息和采样参数。对话模板把角色与文本转换为模型实际输入，分词后才能得到精确长度。调度器结合未完成序列、可用 KV 块和本轮计算预算选择工作。执行器完成前向计算和采样，已结束的序列释放可回收块，新请求可以加入下一轮。
+
+max-model-len 限制单条序列的总上下文。max-num-seqs 限制一次迭代能调度的序列数。max-num-batched-tokens 约束一次迭代处理的 Token 总量。连续批处理改变每轮的参与者，分块预填充则允许长输入分轮执行。缓存容量独立约束活跃上下文，三个参数都不能单独代表可服务人数。
+
+## 业务场景
+
+### 启动一个可选的本地测试端点
+
+以下示例适用于已安装兼容 vLLM 版本及相应驱动的受支持环境。先核对本机帮助与模型支持。首次加载可能下载权重。服务只监听本机，在另一个终端从仓库目录运行客户端。
+
+```bash
+vllm serve --help
+vllm serve Qwen/Qwen2.5-0.5B-Instruct --host 127.0.0.1 --port 8000 --max-model-len 4096 --max-num-seqs 8 --max-num-batched-tokens 4096
+```
+
+```bash
+node scripts/inference-client.ts vllm
+```
+
+脚本通过 /v1/chat/completions 请求流式回答，读取单行 data 事件里的增量内容。检查最终完成标记。若服务更换了对外模型名，客户端也要使用相同名称。小模型用于接口练习，和容量实验室的 8B 配置独立。
+
+## 工程实践
+
+用简化的调度轮理解两个预算。假设每个解码序列占一个 Token，剩下的预算可给一条长输入。暂不计算缓存竞争与投机分支。
+
+```ts
+function round(active:number){
+ const maxSeq=8,budget=512;
+ const decode=Math.min(active,maxSeq,budget);
+ const chunk=decode<maxSeq?Math.min(900,budget-decode):0;
+ return {decode,chunk,left:budget-decode-chunk};
+}
+console.log([round(6),round(8)]);
+```
+
+<ExampleOutput topic="vllm" />
+
+六个解码序列后可安排 506 个输入位置。八个序列已经用完序列席位，即使还有 504 个 Token 的预算，本轮也没有新的席位。这是约束示意，实际调度还取决于引擎版本和配置。
+
+## 局限与取舍
+
+长输入预算提高可能改善预填充吞吐，也可能增加已有流式请求的间隔。先固定输入输出分布，记录等待队列、KV 使用率、抢占与尾延迟，再逐项调整。分块预填充关闭时还要确认最长允许输入能在一轮内处理。
+
+## 后续演进
+
+到[原推理实验室](/lab/)观察连续批处理，再读[性能压测](/technology/inference-bench/)衡量调参是否改善达标请求数。
+
+<details className="review">
+<summary><small>想一想</small><strong>服务能启动，客户端对话仍失败，第一步看哪里？</strong></summary>
+
+核对请求中的模型标识、消息格式、模型的对话模板以及模板渲染后的实际长度。再按请求记录区分入口校验失败、排队超时和执行器资源不足。
+
+</details>

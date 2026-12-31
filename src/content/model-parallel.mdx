@@ -1,0 +1,71 @@
+---
+id: "model-parallel"
+name: "Model Parallelism"
+cn: "张量并行、流水线与多卡副本"
+org: "Megatron-LM"
+date: "2019-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "先分清要容纳更大的模型，还是同时处理更多请求。"
+q: "同样四张卡，应该启动四个副本，还是让它们一起跑一个模型？"
+intro: "张量并行把一层的计算分给多张卡，流水线并行把连续层分给不同阶段，推理副本则独立处理不同请求。三者分别改变单卡容量、通信和调度方式。"
+related: ["vllm","vram","model-pool"]
+source: "https://arxiv.org/abs/1909.08053"
+further: ["vLLM · 并行部署","https://docs.vllm.ai/en/stable/serving/parallelism_scaling/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+企业有四张 GPU。客服模型单卡可以放下，但高峰排队。文档模型单卡放不下，低峰也启动不了。前者优先评估增加副本，后者必须先解决模型放置。硬件数相同，部署单元可能完全不同。
+
+## 底层原理
+
+### 张量并行 TP 拆一层
+
+以线性层为例，按输出维拆分权重，各张卡先算自己负责的输出列。下一层若沿输入维切分，局部乘积往往需要跨卡归并成完整结果。注意力也可以按头划分。TP 减少每卡持有的部分权重，但每轮通信会重复发生。小批解码对通信启动时延格外敏感。
+
+### 流水线并行 PP 拆不同层
+
+第一段设备处理较早的层，传递隐藏状态给下一段。多个微批可以同时占用不同阶段，单个序列仍要依次经过每段。前后填充、排空和长短不一的工作都会造成设备空闲。最慢阶段决定稳定吞吐，不能只按层数平均切分。
+
+### 副本扩大请求并发
+
+每个副本独立加载完整逻辑模型，可以由多张卡组成。副本之间不需要为每个 Token 同步计算，代价是权重和 KV 池重复占用。路由层应考虑排队、前缀位置和独立故障域。
+
+## 业务场景
+
+若四张卡共享一台机器，模型需要两卡 TP，可以运行两个两卡副本。单个副本丢失任意一个必要分片时整个副本可能无法继续。两个副本都在同一主机上时，仍不能抵抗整机故障。
+
+## 工程实践
+
+计算理想情况下完整副本数与剩余卡数。真实部署还需满足单卡显存、模型头数、运行时支持和实际互联拓扑。
+
+```ts
+function placement(gpus:number,tp:number,pp:number){
+ if(![gpus,tp,pp].every(x=>Number.isInteger(x)&&x>0))throw Error("layout");
+ const width=tp*pp;
+ return {width,replicas:Math.floor(gpus/width),spare:gpus%width};
+}
+console.log([placement(4,1,1),placement(4,2,1),placement(4,2,2)]);
+```
+
+<ExampleOutput topic="model-parallel" />
+
+四个单卡副本、两个双卡副本和一个四卡副本的可调度单位分别为 4、2、1。数量不等于性能倍数。先测每种布局在目标负载下的达标吞吐，再留出故障时需要的容量。
+
+## 局限与取舍
+
+权重总量除以卡数只是一阶近似。嵌入层、输出层、重复的 KV 头、通信缓冲以及不同阶段的激活占用都可能不均衡。查看显存最紧张的那张卡，测量跨节点通信，再决定是否扩大并行规模。
+
+## 后续演进
+
+阅读[模型部署](/technology/model-deploy/)了解副本怎样才算真正可用，再看[多模型服务池](/technology/model-pool/)如何分配资源。
+
+<details className="review">
+<summary><small>想一想</small><strong>两张卡总显存足够，为什么仍可能无法装载？</strong></summary>
+
+某一层可能无法按所选维度均分，某个设备可能承担额外权重或缓存，还有每张卡都需分配的固定缓冲。必须按设备分别核算峰值。
+
+</details>

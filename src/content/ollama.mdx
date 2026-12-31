@@ -1,0 +1,77 @@
+---
+id: "ollama"
+name: "Ollama"
+cn: "本地模型、驻留与流式调用"
+org: "Ollama"
+date: "2024-02"
+kind: "工程实践"
+category: "工程系统"
+headline: "从下载小模型开始，把第一次回答拆成加载和生成。"
+q: "同一个本地接口，为什么隔一段时间再问会明显变慢？"
+intro: "Ollama 提供本地模型管理和 HTTP 推理接口。用小模型可以先验证请求结构、流式接收、超时和资源驻留，再决定如何组织长期服务。"
+related: ["vllm","inference-bench","weight-quant"]
+source: "https://ollama.com/blog/openai-compatibility"
+further: ["Ollama · 对话接口","https://docs.ollama.com/api/chat"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+业务代码已经能把客服问题传给一个函数。下一步想在自己的电脑上观察一次推理经历哪些阶段，暂时不需要集群。可以把 Ollama 看作独立运行的本地服务，Node.js 通过 HTTP 提交消息，不需要随每个请求重新创建模型进程。
+
+## 底层原理
+
+### 文件存在、模型驻留与请求运行
+
+pull 把指定标签的模型拉到本机。磁盘上有文件不代表权重已经驻留。服务第一次使用模型时可能需要加载，后续请求可复用驻留状态。keep_alive 能影响请求后保留模型的时长。驻留减少重复加载，也会占用其他任务可用的内存或显存。
+
+原生对话接口 /api/chat 接收 model 和 messages。流式结果是逐行 JSON，读取到的网络块不等于消息边界。先跨块保留 UTF-8 解码状态，再按换行切分，把每行的 message.content 拼起来。最后检查 done，连接提前结束应保留不完整状态。
+
+## 业务场景
+
+### 可选的本地练习
+
+在已经安装 Ollama 的机器上执行以下命令。第一次拉取会下载模型。这里只提供操作步骤，网页不访问你的本机。若桌面应用已提供后台服务，就无需重复执行 ollama serve。
+
+```bash
+ollama pull qwen2.5:0.5b
+ollama list
+ollama run qwen2.5:0.5b "一句话解释键值缓存"
+ollama ps
+node scripts/inference-client.ts ollama
+ollama stop qwen2.5:0.5b
+```
+
+从仓库根目录用 Node.js 26 执行其中的客户端命令。先记录模型未驻留时的首段时间，再立即重复请求。结合 ps 查看模型分布。小模型在这里用于熟悉部署与协议，不据此评估正式客服质量。
+
+## 工程实践
+
+原生响应的 eval_duration 单位为纳秒。下面用模拟回执计算生成阶段的 Token 速率，把装载时间单独转换成毫秒。
+
+```ts
+function report(load:number,count:number,duration:number){
+ return {loadMs:load/1e6,
+   decodeTps:duration>0?Number((count*1e9/duration).toFixed(2)):null};
+}
+console.log([report(1800000000,48,1200000000),report(0,0,0)]);
+```
+
+<ExampleOutput topic="ollama" />
+
+模拟回执显示加载耗时 1800 毫秒，生成速度为每秒 40 个 Token。这个速率没有包含冷启动和输入处理。没有有效生成时间时不输出虚假的零速率。
+
+## 局限与取舍
+
+实际速度受硬件、上下文、驻留竞争和量化格式影响。服务留在本地回环地址即可完成练习。多模型频繁切换时要看加载时长和内存压力。脚本将超时设为 60 秒，冷启动较长时先预热再测试。
+
+## 后续演进
+
+在[客户端源码](/capacity/#client)比较逐行 JSON 和事件流，再看[vLLM](/technology/vllm/)的服务配置与调度限制。
+
+<details className="review">
+<summary><small>想一想</small><strong>前端每收到一小段文字就算一个 Token，计算出来的速度可靠吗？</strong></summary>
+
+一次网络读取可能包含多个事件，一个事件也可能包含多个 Token 或只有角色信息。读取可见片段能衡量交互体验，Token 速率应使用服务报告的计数与明确的时间区间。
+
+</details>
