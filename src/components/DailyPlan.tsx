@@ -9,7 +9,7 @@ import {
   NotebookPen,
   CalendarDays,
 } from "lucide-react";
-import { read as fromDevice, save, at } from "../data";
+import { read, save, at } from "../data";
 import { dayNumber, schedule, localDate } from "../day-progress";
 import plan from "../daily.json";
 import lessons from "../shorts.json";
@@ -23,7 +23,7 @@ const dayHref = (n: number) => "#d" + n;
 const gradeKey = (i: number, run: number) => "case-" + run + "-" + (i + 1);
 type Write = (key: string, value: string) => void;
 
-function Exam({ write, read }: { write: Write; read: typeof fromDevice }) {
+function Exam({ write }: { write: Write }) {
   const [run, select] = useState(1);
   return (
     <details id="assessment" className="dp-exam">
@@ -96,15 +96,7 @@ function Exam({ write, read }: { write: Write; read: typeof fromDevice }) {
     </details>
   );
 }
-function Resource({
-  path,
-  day,
-  read,
-}: {
-  path: string;
-  day: number;
-  read: typeof fromDevice;
-}) {
+function Resource({ path, day }: { path: string; day: number }) {
   const [, kind, id] = path.split("/");
   const course =
     kind === "course" ? lessons.find((l) => l.slug === id) : undefined;
@@ -153,12 +145,10 @@ export function DailyPlan() {
   const [day, setDay] = useState(1);
   const [revision, refresh] = useState(0);
   const [notice, tell] = useState("");
-  // Match the static page until the browser has mounted this island.
-  const read = revision ? fromDevice : () => "";
   const update = () => refresh((n) => n + 1);
   useEffect(() => {
     const load = () => {
-      const previous = schedule(fromDevice);
+      const previous = schedule(read);
       const requested = location.hash.startsWith("#d")
         ? dayNumber(location.hash.slice(2))
         : 0;
@@ -200,6 +190,19 @@ export function DailyPlan() {
     );
     update();
   }
+  // The correct day depends on the URL fragment and on the device's own progress.
+  if (!revision)
+    return (
+      <div aria-busy="true" role="status">
+        <div className="eyebrow">
+          <CalendarDays size={17} /> 56 天学习计划
+        </div>
+        <p>正在读取本机进度，准备当天任务…</p>
+        <a className="dp-text" href="/course/">
+          查看全部 46 节短课 ↗
+        </a>
+      </div>
+    );
   const { done, next, dates } = schedule(read);
   const i = part(day),
     week = weeks[i],
@@ -290,7 +293,7 @@ export function DailyPlan() {
               </button>
             ))}
           </div>
-          <section key={revision ? day : 0} className="dp-task">
+          <section key={day} className="dp-task">
             <div className="eyebrow">
               DAY {pad(day)}　/　
               {marked
@@ -304,7 +307,7 @@ export function DailyPlan() {
             <p>{task.task}</p>
             <div className="dp-links">
               {task.links.map((path) => (
-                <Resource read={read} key={path} path={path} day={day} />
+                <Resource key={path} path={path} day={day} />
               ))}
             </div>
             {day >= 50 && (
@@ -326,7 +329,6 @@ export function DailyPlan() {
             </div>
             <div className="dp-actions">
               <button
-                disabled={!revision}
                 className={marked ? "secondary" : "primary"}
                 aria-pressed={marked}
                 onClick={() => {
@@ -418,7 +420,7 @@ export function DailyPlan() {
               本地模型与 MCP 实验手册 ↗
             </a>
           </details>
-          <Exam write={write} read={read} />
+          <Exam write={write} />
           <p className="dp-help">
             按自己的节奏学习，漏一天可顺延。打卡只记录任务完成，课程掌握度由你在短课中确认。进度保存在当前浏览器，可到{" "}
             <a href="/me/#backup">我的学习</a> 导入或导出。
