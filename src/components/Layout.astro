@@ -2,6 +2,7 @@
 import "../styles/site.css";
 import "../styles/learn.css";
 import { Header } from "./Nav";
+const canonical = new URL(Astro.url.pathname, Astro.site);
 const {
   title,
   desc = "从早期对话系统到超级智能体，沿着时间线探索 AI 技术背后的问题、原理与工程实践。",
@@ -16,6 +17,22 @@ const {
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>{title?title+" · AI演进志":"AI演进志 · AI Chronicle"}</title>
     <meta name="description" content={desc} />
+    <link rel="canonical" href={canonical} />
+    <meta
+      property="og:type"
+      content={
+        Astro.url.pathname.startsWith("/technology/") ? "article" : "website"
+      }
+    />
+    <meta property="og:site_name" content="AI演进志" />
+    <meta
+      property="og:title"
+      content={title ? title + " · AI演进志" : "AI演进志 · AI Chronicle"}
+    />
+    <meta property="og:description" content={desc} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content="zh_CN" />
+    {page === "me" && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/mark.svg" />
     <script is:inline>
       try {
@@ -25,8 +42,11 @@ const {
     </script>
   </head>
   <body>
+    <a class="skip-main" href="#main">
+      跳到正文
+    </a>
     <Header page={page} client:load />
-    <main>
+    <main id="main" tabindex="-1" data-page={page}>
       <slot />
     </main>
     <footer class="wrap">
@@ -37,3 +57,29 @@ const {
     </footer>
   </body>
 </html>
+
+<script>
+  import { save } from "../data";
+  const lab = document.querySelector('main[data-page="lab"]');
+  if (lab && !location.pathname.startsWith("/principles/")) {
+    const log = (event: Event) => {
+      if (
+        !(event.target instanceof Element) ||
+        !event.target.closest("button,select,input")
+      )
+        return;
+      const demo =
+        location.pathname === "/lab/"
+          ? document.querySelector<HTMLAnchorElement>(
+              ".sim-tabs a[aria-current]",
+            )?.hash || "#batch"
+          : "";
+      save(
+        "sim-" + location.pathname + demo,
+        "最近操作 " + new Date().toLocaleDateString("zh-CN"),
+      );
+    };
+    lab.addEventListener("click", log);
+    lab.addEventListener("change", log);
+  }
+</script>

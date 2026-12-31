@@ -1,6 +1,6 @@
 ---
 import Layout from "../components/Layout.astro";
-import {MainPath} from "../components/MainPath";
+import { MainPath } from "../components/MainPath";
 import { Study } from "../components/Study";
 import paths from "../paths.json";
 import { lessons } from "../lessons/catalog";
@@ -15,7 +15,9 @@ import { all } from "../data";
   <section class="wrap inner study">
     <div class="eyebrow">03 / LEARNING PATHS</div>
     <h1>学习路线</h1>
-    <MainPath client:load /><h2 class="branch-title">按目标选修</h2><p class="study-lead">
+    <MainPath client:load />
+    <h2 class="branch-title">按目标选修</h2>
+    <p class="study-lead">
       {paths.length} 条路线，{all.length}{" "}
       篇专题。分成六个学习方向。选一条路线，先看生活例子，再做场景自测。相同专题共享已读进度，保存在当前浏览器。
     </p>

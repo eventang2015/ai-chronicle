@@ -1,5 +1,5 @@
 ---
-import {demos} from "../../demos";
+import { demos } from "../../demos";
 import Layout from "../../components/Layout.astro";
 import { lessons, chapters, path, guide, num } from "../../lessons/catalog";
 import { all, url } from "../../data";
@@ -54,7 +54,13 @@ const targets = Array.from({ length: 3 }, (_, j) => i - 1 + j);
         <h2 id="practice">动手改一个条件</h2>
         <p>{t.example}</p>
         <Practice fn={t.fn} buttons={t.buttons} client:load />
- {demos.filter(d=>d.lesson===t.slug).map(d=><a class="sim-cta" href={"/principles/"+d.id+"/"}>拖动参数 · {d.name} ↗</a>)}
+        {demos
+          .filter((d) => d.lesson === t.slug)
+          .map((d) => (
+            <a class="sim-cta" href={"/principles/" + d.id + "/"}>
+              拖动参数 · {d.name} ↗
+            </a>
+          ))}
         <p class="cr-task">
           <b>试一试　</b>
           {t.task}
@@ -109,13 +115,22 @@ const targets = Array.from({ length: 3 }, (_, j) => i - 1 + j);
           </details>
         )}
         {t.version === "4.0" && <FinalReview slug={t.slug} />}
-        {t.slug==="interviews"&&<a href="#bank" class="blue">浏览口述题 ↑</a>}<h2 id="interview">一分钟面试</h2>
+        {t.slug === "interviews" && (
+          <a href="#bank" class="blue">
+            浏览口述题 ↑
+          </a>
+        )}
+        <h2 id="interview">一分钟面试</h2>
         <p>{t.question}</p>
         <details class="cr-answer">
           <summary>对照参考答案</summary>
           <p>{t.answer}</p>
         </details>
-        <div class="cr-mark" data-key={t.slug} data-next={lessons[i+1]?path(lessons[i+1]):"/course/roadmap/"}>
+        <div
+          class="cr-mark"
+          data-key={t.slug}
+          data-next={lessons[i + 1] ? path(lessons[i + 1]) : "/course/roadmap/"}
+        >
           <button data-state="done" aria-pressed="false">
             已掌握
           </button>
@@ -163,16 +178,58 @@ const targets = Array.from({ length: 3 }, (_, j) => i - 1 + j);
   </div>
 </Layout>
 <script>
- import {follow,remember} from "../../progress"
+  import { follow, remember } from "../../progress";
   const bar = document.querySelector<HTMLElement>(".cr-mark")!;
   const buttons = bar.querySelectorAll<HTMLButtonElement>("button");
   const key = "chronicle-course-" + bar.dataset.key;
-  follow("lessonResume",location.pathname,()=>{try{return localStorage.getItem(key)==="done"}catch{return false}},bar.dataset.next!)
- function paint(choice: string) {
+  import { stages } from "../../stages";
+  import shorts from "../../shorts.json";
+  import { save } from "../../data";
+  const order = stages.flatMap((s) => s.lessons);
+  const idx = order.indexOf(bar.dataset.key!);
+  const main =
+    new URLSearchParams(location.search).get("main") === "1" && idx >= 0;
+  if (main) {
+    const n = stages.findIndex((s) => s.lessons.includes(bar.dataset.key!));
+    save("stage", String(n));
+    const back = document.querySelector<HTMLAnchorElement>(".cr-crumb a")!;
+    back.href = "/paths/";
+    back.textContent = "← 主线 · 阶段 0" + (n + 1);
+    document
+      .querySelectorAll<HTMLAnchorElement>(".cr-next a")
+      .forEach((a, j) => {
+        const slug = order[idx + (j === 0 ? -1 : 1)];
+        const title = shorts.find((t) => t.slug === slug)?.title;
+        a.href = slug ? "/course/" + slug + "/?main=1" : "/paths/";
+        a.textContent =
+          (j === 0 ? "← " : "") + (title || "返回主线") + (j === 1 ? " →" : "");
+        if (j === 1) bar.dataset.next = a.pathname + a.search;
+      });
+  }
+  const base = location.pathname + (main ? "?main=1" : "");
+  follow(
+    "lessonResume",
+    base,
+    () => {
+      try {
+        return localStorage.getItem(key) === "done";
+      } catch {
+        return false;
+      }
+    },
+    bar.dataset.next!,
+  );
+  function paint(choice: string) {
     try {
       const current = localStorage.getItem(key);
       const value = choice ? (choice === current ? "" : choice) : current;
-      if(choice){localStorage.setItem(key,value||"");remember("lessonResume",value==="done"?bar.dataset.next!:location.pathname+"#interview")}
+      if (choice) {
+        localStorage.setItem(key, value || "");
+        remember(
+          "lessonResume",
+          value === "done" ? bar.dataset.next! : base + "#interview",
+        );
+      }
       buttons.forEach(
         (button) =>
           (button.ariaPressed = String(button.dataset.state === value)),

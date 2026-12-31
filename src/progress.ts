@@ -1,6 +1,6 @@
 import { read, save } from "./data";
 export function internal(v: string) {
-  return /^\/(?:course|technology|paths|principles)\/[a-z0-9-]*\/?(?:\?path=[a-z0-9-]+)?(?:#[a-zA-Z0-9_%-]+)?$/.test(
+  return /^\/(?:course|technology|paths|principles)\/[a-z0-9-]*\/?(?:\?(?:path=[a-z0-9-]+|main=1))?(?:#[a-zA-Z0-9_%-]+)?$/.test(
     v,
   )
     ? v

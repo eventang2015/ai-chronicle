@@ -274,3 +274,97 @@ article h2[id],
     gap: 10px;
   }
 }
+
+.skip-main {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  background: var(--bg);
+  color: var(--blue);
+  z-index: 50;
+  padding: 14px;
+}
+.skip-main:focus {
+  top: 6px;
+}
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+#main:focus {
+  outline: none;
+}
+.step-head {
+  flex-wrap: wrap;
+}
+.top .tools button,
+.step-head button,
+.route-forward a,
+.mp-title a {
+  min-height: 44px;
+}
+.mp-title a,
+.route-forward a {
+  display: inline-flex;
+  align-items: center;
+}
+@media (max-width: 740px) {
+  .top .tools {
+    gap: 0;
+  }
+  .top .tools button {
+    min-width: 44px;
+    justify-content: center;
+  }
+  .top nav.shown a {
+    min-height: 44px;
+  }
+  .sticky-find input,
+  .dialog input,
+  #cr-find,
+  .route-search input {
+    font-size: 16px;
+  }
+  .my-top .blue {
+    margin-top: 10px;
+  }
+  .study .step-head button {
+    padding-inline: 6px;
+  }
+  .crumb a {
+    overflow-wrap: anywhere;
+  }
+}
+@media (min-width: 1381px) and (max-width: 1540px) {
+  .top .brand small {
+    display: none;
+  }
+}
+
+.path.map-path {
+  padding: 4px 0;
+}
+.map-path summary {
+  cursor: pointer;
+  line-height: 1.6;
+  padding: 12px 0;
+  font-weight: 600;
+}
+.map-path > a {
+  display: inline-block;
+  padding: 10px 0 15px;
+}
+.map-path a:after {
+  display: none;
+}
+.map-path > div {
+  padding-bottom: 20px;
+}
+.map-path > div a {
+  background: var(--surface);
+  padding: 10px 12px;
+  border-radius: 4px;
+}
+.xp-panel .xp-output strong {
+  overflow-wrap: anywhere;
+}

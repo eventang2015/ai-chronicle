@@ -226,7 +226,7 @@ export function Timeline() {
         </section>
       </div>
       <a className="agent-promo" href="/course/">
-        <span className="eyebrow">V4.1　/　46 LESSONS</span>
+        <span className="eyebrow">V4.5　/　46 LESSONS</span>
         <strong>46 节基础课，读懂 369 篇 AI 专题</strong>
         <span>
           进入课程 <ArrowRight size={17} />

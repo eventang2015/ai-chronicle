@@ -1,9 +1,14 @@
-import { useState } from "react";
-import { save } from "../data";
+import { useEffect, useState } from "react";
+import { read, save } from "../data";
 import * as actions from "../lessons/play";
 type Props = { fn: string; buttons: string[] };
 export function Practice({ fn, buttons }: Props) {
   const [i, set] = useState(0);
+  useEffect(() => {
+    const previous = read("lab-" + location.pathname.split("/")[2]);
+    const index = buttons.indexOf(previous);
+    if (index >= 0) set(index);
+  }, [buttons]);
   function change(index: number) {
     set(index);
     save("lab-" + location.pathname.split("/")[2], buttons[index]);

@@ -59,7 +59,7 @@ export function MainPath() {
             {s.test}
           </p>
           {todo ? (
-            <a className="primary" href={"/course/" + todo + "/"}>
+            <a className="primary" href={"/course/" + todo + "/?main=1"}>
               学习第 {lessons.findIndex((t) => t.slug === todo) + 1} 课 →
             </a>
           ) : (
@@ -80,7 +80,7 @@ export function MainPath() {
         <div>
           <b>必学短课</b>
           {s.lessons.map((x) => (
-            <a key={x} href={"/course/" + x + "/"}>
+            <a key={x} href={"/course/" + x + "/?main=1"}>
               {lessons.find((t) => t.slug === x)?.title}
               <span>{done.includes(x) ? "✓" : "↗"}</span>
             </a>

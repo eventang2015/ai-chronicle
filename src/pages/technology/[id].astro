@@ -1,5 +1,5 @@
 ---
-import {demos} from "../../demos";
+import { demos } from "../../demos";
 import Layout from "../../components/Layout.astro";
 import { Save } from "../../components/Nav";
 import { ContinueReading } from "../../components/Study";
@@ -85,7 +85,12 @@ const shortLesson =
   lessons.find((l) => l.links.includes(t.id)) ??
   lessons.find((l) => l.slug === suggest?.lesson);
 const resources = [
- ...demos.filter(d=>d.topic===t.id).map(d=>({href:"/principles/"+d.id+"/",label:"原理实验 · "+d.name})),
+  ...demos
+    .filter((d) => d.topic === t.id)
+    .map((d) => ({
+      href: "/principles/" + d.id + "/",
+      label: "原理实验 · " + d.name,
+    })),
   ...(experiment ? [{ href: experiment.href, label: experiment.label }] : []),
   ...(caseStudy
     ? [{ href: "/agent/", label: "Agent 工程实战 · 订单改址与故障恢复" }]
@@ -212,7 +217,12 @@ const sections = [
   <div class="wrap article">
     <div class="bar crumb">
       <a href={"/#" + t.id}>← 返回时间线</a>
-      <div class="topic-tools"><button class="qa-flag" data-topic-id={t.id}>待复习</button><Save client:load id={t.id} /></div>
+      <div class="topic-tools">
+        <button class="qa-flag" data-topic-id={t.id}>
+          待复习
+        </button>
+        <Save client:load id={t.id} />
+      </div>
     </div>
     <div class="story">
       <article>
@@ -228,6 +238,7 @@ const sections = [
         </div>
         <blockquote>{t.q}</blockquote>
         <h2 id="plain">大白话讲解</h2>
+        <p>{t.intro}</p>
         <section class="plain-note" data-topic={t.id}>
           <div class="plain-label">生活里的例子</div>
           <p>{plain[0]}</p>
@@ -243,12 +254,17 @@ const sections = [
         <div class="plain-jump">
           <a href="#底层原理">读底层原理 ↓</a>
           <a href="#工程实践">看代码 ↓</a>
-{demos.filter(d=>d.topic===t.id).map(d=><a href={"/principles/"+d.id+"/"}>拖动参数看原理 ↗</a>)}
+          <a href="#局限与取舍">易错与边界 ↓</a>
+          {demos
+            .filter((d) => d.topic === t.id)
+            .map((d) => (
+              <a href={"/principles/" + d.id + "/"}>拖动参数看原理 ↗</a>
+            ))}
           {shortLesson && (
             <a href={lessonPath(shortLesson)}>补基础 · {shortLesson.title} ↗</a>
           )}
         </div>
-        <p>{t.intro}</p>
+
         <Lab id={t.id} client:load />
         {resources.length === 1 && (
           <a class="sim-cta" href={resources[0].href}>
@@ -386,9 +402,16 @@ const sections = [
 </Layout>
 
 <script>
-import {read,save} from "../../data"
-const flag=document.querySelector<HTMLButtonElement>("[data-topic-id]")!
-const key="review-"+flag.dataset.topicId
-const refresh=()=>{flag.ariaPressed=String(read(key)==="1");flag.textContent=read(key)==="1"?"待复习 ✓":"待复习"}
-flag.onclick=()=>{save(key,read(key)==="1"?"0":"1");refresh()};refresh()
+  import { read, save } from "../../data";
+  const flag = document.querySelector<HTMLButtonElement>("[data-topic-id]")!;
+  const key = "review-" + flag.dataset.topicId;
+  const refresh = () => {
+    flag.ariaPressed = String(read(key) === "1");
+    flag.textContent = read(key) === "1" ? "待复习 ✓" : "待复习";
+  };
+  flag.onclick = () => {
+    save(key, read(key) === "1" ? "0" : "1");
+    refresh();
+  };
+  refresh();
 </script>

@@ -27,6 +27,7 @@ for (const t of paths) {
   entries.set("route-" + t.id, link);
 }
 for (const l of labs) entries.set("sim-" + l.href, text);
+entries.set("core", flag);
 entries.set("stage", (v) => /^[0-7]$/.test(v));
 entries.set("last", link);
 entries.set("lessonResume", link);
@@ -150,23 +151,24 @@ export function Dashboard() {
     <>
       <div className="my-top">
         <div>
-          <div className="eyebrow">
-            {number < 0
-              ? "主线已完成"
-              : "主线 0" + (number + 1) + " / " + stages[number].title}
-          </div>
+          <div className="eyebrow">{resume() ? "接着上次读" : "推荐起点"}</div>
           <h2>{nextTitle}</h2>
           <a className="primary" href={next}>
             {resume() || done.length ? "继续学习" : "开始第一课"} →
           </a>
           {first && !next.startsWith(course(first.slug)) && (
             <a className="blue" href={course(first.slug)}>
-              补学第 {courses.indexOf(first)+1} 课 ↗
+              补学第 {courses.indexOf(first) + 1} 课 ↗
             </a>
           )}
         </div>
         <div>
-          <a href="/paths/">八阶段主线 ↗</a>
+          <a href="/paths/">
+            {number < 0
+              ? "八阶段主线已完成"
+              : "主线 0" + (number + 1) + " · " + stages[number].title}{" "}
+            ↗
+          </a>
           <a href="/course/">
             已掌握 {done.length} / {courses.length} 课 ↗
           </a>

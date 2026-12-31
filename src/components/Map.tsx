@@ -77,20 +77,19 @@ export function MapView() {
       </div>
       <h2>按问题探索</h2>
       {routes.map(({ id, title, steps }) => (
-        <div className="path" key={id}>
-          <h3>
-            <a href={"/paths/#" + id}>{title} ↗</a>
-          </h3>
+        <details className="path map-path" key={id}>
+          <summary>{title}</summary>
+          <a href={"/paths/#" + id}>进入路线 · {steps.length} 篇 ↗</a>
           <div>
             {steps
               .map(([key]) => at(key))
               .map((x) => (
-                <a key={x.id} href={url(x.id)}>
+                <a key={x.id} href={url(x.id) + "?path=" + id}>
                   {x.name}
                 </a>
               ))}
           </div>
-        </div>
+        </details>
       ))}
     </>
   );

@@ -1,6 +1,6 @@
 {
   "name": "ai-chronicle",
-  "version": "4.1.0",
+  "version": "4.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -26,7 +26,7 @@
     "demo:agent": "node scripts/agent-demo.mjs",
     "test": "node scripts/check.mjs && npm run test:cases",
     "test:cases": "node --test scripts/inference.test.mjs scripts/agent.test.mjs scripts/resilience.test.mjs scripts/knowledge.test.mjs scripts/workbench.test.mjs scripts/coordination.test.mjs scripts/workflow.test.mjs scripts/llmops.test.mjs scripts/security.test.mjs scripts/capacity.test.mjs scripts/training.test.mjs scripts/multimodal.test.mjs scripts/continuity.test.mjs scripts/coding.test.mjs scripts/platform.test.mjs scripts/availability.test.mjs scripts/performance.test.mjs scripts/project.test.mjs scripts/production.test.mjs scripts/gateway.test.mjs scripts/rag.test.mjs scripts/tools.test.mjs scripts/desk-graph.test.mjs scripts/unified.test.mjs scripts/course.test.mjs",
-    "build": "npm run check && npm run test:cases && astro build && node scripts/check-plain.mjs",
+    "build": "npm run check && npm run test:cases && astro build && node scripts/check-plain.mjs && node scripts/check-site.mjs",
     "preview": "astro preview --host 127.0.0.1"
   },
   "dependencies": {

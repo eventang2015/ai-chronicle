@@ -148,6 +148,7 @@ export function Study({
   const [query, search] = useState("");
   const [group, filter] = useState("");
   const [hide, onlyUnread] = useState(false);
+  const [core, showCore] = useState(false);
   const unit = level(route.id),
     position = ordered.indexOf(unit);
   const preferred: Record<string, string> = {
@@ -170,13 +171,7 @@ export function Study({
     window.addEventListener("pageshow", load);
     return () => window.removeEventListener("pageshow", load);
   }, [route]);
-  const required =
-    (
-      { retrieval: 7, actions: 5, quality: 3, recovery: 4 } as Record<
-        string,
-        number
-      >
-    )[route.id] ?? Math.min(route.steps.length, 6);
+  const required = route.core.length;
 
   const shown = ordered.filter((u) => {
     if (group && group !== u.group) return false;
@@ -206,7 +201,12 @@ export function Study({
       setRoute(found);
       expand(false);
       onlyUnread(false);
-      if (location.hash && !new URLSearchParams(location.search).has("quiz"))
+      showCore(read("core") === "1");
+      if (
+        location.hash &&
+        !new URLSearchParams(location.search).has("quiz") &&
+        paths.some((r) => r.id === key)
+      )
         requestAnimationFrame(() => {
           document.querySelector(".study-grid")?.scrollIntoView();
           const current = document.querySelector<HTMLElement>(
@@ -220,10 +220,15 @@ export function Study({
     window.addEventListener("hashchange", load);
     return () => window.removeEventListener("hashchange", load);
   }, []);
-  const first = route.steps.find(([id]) => !done.has(id));
+  const first = route.steps.find(
+    ([id]) => (!core || route.core.includes(id)) && !done.has(id),
+  );
   const count = progress(route, done);
   const current = route.steps.find(
-    ([id]) => !done.has(id) && saved.split("#")[0] === href(route, id),
+    ([id]) =>
+      (!core || route.core.includes(id)) &&
+      !done.has(id) &&
+      saved.split("#")[0] === href(route, id),
   )?.[0];
   return (
     <div className="study-grid">
@@ -471,14 +476,28 @@ export function Study({
         {failed && warning}
         <div className="step-head">
           <b>学习顺序</b>
+          <button
+            aria-pressed={core}
+            onClick={() => {
+              showCore(!core);
+              save("core", core ? "0" : "1");
+            }}
+          >
+            {core ? "显示选读" : "只看必学"}
+          </button>
           <button aria-pressed={hide} onClick={() => onlyUnread(!hide)}>
             {hide ? "显示全部" : "只看未读"}
           </button>
         </div>
-        {hide && !first && <p>这一条已读完，可以做下方的场景自测。</p>}
+        {hide && !first && <p>当前筛选已读完，可以做下方的场景自测。</p>}
         <ol className="steps">
           {route.steps.map(([id, why], i) => (
-            <li key={id} hidden={hide && done.has(id)}>
+            <li
+              key={id}
+              hidden={
+                (hide && done.has(id)) || (core && !route.core.includes(id))
+              }
+            >
               <button
                 aria-label={at(id).name + " 已读"}
                 aria-pressed={done.has(id)}
@@ -490,7 +509,7 @@ export function Study({
                 <div>
                   <strong>{at(id).name}</strong>
                   <small>
-                    {i < required ? "必学" : "选读"} · {at(id).cn}
+                    {route.core.includes(id) ? "必学" : "选读"} · {at(id).cn}
                   </small>
                 </div>
                 <p>{why}</p>
@@ -523,10 +542,17 @@ export function Study({
 export function ContinueReading({ id }: { id: string }) {
   const available = paths.filter((p) => includes(p, id));
   const [r, set] = useState(available[0]);
+  const [ready, mount] = useState(false);
+  const core = ready && read("core") === "1";
+  const visible =
+    r?.steps.filter(([x]) => !core || x === id || r.core.includes(x)) || [];
+  const pos = visible.findIndex(([x]) => x === id);
+  const next = visible[pos + 1]?.[0];
   const { done, toggle, failed } = useProgress();
   useEffect(() => {
     const key =
       new URLSearchParams(location.search).get("path") || read("route");
+    mount(true);
     const selected = paths.find((p) => p.id === key && includes(p, id));
     if (selected) {
       set(selected);
@@ -534,14 +560,12 @@ export function ContinueReading({ id }: { id: string }) {
     }
   }, [id]);
   useEffect(() => {
-    if (!r) return;
-    const pos = index(r, id),
-      next = r.steps[pos + 1]?.[0];
+    if (!r || !ready) return;
     const back = document.querySelector<HTMLAnchorElement>(".crumb a");
     if (back && new URLSearchParams(location.search).get("path") === r.id) {
       back.href = "/paths/#" + r.id;
       back.textContent =
-        "← " + r.label + " · " + (pos + 1) + "/" + r.steps.length;
+        "← " + r.label + " · " + (index(r, id) + 1) + "/" + r.steps.length;
     }
     return follow(
       "route-" + r.id,
@@ -549,16 +573,19 @@ export function ContinueReading({ id }: { id: string }) {
       () => read("read-" + id) === "1",
       next ? href(r, next) : "/paths/#" + r.id,
     );
-  }, [r, id, done.has(id)]);
+  }, [r, id, ready, next, done.has(id)]);
   if (!r) return null;
   const i = index(r, id);
-  const next = r.steps[i + 1]?.[0];
+
   return (
     <div className="continuation">
       <a href={"/paths/#" + r.id}>
         学习路线　/　{r.label}　{label(i)} / {r.steps.length} ↗
       </a>
-      <p>{r.steps[i][1]}</p>
+      <p>
+        {core ? "只读必学 · " : ""}
+        {r.steps[i][1]}
+      </p>
       {available.length > 1 && (
         <label className="route-context">
           也可以沿这条路线读
@@ -581,9 +608,9 @@ export function ContinueReading({ id }: { id: string }) {
           </select>
         </label>
       )}
-      {i > 0 && (
-        <a className="route-back" href={href(r, r.steps[i - 1][0])}>
-          ← 上一篇 · {at(r.steps[i - 1][0]).cn}
+      {pos > 0 && (
+        <a className="route-back" href={href(r, visible[pos - 1][0])}>
+          ← 上一篇 · {at(visible[pos - 1][0]).cn}
         </a>
       )}
       <div>

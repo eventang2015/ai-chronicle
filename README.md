@@ -2,6 +2,10 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
+[v4.5 八阶段主线](https://ai-chronicle-3tl.pages.dev/paths/) · [我的学习](https://ai-chronicle-3tl.pages.dev/me/) · [六个原理实验](https://ai-chronicle-3tl.pages.dev/principles/attention/)
+
+主线以只读售后助手为例，支持按必学专题阅读、继续上次小节和错题回练。全站搜索覆盖课程、专题、路线与实验。核心实验均在浏览器运行，进度保存在本机。跨设备时先导出进度文件，在新设备上导入，已有标记以目标设备为准，收藏合并。浏览器清理站点数据会删除未备份记录。
+
 [v4.1 大白话与学习路线](https://ai-chronicle-3tl.pages.dev/paths/)　369 篇技术专题都配有独立的生活情景和技术解释，73 篇另附随堂自测。34 条路线按 6 个学习方向分组。专题已读状态跨路线复用，基础课的掌握与复习标记独立保存。
 
 [v4.0 基础与实验 46 课](https://ai-chronicle-3tl.pages.dev/course/) · [本地四模型与 MCP 实验](examples/agent-desk/COURSE.md) · 在仓库根目录使用 Node 26 执行 `npm run demo:course -- 08 2`，复现第 8 课第 2 组。

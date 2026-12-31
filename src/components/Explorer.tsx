@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { demos } from "../demos";
 import {
   attention,
@@ -8,7 +8,7 @@ import {
   cache,
   hnsw,
 } from "../principles";
-import { save } from "../data";
+import { read, save } from "../data";
 
 const fmt = (n: number) => +n.toFixed(3);
 function Bar({
@@ -193,6 +193,19 @@ function Output({ id, x }: { id: string; x: number }) {
 export function Explorer({ id }: { id: string }) {
   const d = demos.find((t) => t.id === id)!;
   const [x, set] = useState(d.start);
+  useEffect(() => {
+    const previous = read("sim-/principles/" + id + "/");
+    const saved = Number(previous.split(" ").at(-1));
+    if (
+      previous &&
+      saved >= d.min &&
+      saved <= d.max &&
+      Math.abs(
+        (saved - d.min) / d.step - Math.round((saved - d.min) / d.step),
+      ) < 1e-6
+    )
+      set(saved);
+  }, [id]);
   function change(n: number) {
     set(n);
     save("sim-/principles/" + id + "/", d.label + " " + n);

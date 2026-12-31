@@ -112,7 +112,12 @@ export function Header({ page }: { page: string }) {
           </a>
           <nav className={menu ? "shown" : ""}>
             {links.map(([key, name, path]) => (
-              <a key={key} className={page === key ? "on" : ""} href={path}>
+              <a
+                key={key}
+                className={page === key ? "on" : ""}
+                aria-current={page === key ? "page" : undefined}
+                href={path}
+              >
                 {name}
               </a>
             ))}
@@ -291,7 +296,7 @@ export function Index() {
           )}
         </div>
         <details className="cat-filter">
-          <summary>分类 · {filter}　⌄</summary>
+          <summary>分类 · {filter}</summary>
           <div className="filters">
             {categories.map((c) => (
               <button
@@ -308,7 +313,7 @@ export function Index() {
           </div>
         </details>
       </div>
-      <div className="bar meta">
+      <div className="bar meta" aria-live="polite">
         <span>共 {items.length} 个专题</span>
         <button onClick={() => R(!rev)}>
           {rev ? "时间从新到旧 ↓" : "时间从旧到新 ↑"}

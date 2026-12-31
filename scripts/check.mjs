@@ -158,6 +158,10 @@ for (const r of routes) {
       r.options[r.correct],
     r.id,
   );
+  assert(
+    r.core?.length && r.core.every((id) => r.steps.some((s) => s[0] === id)),
+    r.id + " required topics",
+  );
   const ids = new Set();
   for (const [id, why] of r.steps) {
     assert(samples[id] && why && !ids.has(id), r.id + " -> " + id);
