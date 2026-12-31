@@ -168,7 +168,25 @@ for (const r of routes) {
 for (const d of records)
   assert(covered.has(d.id), "Missing learning path for " + d.id);
 records.sort((a, b) => a.date.localeCompare(b.date));
-fs.writeFileSync("src/records.json", JSON.stringify(records));
+fs.writeFileSync(
+  "src/records.json",
+  JSON.stringify(records.map(({ terms, ...meta }) => meta)),
+);
+fs.writeFileSync(
+  "src/fulltext.json",
+  JSON.stringify(Object.fromEntries(records.map((d) => [d.id, d.terms]))),
+);
+fs.writeFileSync(
+  "src/shorts.json",
+  JSON.stringify(
+    lessons.map(({ slug, title, lead, question }) => ({
+      slug,
+      title,
+      lead,
+      question,
+    })),
+  ),
+);
 fs.writeFileSync("src/samples.json", JSON.stringify(samples));
 console.log(
   records.length + " articles, references and TypeScript examples checked",

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { all, at, date, url, milestones } from "../data";
 import { Figure } from "./Figure";
+import { resume } from "../progress";
 import { Rows } from "./Nav";
 export function Timeline() {
   const [id, set] = useState("chatgpt"),
@@ -16,6 +17,13 @@ export function Timeline() {
     [play, P] = useState(false),
     [count, C] = useState(7),
     [picker, B] = useState(false);
+  const [last, change] = useState("");
+  useEffect(() => {
+    const load = () => change(resume());
+    load();
+    window.addEventListener("pageshow", load);
+    return () => window.removeEventListener("pageshow", load);
+  }, []);
   const start = useRef([0, 0]);
   const items = full ? all : milestones,
     t = at(id),
@@ -110,6 +118,9 @@ export function Timeline() {
             <p>{t.q}</p>
             <a href={url(t.id)} className="primary">
               阅读专题 <ArrowUpRight size={20} />
+            </a>{" "}
+            <a className="hero-learn" href={last || "/paths/"}>
+              {last ? "继续上次" : "开始学 AI"} →
             </a>
           </div>
           <Figure item={t} />

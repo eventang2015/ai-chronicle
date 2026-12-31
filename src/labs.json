@@ -1,0 +1,142 @@
+[
+  {
+    "href": "/lab/#batch",
+    "name": "推理实验室 · 连续批处理",
+    "group": "推理对照"
+  },
+  {
+    "href": "/lab/#prefill",
+    "name": "分块预填充",
+    "group": "推理对照"
+  },
+  {
+    "href": "/lab/#draft",
+    "name": "投机解码",
+    "group": "推理对照"
+  },
+  {
+    "href": "/lab/#routing",
+    "name": "模型路由",
+    "group": "推理对照"
+  },
+  {
+    "href": "/course/#v38",
+    "name": "手写 12 个 AI 小实验",
+    "group": "基础练习"
+  },
+  {
+    "href": "/unified/",
+    "name": "统一模型网关与 Token 账单",
+    "group": "项目选做"
+  },
+  {
+    "href": "/graph-lab/",
+    "name": "LangGraph 与持久化恢复",
+    "group": "项目选做"
+  },
+  {
+    "href": "/tool-lab/",
+    "name": "MCP 工具与人工审批",
+    "group": "项目选做"
+  },
+  {
+    "href": "/enterprise-rag/",
+    "name": "企业知识库与证据回放",
+    "group": "项目选做"
+  },
+  {
+    "href": "/gateway/",
+    "name": "双模型网关与切换",
+    "group": "项目选做"
+  },
+  {
+    "href": "/production/",
+    "name": "Agent Desk 生产化改造",
+    "group": "项目选做"
+  },
+  {
+    "href": "/project/",
+    "name": "Agent Desk 项目实战",
+    "group": "项目选做"
+  },
+  {
+    "href": "/performance/",
+    "name": "高并发性能实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/availability/",
+    "name": "跨区容灾实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/platform/",
+    "name": "企业 Agent 平台实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/coding/",
+    "name": "Coding Agent 实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/continuity/",
+    "name": "记忆与长任务实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/multimodal/",
+    "name": "多模态工程实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/training/",
+    "name": "训练与微调实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/capacity/",
+    "name": "GPU 容量实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/security/",
+    "name": "AI 安全实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/llmops/",
+    "name": "LLMOps 发布实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/workflow/",
+    "name": "LangGraph 工作流实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/coordination/",
+    "name": "多智能体协作实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/workbench/",
+    "name": "提示词与 Harness 实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/knowledge/",
+    "name": "企业知识库实验室",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/reliability/",
+    "name": "AI 高可用演练",
+    "group": "场景模拟"
+  },
+  {
+    "href": "/agent/",
+    "name": "Agent 工程实战",
+    "group": "场景模拟"
+  }
+]

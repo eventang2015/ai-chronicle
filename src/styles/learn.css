@@ -1,0 +1,148 @@
+.mainpath {
+  border-block: 1px solid var(--rule);
+  margin: 28px 0 52px;
+  padding: 22px 0 34px;
+}
+.mp-title,
+.mp-body > div:last-child a,
+.mainpath .mp-rail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mp-title a,
+.mp-body a:not(.primary),
+.mp-next,
+.hero-learn,
+.hits h3 {
+  color: var(--blue);
+  font-weight: 600;
+}
+.mainpath .mp-rail {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  margin: 18px 0 24px;
+  gap: 4px;
+}
+.mainpath .mp-rail button {
+  justify-content: center;
+  min-height: 44px;
+  background: var(--surface);
+  border-bottom: 2px solid var(--rule);
+  font: 600 15px var(--mono);
+}
+.mainpath .mp-rail button[aria-pressed="true"] {
+  background: var(--solid);
+  color: white;
+  border-color: var(--solid);
+}
+.mp-body {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 7%;
+}
+.mp-body h2 {
+  font-size: clamp(24px, 3vw, 35px);
+  margin: 12px 0;
+}
+.mp-body p {
+  font-size: 16px;
+  line-height: 1.75;
+  margin: 8px 0;
+  color: var(--sub);
+}
+.mp-body > div:last-child a {
+  min-height: 48px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.mp-body > div:last-child b {
+  display: block;
+  padding: 6px 0;
+}
+.mp-body .primary,
+.mp-next {
+  margin-top: 12px;
+}
+.mp-next,
+.hero-learn {
+  margin-left: 18px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+.branch-title {
+  font-size: 26px;
+}
+.hits h3 {
+  font-size: 14px;
+  margin: 18px 0 8px;
+}
+.hits .suggest {
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.hits button {
+  min-height: 44px;
+}
+.sticky-find {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 3;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.sticky-find .field {
+  margin: 0;
+}
+.cat-filter summary {
+  cursor: pointer;
+  padding: 12px 0;
+  color: var(--blue);
+  font-weight: bold;
+}
+.cat-filter .filters {
+  margin: 0 0 14px;
+}
+[hidden] {
+  display: none !important;
+}
+article h2[id],
+.sim {
+  scroll-margin-top: 64px;
+}
+.continuation .skip-read {
+  display: inline-flex;
+  font-size: 14px;
+  margin-top: 14px;
+  min-height: 44px;
+  align-items: center;
+}
+@media (max-width: 740px) {
+  .mp-body {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .mp-title {
+    font-size: 14px;
+    flex-wrap: wrap;
+  }
+  .mainpath .mp-rail {
+    gap: 2px;
+  }
+  .mp-body p {
+    font-size: 15px;
+  }
+  .hero-learn {
+    margin-left: 12px;
+    font-size: 15px;
+  }
+  .mp-body .primary {
+    padding-inline: 12px;
+  }
+}

@@ -30,16 +30,17 @@ const links = [
   ["lab", "实验室", "/lab/"],
   ["future", "未来观察", "/future/"],
 ];
-function rank(t: Entry, v: string) {
-  const q = v.toLowerCase().trim(),
-    n = t.name.toLowerCase();
-  return n === q || t.cn === q
-    ? 4
-    : n.startsWith(q)
-      ? 3
-      : n.includes(q) || t.cn.includes(q)
-        ? 2
-        : 1;
+import { topic, results } from "../search";
+function useText(enabled: boolean) {
+  const [full, set] = useState<Record<string, string>>({}),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    if (enabled)
+      import("../fulltext.json")
+        .then((m) => set(m.default))
+        .catch(() => fail(true));
+  }, [enabled]);
+  return { full, failed };
 }
 export function Header({ page }: { page: string }) {
   const [dark, D] = useState(false),
@@ -77,14 +78,27 @@ export function Header({ page }: { page: string }) {
     document.documentElement.dataset.theme = t;
     window.dispatchEvent(new Event("palette"));
   }
-  const list =
+  const { full, failed } = useText(panel === "search");
+  const [limit, more] = useState(8);
+  const groups =
     panel === "saved"
-      ? saved.map(at).filter(Boolean)
-      : q
-        ? all.filter((t) => match(t, q)).sort((a, b) => rank(b, q) - rank(a, q))
-        : ["chatgpt", "rag", "mcp", "harness", "super-agent", "deerflow"].map(
-            at,
-          );
+      ? [{ kind: "我的收藏", hits: saved.filter(at).map(topic) }]
+      : q.trim()
+        ? results(q, full)
+        : [
+            {
+              kind: "推荐阅读",
+              hits: [
+                "chatgpt",
+                "rag",
+                "mcp",
+                "harness",
+                "super-agent",
+                "deerflow",
+              ].map(topic),
+            },
+          ];
+  const list = groups.flatMap((g) => g.hits);
   return (
     <>
       <header>
@@ -148,13 +162,16 @@ export function Header({ page }: { page: string }) {
               <>
                 <Search />
                 <input
-                  aria-label="搜索技术"
-                  placeholder="技术、公司、问题或年份…"
+                  aria-label="全站搜索"
+                  placeholder="搜课程、路线、实验或专题…"
                   value={q}
-                  onChange={(e) => Q(e.target.value)}
+                  onChange={(e) => {
+                    Q(e.target.value);
+                    more(8);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && list.length)
-                      location.href = url(list[0].id);
+                      location.href = list[0].href;
                   }}
                 />
               </>
@@ -170,12 +187,29 @@ export function Header({ page }: { page: string }) {
                 ? list.length + " 个结果"
                 : "推荐阅读"}
           </p>
+          {failed && panel === "search" && (
+            <p>全文暂时不可用，仍可按标题和简介查找。</p>
+          )}
           {list.length ? (
-            list.map((t) => (
-              <a className="suggest" href={url(t.id)} key={t.id}>
-                <b>{t.name}</b> {t.cn}
-                <ArrowUpRight size={17} />
-              </a>
+            groups.map((g) => (
+              <section className="hits" key={g.kind}>
+                {q.trim() && (
+                  <h3>
+                    {g.kind} · {g.hits.length}
+                  </h3>
+                )}
+                {g.hits.slice(0, limit).map((t) => (
+                  <a className="suggest" href={t.href} key={t.href}>
+                    <b>{t.name}</b> {t.cn}
+                    <ArrowUpRight size={17} />
+                  </a>
+                ))}
+                {g.hits.length > limit && (
+                  <button className="blue" onClick={() => more(limit + 16)}>
+                    显示更多{g.kind} ↓
+                  </button>
+                )}
+              </section>
             ))
           ) : (
             <p>
@@ -231,31 +265,47 @@ export function Index() {
     Q(params.get("q") || "");
     if (params.get("order") === "asc") R(false);
   }, []);
+  const { full } = useText(!!q);
+  const [limit, setLimit] = useState(24);
+  useEffect(() => setLimit(24), [q, filter, rev]);
   const items = all.filter(
-    (t) => (filter === "全部" || filter === t.category) && match(t, q),
+    (t) =>
+      (filter === "全部" || filter === t.category) && match(t, q, full[t.id]),
   );
   return (
     <>
-      <div className="bar field">
-        <Search />
-        <input
-          value={q}
-          aria-label="检索全部专题"
-          onChange={(e) => Q(e.target.value)}
-          placeholder="输入概念、年份、项目或技术问题"
-        />
-        {q && (
-          <button aria-label="清除" onClick={() => Q("")}>
-            <X />
-          </button>
-        )}
-      </div>
-      <div className="filters">
-        {categories.map((c) => (
-          <button key={c} aria-pressed={filter === c} onClick={() => F(c)}>
-            {c}
-          </button>
-        ))}
+      <div className="sticky-find">
+        <div className="bar field">
+          <Search />
+          <input
+            value={q}
+            aria-label="检索全部专题"
+            onChange={(e) => Q(e.target.value)}
+            placeholder="输入概念、年份、项目或技术问题"
+          />
+          {q && (
+            <button aria-label="清除" onClick={() => Q("")}>
+              <X />
+            </button>
+          )}
+        </div>
+        <details className="cat-filter">
+          <summary>分类 · {filter}　⌄</summary>
+          <div className="filters">
+            {categories.map((c) => (
+              <button
+                key={c}
+                aria-pressed={filter === c}
+                onClick={(e) => {
+                  F(c);
+                  e.currentTarget.closest("details")!.open = false;
+                }}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </details>
       </div>
       <div className="bar meta">
         <span>共 {items.length} 个专题</span>
@@ -264,7 +314,14 @@ export function Index() {
         </button>
       </div>
       {items.length ? (
-        <Rows items={rev ? items.reverse() : items} />
+        <>
+          <Rows items={(rev ? items.reverse() : items).slice(0, limit)} />
+          {limit < items.length && (
+            <button className="secondary" onClick={() => setLimit(limit + 24)}>
+              再看一组 · 还有 {items.length - limit} 篇 ↓
+            </button>
+          )}
+        </>
       ) : (
         <button
           className="secondary"

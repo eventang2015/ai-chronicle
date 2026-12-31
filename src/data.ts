@@ -6,7 +6,7 @@ export const url = (id: string) => "/technology/" + id + "/";
 export const milestones =
   "eliza transformer rag chatgpt mcp super-agent deerflow".split(" ").map(at);
 export const categories = ["全部", ...new Set(all.map((t) => t.category))];
-export const match = (t: Entry, q: string) =>
+export const match = (t: Entry, q: string, body = "") =>
   q
     .trim()
     .toLowerCase()
@@ -21,7 +21,7 @@ export const match = (t: Entry, q: string) =>
         t.date,
         t.kind,
         t.intro,
-        t.terms,
+        body,
         t.q,
         t.id.replaceAll("-", " "),
       ]
@@ -42,4 +42,13 @@ export function save(key: string, v: string) {
     localStorage.setItem("chronicle-" + key, v);
   } catch {}
 }
-export const favorites = (): string[] => JSON.parse(read("saved") || "[]");
+export function favorites(): string[] {
+  try {
+    const list = JSON.parse(read("saved") || "[]");
+    return Array.isArray(list)
+      ? list.filter((id) => typeof id === "string" && at(id))
+      : [];
+  } catch {
+    return [];
+  }
+}

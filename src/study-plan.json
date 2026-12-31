@@ -39,7 +39,7 @@
     "units": [
       {
         "route": "retrieval",
-        "lesson": "vectors",
+        "lesson": "mini-rag",
         "goal": "追踪一段资料从入库到成为答案依据的过程。"
       },
       {
@@ -69,7 +69,7 @@
       },
       {
         "route": "quality",
-        "lesson": "mini-harness",
+        "lesson": "agent-review",
         "goal": "用真实任务状态验证代理是否做完。"
       }
     ]
@@ -114,7 +114,7 @@
     "units": [
       {
         "route": "llmops",
-        "lesson": "interviews",
+        "lesson": "rag-review",
         "goal": "用同一批工单判断新版能不能扩大流量。"
       },
       {

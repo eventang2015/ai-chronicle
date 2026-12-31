@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { ArrowRight, ArrowUpRight, Check } from "lucide-react";
 import { at, read, save, url } from "../data";
+import { follow, resume, remember } from "../progress";
+import { estimate } from "../stages";
 import plan from "../study-plan.json";
 import paths from "../paths.json";
 import "../styles/study.css";
@@ -93,7 +95,34 @@ export function Study({
   const [hide, onlyUnread] = useState(false);
   const unit = level(route.id),
     position = ordered.indexOf(unit);
-  const next = ordered[position + 1];
+  const preferred: Record<string, string> = {
+    retrieval: "knowledge",
+    knowledge: "enterprise-rag",
+    quality: "llmops",
+    actions: "coordination",
+    recovery: "workflow",
+    workflow: "desk-graph",
+    production: "recovery",
+    serving: "capacity",
+  };
+  const next = preferred[route.id]
+    ? level(preferred[route.id])
+    : ordered[position + 1];
+  const [saved, setSaved] = useState("");
+  useEffect(() => {
+    const load = () => setSaved(resume("route-" + route.id));
+    load();
+    window.addEventListener("pageshow", load);
+    return () => window.removeEventListener("pageshow", load);
+  }, [route]);
+  const required =
+    (
+      { retrieval: 7, actions: 5, quality: 3, recovery: 4 } as Record<
+        string,
+        number
+      >
+    )[route.id] ?? Math.min(route.steps.length, 6);
+
   const shown = ordered.filter((u) => {
     if (group && group !== u.group) return false;
     const r = getRoute(u.route);
@@ -138,6 +167,9 @@ export function Study({
   }, []);
   const first = route.steps.find(([id]) => !done.has(id));
   const count = progress(route, done);
+  const current = route.steps.find(
+    ([id]) => !done.has(id) && saved.split("#")[0] === href(route, id),
+  )?.[0];
   return (
     <div className="study-grid">
       <div className="route-picker">
@@ -223,7 +255,10 @@ export function Study({
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
         <div className="route-goal">
-          <b>学完试一试</b>
+          <b>
+            必学 {required} 篇 · 约 {estimate(required)} · 浏览器即可
+          </b>
+          <p>过关任务</p>
           <p>{unit.goal}</p>
           <a href={"/course/" + unit.lesson + "/"}>
             先补基础 · {lessonTitles[unit.lesson]} ↗
@@ -351,8 +386,12 @@ export function Study({
         )}
         <div className="study-meter">
           {first ? (
-            <a className="primary" href={href(route, first[0])}>
-              {count ? "继续学习" : "开始学习"} <ArrowRight size={18} />
+            <a
+              className="primary"
+              href={current ? saved : href(route, first[0])}
+            >
+              {current || count ? "继续学习" : "开始学习"}{" "}
+              <ArrowRight size={18} />
             </a>
           ) : (
             <button
@@ -369,6 +408,11 @@ export function Study({
             <progress max={route.steps.length} value={count} />
           </div>
         </div>
+        {first && current && current !== first[0] && (
+          <a className="blue" href={href(route, first[0])}>
+            补学 · {at(first[0]).cn} ↗
+          </a>
+        )}
         {failed && warning}
         <div className="step-head">
           <b>学习顺序</b>
@@ -390,7 +434,9 @@ export function Study({
               <a href={href(route, id)}>
                 <div>
                   <strong>{at(id).name}</strong>
-                  <small>{at(id).cn}</small>
+                  <small>
+                    {i < required ? "必学" : "选读"} · {at(id).cn}
+                  </small>
                 </div>
                 <p>{why}</p>
                 <ArrowUpRight size={18} />
@@ -409,6 +455,9 @@ export function Study({
           >
             {next ? "接着学 · " + getRoute(next.route).label : "做结课项目"} →
           </a>
+          {route.id === "retrieval" && (
+            <a href="#actions">继续做助手 · 工具调用 →</a>
+          )}
           <a href="/course/interviews/">面试自测 ↗</a>
         </div>
       </section>
@@ -429,6 +478,23 @@ export function ContinueReading({ id }: { id: string }) {
       save("route", selected.id);
     }
   }, [id]);
+  useEffect(() => {
+    if (!r) return;
+    const pos = index(r, id),
+      next = r.steps[pos + 1]?.[0];
+    const back = document.querySelector<HTMLAnchorElement>(".crumb a");
+    if (back && new URLSearchParams(location.search).get("path") === r.id) {
+      back.href = "/paths/#" + r.id;
+      back.textContent =
+        "← " + r.label + " · " + (pos + 1) + "/" + r.steps.length;
+    }
+    return follow(
+      "route-" + r.id,
+      href(r, id),
+      () => read("read-" + id) === "1",
+      next ? href(r, next) : "/paths/#" + r.id,
+    );
+  }, [r, id, done.has(id)]);
   if (!r) return null;
   const i = index(r, id);
   const next = r.steps[i + 1]?.[0];
@@ -470,10 +536,25 @@ export function ContinueReading({ id }: { id: string }) {
           <Check size={18} />
           {done.has(id) ? "已读 · 撤销" : "标为已读"}
         </button>
-        <a href={next ? href(r, next) : "/paths/#" + r.id}>
+        <a
+          onClick={() => {
+            if (!done.has(id)) toggle(id);
+            remember("route-" + r.id, next ? href(r, next) : "/paths/#" + r.id);
+          }}
+          href={next ? href(r, next) : "/paths/#" + r.id}
+        >
+          {done.has(id) ? "" : "读完并"}
           {next ? "下一篇 · " + at(next).cn : "返回路线与自测"} →
         </a>
       </div>
+      {!done.has(id) && (
+        <a
+          className="skip-read"
+          href={next ? href(r, next) : "/paths/#" + r.id}
+        >
+          跳过本篇，不记已读 →
+        </a>
+      )}
       {failed && warning}
     </div>
   );

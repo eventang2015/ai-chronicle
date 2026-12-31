@@ -20,11 +20,11 @@ import "../../styles/course.css";
         </p>
         <a class="cr-start" href={path(lessons[0])}>
           开始第 01 课 →
-        </a>
+        </a> <a class="cr-guide" id="gap" hidden></a>
         <a class="cr-guide" href={guide}>
           本地实验手册 ↗
         </a>
-        <a class="cr-guide" style="margin-left: 14px" href="/paths/">按目标选路线 ↗</a>
+        <a class="cr-guide" style="margin-left: 14px" href="/paths/">八阶段主线 · 做一个售后助手 ↗</a>
       </div>
       <svg viewBox="0 0 400 226" class="cr-art" aria-hidden="true">
         {Array.from({ length: 21 }, (_, i) => (
@@ -90,6 +90,7 @@ import "../../styles/course.css";
   </section>
 </Layout>
 <script>
+ import {resume} from "../../progress"
   const find = document.querySelector<HTMLInputElement>("#cr-find")!;
   const only = document.querySelector<HTMLButtonElement>("#cr-only")!;
   function refresh() {
@@ -123,11 +124,16 @@ import "../../styles/course.css";
     document.querySelector("#cr-count")!.textContent =
       "已完成 " + done + " / " + items.length;
     const start = document.querySelector<HTMLAnchorElement>(".cr-start")!;
-    start.href = first || "/course/interviews/";
+    const saved=resume("lessonResume")
+ start.href=(first&&saved)||first||"/course/interviews/"
+ const gap=document.querySelector<HTMLAnchorElement>("#gap")!
+ gap.hidden=!first||!saved||start.pathname===first
+ gap.href=first
+ gap.textContent="补学第 "+(items.findIndex(x=>x.querySelector("a")!.pathname===first)+1)+" 课 ↗"
     start.textContent =
       done === items.length
         ? "去面试自测 →"
-        : done
+        : done||saved
           ? "继续学习 →"
           : "开始第 01 课 →";
   }
