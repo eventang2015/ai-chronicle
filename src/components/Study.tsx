@@ -118,6 +118,11 @@ export function Study() {
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        {route.id === "coding" && (
+          <a className="sim-cta" href="/coding/">
+            调试包邮规则 · Coding Agent 实验室 ↗
+          </a>
+        )}
         {route.id === "continuity" && (
           <a className="sim-cta" href="/continuity/">
             回放偏好更正与预约恢复 · 记忆实验室 ↗

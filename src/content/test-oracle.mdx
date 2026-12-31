@@ -1,0 +1,71 @@
+---
+id: "test-oracle"
+name: "Node Test Runner"
+cn: "自动测试与独立验收"
+org: "Node.js"
+date: "2023-04"
+kind: "工程文章"
+category: "工程系统"
+headline: "通过了哪些测试，比一行绿色摘要更重要。"
+q: "局部用例全绿，怎么发现会员和偏远地区交叉时的错误？"
+intro: "从测试预言、边界矩阵和变异测试理解验证强度，核实用例身份、结果和原有行为。"
+related: ["reproducer","coding-gates","mini-coder"]
+source: "https://nodejs.org/en/blog/announcements/v20-release-announce"
+further: ["Node.js 测试文档","https://nodejs.org/api/test.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一次修改后，代理报告“四条用例全部通过”。评审者发现这四条恰好全是普通地区。把“会员优先”写在地区判断之前，依然能通过所有可见测试。自动化验收的难点在于谁来定义正确，以及哪些组合已经被检查。
+
+## 底层原理
+
+### 测试预言从哪里来
+
+测试预言指判断程序结果是否正确的依据。一个常见错误是直接把实现中的条件复制进测试。这样两份代码共享同一处误解。可以先用业务决策表独立列出金额、地区和会员组合以及对应运费，再让测试调用真实入口比较结果。
+
+Node.js 的测试运行器负责组织与执行用例，断言库负责比较实际和预期。运行器本身不会判断测试是否充分。应显式维护必跑清单，检查用例是否真正执行、有没有跳过和异常退出。
+
+## 业务场景
+
+### 用故意错误的实现检查测试
+
+变异测试对一份已通过的实现引入小改动，比如把包含等号的比较改成严格大于，或者让会员绕过地区判断。若所有测试仍通过，可能存在覆盖缺口，也可能这个变异在允许的输入域内与原实现等价。需要逐项确认。
+
+包邮案例的普通地区四条测试含门槛前后和低额会员。独立回归再加入偏远高额与偏远会员。前者可发现完全漏掉地区，后者能单独发现逻辑或的优先级错误。
+
+## 工程实践
+
+用两种错误实现检查六条断言各自能发现什么。每项输入都显式给出期望，最后一列为是否包邮。
+
+```ts
+type Order=[number,boolean,boolean,boolean];
+const table:Order[]=[[9899,false,false,false],[9900,false,false,true],
+ [9901,false,false,true],[1200,true,false,true],[12000,false,true,false],[1200,true,true,false]];
+function failures(rows:Order[]){
+ return [0,1].map(k=>rows.filter(([n,v,r,ok])=>
+  (k===0?(!r&&(v||n>9900)):(v||(!r&&n>=9900)))!==ok).length);
+}
+console.log([failures(table.slice(0,4)),failures(table)]);
+```
+
+<ExampleOutput topic="test-oracle" />
+
+前四条能识别第一个变异，却放过会员绕过地区的错误。补充两条后两个变异都能被检出。若把偏远会员删掉，即使普通会员与偏远普通订单各自测过，交叉错误仍会漏掉。
+
+## 局限与取舍
+
+六条用例仍然只覆盖约定的固定场景。优惠后金额、负数、非整数与免邮券叠加需要额外契约。对重要业务，按风险分层维护独立验收集，避免代理为了让报告变绿而改变原始期望。
+
+## 后续演进
+
+到[编程实验室](/coding/)选择「遗漏回归」，再读[执行反馈与自我修复](/technology/self-debug/)理解什么时候应该停止。
+
+<details className="review">
+<summary><small>想一想</small><strong>行覆盖率已经达到百分之百，能否取消边界样本？</strong></summary>
+
+同一行布尔表达式可以包含多种条件组合，一次经过该行不足以覆盖等号和逻辑短路。需要用业务反例、分支检查和变异验证共同衡量。
+
+</details>

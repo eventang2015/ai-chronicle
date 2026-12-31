@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/continuity/">
-        <span className="eyebrow">V2.5　/　AGENT MEMORY</span>
-        <strong>客户改口后，助手还能接着办对这张单吗？</strong>
+      <a className="agent-promo" href="/coding/">
+        <span className="eyebrow">V2.6　/　CODING AGENT</span>
+        <strong>测试全绿，为什么偏远订单还在免运费？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

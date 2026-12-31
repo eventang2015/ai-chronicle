@@ -1,0 +1,76 @@
+---
+id: "repo-graph"
+name: "RepoGraph"
+cn: "仓库地图与依赖追踪"
+org: "Ouyang 等"
+date: "2024-10"
+kind: "研究论文"
+category: "智能体"
+headline: "从失败断言沿着调用关系找到业务规则。"
+q: "只改一个函数，哪些调用方和回归测试值得一起检查？"
+intro: "区分文件依赖、符号引用和运行时调用。用有界图遍历找出与目标函数有关的入口和消费者。"
+related: ["ts-ast","code-index","change-scope"]
+source: "https://arxiv.org/abs/2410.14684"
+further: ["RepoHyper","https://arxiv.org/abs/2403.06095"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+用户只提到了 checkout，真正的包邮逻辑藏在 shipping。与此同时，批量下单和移动端报价也引用同一个规则。定位缺陷需要顺着调用走，评估改动影响却常常要反向找调用者。
+
+## 底层原理
+
+### 选择图的粒度
+
+文件图以文件为节点，导入为边，适合快速排除无关包。符号图把节点细化到函数、类和方法，记录定义、调用与引用位置。运行时轨迹则描述某次请求真正经过哪些节点。RepoGraph 探索了如何利用仓库级图结构帮助解决软件任务。
+
+把边统一记作调用方指向被调用方。沿正向边从入口找规则，沿反向边从被修改的符号找消费者。图节点应包含仓库版本、模块路径和符号身份。仅按函数名称合并，会把另一个包里同名的运费函数拼到错误路径。
+
+## 业务场景
+
+### 为什么要限制探索范围
+
+一次从公共工具函数出发的反查可能触及上千个调用点。给遍历设定最大跳数、最大节点数和优先级，先读失败栈附近的代码、直接调用点和测试。遇到公共日志模块时可以先保存摘要。若预算被耗尽，明确标识结果不完整。
+
+在包邮案例中，从规则出发的一跳包含单笔结算和批量结算。第二跳才是各自的入口。若只运行单笔测试，批量消费者的回归仍然未知。
+
+## 工程实践
+
+下面先建反向邻接表，再按层展开。访问集合避免循环引用与公共祖先导致重复遍历。
+
+```ts
+const edges=[["checkout","shipping"],["batch","shipping"],
+ ["web","checkout"],["web","batch"],["cron","batch"]];
+const reverse=new Map<string,string[]>();
+for(const [from,to] of edges)reverse.set(to,[...(reverse.get(to)??[]),from]);
+let level=["shipping"];
+const seen=new Set(level),layers:string[][]=[];
+for(let depth=0;depth<2;depth++){
+ const next=level.flatMap(x=>reverse.get(x)??[]);
+ level=[...new Set(next)].filter(x=>!seen.has(x));
+ level.forEach(x=>seen.add(x));
+ layers.push(level);
+}
+console.log(layers);
+```
+
+<ExampleOutput topic="repo-graph" />
+
+第一层返回 checkout 和 batch。第二层只有 web、cron，尽管 web 有两条路径。若需要展示所有证据链，另存每个节点的前驱集合，不能只保存一次访问标记。
+
+## 局限与取舍
+
+静态引用还可能包括类型导入和未使用的分支。反射、运行时路由、消息订阅又可能漏掉。针对高影响改动，补上服务契约测试和实际入口的回放。
+
+## 后续演进
+
+继续看[抽象语法树与符号解析](/technology/ts-ast/)如何确定边的端点，再看[代码索引](/technology/code-index/)如何跨版本维护这些边。
+
+<details className="review">
+<summary><small>想一想</small><strong>文件没有直接导入 shipping，能否判定它不受影响？</strong></summary>
+
+不能。它可能通过中间模块、重导出或事件消费使用同一规则。先标注静态分析覆盖范围，再检查间接依赖和外部接口。
+
+</details>

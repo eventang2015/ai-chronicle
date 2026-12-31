@@ -31,6 +31,7 @@ const capacity = paths.find(r=>r.id==="capacity")?.steps.some(([id])=>id===t.id)
 const training = paths.find(r=>r.id==="training")?.steps.some(([id])=>id===t.id);
 const multimodal = paths.find(r=>r.id==="multimodal")?.steps.some(([id])=>id===t.id);
 const continuity = paths.find(r=>r.id==="continuity")?.steps.some(([id])=>id===t.id);
+const coding = paths.find(r=>r.id==="coding")?.steps.some(([id])=>id===t.id);
 const experiment = labFor(t.id);
 const Content = doc.Content;
 const sections = [
@@ -78,6 +79,7 @@ const sections = [
         {training && <a class="sim-cta" href="/training/">训练实验室 · 对照 RAG 与微调 ↗</a>}
         {multimodal && <a class="sim-cta" href="/multimodal/">多模态实验室 · 视频取证与语音打断 ↗</a>}
         {continuity && <a class="sim-cta" href="/continuity/">记忆实验室 · 回放偏好与任务恢复 ↗</a>}
+        {coding && <a class="sim-cta" href="/coding/">Coding Agent 实验室 · 从失败用例到最小补丁 ↗</a>}
         <Content />
 
         <section class="sources" id="source">

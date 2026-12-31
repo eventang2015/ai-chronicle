@@ -1,0 +1,70 @@
+---
+id: "coding-sandbox"
+name: "Isolated Runner"
+cn: "编程沙箱与执行生命周期"
+org: "gVisor 团队"
+date: "2019-11"
+kind: "工程文章"
+category: "工程系统"
+headline: "临时目录能防止弄乱项目，隔离还要靠运行环境。"
+q: "为什么测试命令也要按任务划分文件、网络和计算资源？"
+intro: "区分受信练习与不受信作业，从工作区装配、依赖准备、执行预算走到产物导出与回收。"
+related: ["agent-sandbox","tool-runner","coding-gates"]
+source: "https://gvisor.dev/blog/2019/11/18/gvisor-security-basics-part-1/"
+further: ["gVisor 隔离模型","https://gvisor.dev/docs/architecture_guide/security/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一条测试命令可能启动编译器、读取项目配置、执行初始化脚本并创建临时文件。若直接与其他任务共享工作目录和运行身份，一个任务的依赖变更就可能干扰另一任务。要先确定代码可信程度和允许的能力。
+
+## 底层原理
+
+### 谁提供真正的隔离
+
+临时目录用于分开文件，独立进程用于分开执行状态。若它们继承同样的系统权限和网络能力，就没有形成完整的安全边界。容器通常利用命名空间分开资源视图，通过资源控制机制限制占用，还要结合文件权限、进程能力与网络策略。gVisor 等运行时通过用户空间内核处理许多应用系统调用，改变应用和宿主内核之间的接触面。
+
+这些机制各有兼容性与性能成本。选择时先明确是否运行未知代码、是否多租户并发、需要哪些工具和哪些文件可以导出。拒绝无法由运行时实现的任务要求，不能让执行器自动回退到权限更大的环境。
+
+## 业务场景
+
+### 一次测试任务的生命周期
+
+先在受控构建步骤准备锁定版本的依赖。执行时给每个任务独立副本，原始快照和验收材料只读，候选改动限定在授权目录。默认不提供生产凭据。离线测试无需外网，确有依赖的集成测试使用专门的测试环境和限时能力。
+
+执行器记录 CPU、内存、进程数、输出大小与墙钟时间。超时或取消后回收整个作业，验证没有残留，再按清单导出补丁和结构化结果。缓存应按依赖版本与信任范围分开。清理失败的环境不要分给下一张工单。
+
+## 工程实践
+
+下面是调度器的准入判断。假定能力来自可信的运行时描述，业务任务只需要离线测试。代码仅计算是否允许分配，不会创建任何隔离边界。
+
+```ts
+type Runner={isolated:boolean;offline:boolean;memoryMiB:number;readOnlyTests:boolean};
+function admit(r:Runner){
+ if(!r.isolated||!r.offline||!r.readOnlyTests)return "deny";
+ return r.memoryMiB>=512?"ready":"queue";
+}
+const r={isolated:true,offline:true,memoryMiB:768,readOnlyTests:true};
+console.log([admit(r),admit({...r,isolated:false}),admit({...r,memoryMiB:256})]);
+```
+
+<ExampleOutput topic="coding-sandbox" />
+
+能力不满足时拒绝执行，资源暂时不足时等待。示例的 512 MiB 是课堂假设，实际值要根据语言服务、编译器和测试进程的共同峰值确定。
+
+## 局限与取舍
+
+本系列的本地程序只运行随仓库提供的固定练习和预置表达式。临时目录与子进程方便复现，不能用来运行任意来源的项目。面对不受信代码，需要由外部平台落实上述控制并独立验收。
+
+## 后续演进
+
+结合[Agent 沙箱](/technology/agent-sandbox/)与[架构约束](/technology/coding-gates/)理解资源边界和交付边界的不同作用。
+
+<details className="review">
+<summary><small>想一想</small><strong>把命令限制为运行测试，能保证整个任务只读吗？</strong></summary>
+
+测试本身仍是代码，可能写缓存、生成文件或访问依赖。要在存储、运行身份和网络边界上限制实际能力，再允许测试结果和授权差异离开任务环境。
+
+</details>

@@ -1,0 +1,70 @@
+---
+id: "repo-context"
+name: "Repository Instructions"
+cn: "仓库理解与项目约定"
+org: "Gloaguen 等"
+date: "2026-02"
+kind: "研究论文"
+category: "智能体"
+headline: "把需求翻译成仓库里可以核对的事实。"
+q: "同一个仓库有三套运费逻辑，怎样找到真正结算的那一套？"
+intro: "从仓库入口、项目约定和测试命令建立任务地图，用实际执行路径核对过时的说明。"
+related: ["repo-graph","harness-engineering","change-scope"]
+source: "https://arxiv.org/abs/2602.11988"
+further: ["Harness 工程案例","https://openai.com/index/harness-engineering/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+工单写着“普通订单正好 99 元仍收了八元运费”。仓库中同时存在商城预览、结算服务和运营后台，三个地方都出现了 99。代理若凭第一条文本命中改动，很可能让预览页显示免费，最终支付金额依旧不变。
+
+## 底层原理
+
+### 把仓库当作有入口的系统
+
+先从用户能观察到的结果往回找。记录出错的接口、输入的金额单位、响应里的运费字段以及哪条命令能复现。接着看包清单、工作区依赖、构建配置和请求入口。一个目录名叫 shared，并不能说明结算服务在运行时一定引用它。路径别名、包导出和构建产物都可能改变实际落点。
+
+为任务建立一张小地图，每个事实带一个引用和验证状态。README 说“从旧服务计算”是待验证的陈述，入口函数实际导入另一个包则是新证据。若运行的是旧构建，还要核对构建版本。记录冲突比把两种说法合并成一条模糊摘要更有用。
+
+## 业务场景
+
+### 项目说明应该写什么
+
+仓库级说明适合放难以从代码看出的约束，比如金额已经按分表示、测试要在具体工作区启动、公共契约由哪个目录维护。目录列表和函数清单很容易过时，宜由工具现查。关于 AGENTS.md 的实证研究也提醒我们，应实际测量说明对任务成功率和执行成本的影响。
+
+这个练习的调用入口是 checkout.ts 的 quote，领域规则位于 shipping.ts，验收用例独立存放。真实项目还要查看是否有其他消费者依赖相同行为。
+
+## 工程实践
+
+把三个候选的证据列出来。文本命中只负责发现候选，最终还要同时满足真实结算入口可达、参与运费决策和允许修改。
+
+```ts
+const files=[
+ {path:"preview.ts",reachable:false,decides:true,editable:true},
+ {path:"checkout.ts",reachable:true,decides:false,editable:true},
+ {path:"shipping.ts",reachable:true,decides:true,editable:true},
+ {path:"shipping.test.mjs",reachable:true,decides:true,editable:false}
+];
+console.log(files.filter(f=>f.reachable&&f.decides&&f.editable).map(f=>f.path));
+```
+
+<ExampleOutput topic="repo-context" />
+
+只有领域文件入选。这里的布尔值来自人工核对，示例展示筛选策略。后面的图遍历和编译器示例会真正解析调用关系。
+
+## 局限与取舍
+
+静态可达只说明存在路径。灰度开关、依赖注入和旧版本缓存都可能把请求送到其他实现。用虚构订单在测试环境观察输入输出，确认当前路径，再决定是否开始编辑。
+
+## 后续演进
+
+进入[仓库地图](/technology/repo-graph/)追踪调用边，随后用[分层故障定位](/technology/change-scope/)排除金额换算与展示问题。
+
+<details className="review">
+<summary><small>想一想</small><strong>仓库说明和测试行为不一致，应该直接让测试服从文档吗？</strong></summary>
+
+先检查两者对应的版本、调用入口和适用范围。用已确认的业务契约建立独立复现，再分别修订过期说明或代码。不能仅因为改测试更容易就改变验收标准。
+
+</details>

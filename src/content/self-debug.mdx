@@ -1,0 +1,71 @@
+---
+id: "self-debug"
+name: "Self-Debugging"
+cn: "执行反馈与有限自我修复"
+org: "Chen 等"
+date: "2023-04"
+kind: "研究论文"
+category: "智能体"
+headline: "每一轮修改都要能解释一个新的反例。"
+q: "同一个错误反复出现，什么时候应当改代码，什么时候应该停止？"
+intro: "把失败分类、补丁去重、回归保护和预算控制组合成修复循环，区分真实改进和重复尝试。"
+related: ["reflexion","tool-runner","long-coding"]
+source: "https://arxiv.org/abs/2304.05128"
+further: ["Reflexion","https://arxiv.org/abs/2303.11366"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+代理第一次提交补丁后，从三条失败减少到两条。日志显示满额问题已经解决，偏远地区仍然错误。此时继续调整金额常量没有证据支持，下一步应该比较剩余失败的共同特征。
+
+## 底层原理
+
+### 把一次失败整理成可用信息
+
+Self-Debugging 研究了模型如何通过解释候选程序、利用反馈等方式改进生成结果。工程里把一次尝试保存成候选版本、失败输入、期望、实际、环境版本和修改假设。先区分解析错误、类型错误、业务断言和执行器故障。只有能够指向实现的证据才进入下一轮编辑。
+
+对于业务断言，将这轮失败集合与上一轮比较。消失的用例给出修复信号，新增失败表示可能引入回归。失败数量减少也可能隐藏更严重的问题。保留上一轮已知较好的版本，在新增高风险失败时回退或交给评审。
+
+## 业务场景
+
+### 给搜索过程设边界
+
+第一轮把金额门槛改为包含等号，exact 恢复。剩下 far 和 farVip 都是偏远地区，会员状态却不同。地区条件必须同时约束两条资格路径。第二轮将整个资格判断放进地区限制，重新执行完整测试。
+
+记录已试过的候选和失败特征，遇到完全相同的建议不再执行。限制编辑轮数、测试耗时和总费用。没有足够证据时返回交接材料，比重复生成同一补丁更容易恢复。
+
+## 工程实践
+
+比较相邻两轮的失败编号。新增原本通过的关键用例时阻止自动接受，即使总失败数变少。
+
+```ts
+function compare(before:string[],after:string[]){
+ const fixed=before.filter(x=>!after.includes(x));
+ const added=after.filter(x=>!before.includes(x));
+ const action=added.length?"review":after.length===0?"verify":fixed.length?"continue":"stop";
+ return {fixed,added,action};
+}
+console.log([compare(["exact","far","farVip"],["far","farVip"]),
+ compare(["far","farVip"],["member"])]);
+```
+
+<ExampleOutput topic="self-debug" />
+
+第一轮只修复了 exact，可以继续。第二组虽然两个旧错误都消失了，却损坏了普通会员行为，转入评审。这里假设两轮使用完全相同的验收集。
+
+## 局限与取舍
+
+如果测试集发生变化，要先对两个候选重跑同一套测试。执行不稳定时还要区分偶然成功与真实改进。将错误堆栈反复附加进上下文会增加成本，应保留最小复现与可查询的完整记录。
+
+## 后续演进
+
+到[长时间自主编程](/technology/long-coding/)延续修复状态，再读[小型 Coding Agent](/technology/mini-coder/)运行两轮修复。
+
+<details className="review">
+<summary><small>想一想</small><strong>一个候选让全部可见用例通过，为什么循环还要进入 verify？</strong></summary>
+
+可见用例是搜索反馈，最终验收还要核对独立用例、构建结果、修改范围和环境身份。若验收失败，应记录缺失的约束，并按预算决定是否重新规划。
+
+</details>

@@ -1,0 +1,72 @@
+---
+id: "patch-edit"
+name: "SWE-Edit"
+cn: "最小补丁与并发修改保护"
+org: "Zhang 等"
+date: "2026-04"
+kind: "研究论文"
+category: "智能体"
+headline: "旧坐标和新文件之间必须再核对一次。"
+q: "模型刚读完函数，另一个开发者也修改了它，旧补丁还能用吗？"
+intro: "把阅读和编辑分开，给每次修改绑定版本、原文和范围。用失败即停止的补丁应用器保护并发修改。"
+related: ["ts-ast","tool-runner","shared-state"]
+source: "https://arxiv.org/abs/2604.26102"
+further: ["TypeScript Compiler API","https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+代理在第 7 版 shipping.ts 找到了金额比较。用户同时在函数里新增了节日规则，表达式向后移动了 38 个字符。即使旧文本在另一个测试辅助函数里仍然出现，也不能把补丁自动贴到那个位置。
+
+## 底层原理
+
+### 把编辑建议变成带前提的操作
+
+SWE-Edit 研究了阅读代码与应用修改之间的接口分工。工程实现可以把一个建议表示成文件身份、读取时版本、目标符号、原文范围、预期原文和替换内容。生成建议不产生写操作，工具在应用前独立检查这些字段。
+
+用左闭右开的区间表示偏移。检查坐标落在当前快照里，取出的旧片段完全相同，再进行替换。多处修改要先在相同快照上完成检查，拒绝区间重叠。按起点从后往前写，可以避免前面文本长度变化影响后面坐标。
+
+## 业务场景
+
+### 第二轮为什么要重新读
+
+第一轮把大于改成大于等于，源文件已经多了一个字符。第二轮将整个表达式包进地区判断，应重新构建 AST 并找到新的末尾。复用第一次的终点可能留下旧数字或分号。
+
+在多人共享仓库，先读再写之间仍有竞争窗口。可以在独立、单写者的任务副本中形成差异，发布时再次核对基准提交和目标文件。冲突交给重新定位或人工合并。简单的字符串比较本身没有跨进程原子性。
+
+## 工程实践
+
+示例在独立字符串上验证一次编辑。新版本即使恰好有相同文字也停止，防止误用旧定位。
+
+```ts
+function apply(text:string,version:number,start:number,end:number){
+ if(version!==7)return "stale";
+ if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||
+    end<=start||end>text.length)return "range";
+ if(text.slice(start,end)!==">")return "mismatch";
+ return text.slice(0,start)+">="+text.slice(end);
+}
+console.log([apply("cents > 9900",7,6,7),apply("cents > 9900",8,6,7),
+ apply("cents > 9900",7,5,6)]);
+```
+
+<ExampleOutput topic="patch-edit" />
+
+三种结果分别是成功、版本冲突和原文不符。完整应用器还应限制可改文件、确认节点类型、重新读取诊断，并输出供审核的最小差异。
+
+## 局限与取舍
+
+字符串位置受换行和编码影响。跨平台时用同一份原文计算范围，避免在规范化换行之后把偏移应用到未规范化文件。多文件修改若中途失败，应舍弃独立候选或恢复到它自己的前一个已知快照。
+
+## 后续演进
+
+查看[工具执行](/technology/tool-runner/)怎样返回可处理的失败，在[编程实验室](/coding/)选择版本冲突。
+
+<details className="review">
+<summary><small>想一想</small><strong>只按行号和旧文本搜索，有什么不容易发现的问题？</strong></summary>
+
+旧文本可能同时存在于多个作用域。行号变化后自动寻找最近匹配容易误改邻近分支。还要核对符号、唯一性、版本和修改后实际执行路径。
+
+</details>

@@ -1,0 +1,72 @@
+---
+id: "long-coding"
+name: "Long-Horizon Coding"
+cn: "长时间自主编程与断点交接"
+org: "Kwa 等"
+date: "2025-03"
+kind: "研究论文"
+category: "智能体"
+headline: "进程可以重启，已花掉的预算与验证证据必须保留。"
+q: "一项迁移横跨多次运行，助手怎样确定下一步该继续、重测还是交接？"
+intro: "按验收条件拆解任务，绑定提交、补丁和环境版本，控制重试预算并在恢复时重新核对证据。"
+related: ["agent-handoff-log","durable","self-debug"]
+source: "https://arxiv.org/abs/2503.14499"
+further: ["长任务 Harness 案例","https://www.anthropic.com/research/effective-harnesses-for-long-running-agents"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+把单笔订单、批量订单和退货补算统一到同一套运费规则，可能跨越多个工作日。代理第一天改完结算，第二天接手时主分支已经更新。若只有“昨天测试通过”的对话摘要，新进程无法判断哪些进度可以复用。
+
+## 底层原理
+
+### 持续运行的单位是可验收步骤
+
+长任务研究中的时间跨度指标可以根据人类完成任务所需的时间来刻画任务难度。它和某个代理进程能够连续运行多久不是同一指标。工程上要把一个跨天目标拆成依赖清晰、可以独立回放的步骤。
+
+先为旧接口留存契约测试，再迁移一个消费者，检查行为等价，最后移除重复逻辑。每一步记录基准提交、候选差异、通过的用例、环境标识、未决事项和剩余预算。已经写出的代码只能证明有改动，不能证明该步骤完成。
+
+## 业务场景
+
+### 重新接管时先核实什么
+
+恢复进程读取最后一次已提交的检查点，对照当前工作区。如果基准已变，重新定位受影响的函数，不能把旧坐标直接贴回去。若源码未变但锁文件或测试配置改变，重新建立环境并验证。若引用的补丁丢失，先恢复候选，再考虑复用之前的结果。
+
+提交远端评审、创建外部任务等操作可能已经成功。恢复前按原操作引用核实结果。只有本地代码生成需要继续时，才重新进入编辑循环。为每个任务设总预算，重启不会刷新已消耗的轮数和费用。
+
+## 工程实践
+
+把检查点简化成基准、候选、验证环境和剩余额度。这里假设要继续一个尚未完成的任务，版本标识来自可信存储。
+
+```ts
+const saved={base:"a",patch:"p2",env:"lock1",left:1};
+function resume(current:typeof saved){
+ if(current.base!==saved.base)return "relocate";
+ if(current.patch!==saved.patch)return "inspect";
+ if(current.env!==saved.env)return "retest";
+ return Math.min(current.left,saved.left)>0?"continue":"handoff";
+}
+console.log([resume(saved),resume({...saved,base:"b"}),
+ resume({...saved,env:"lock2"}),resume({...saved,left:0})]);
+```
+
+<ExampleOutput topic="long-coding" />
+
+前两种分别是继续与重新定位。第三种即使代码完全相同也要重新验证。第四种应输出交接包，不再生成补丁。所有重新定位与重测也要在执行前单独检查资源预算。
+
+## 局限与取舍
+
+检查点不宜塞入整份终端历史。保存差异、结构化结果与可读取的证据引用，验证引用仍可用。长时任务还需配置取消、租约和无进展检测，让另一个执行者接手时不会与旧进程同时写入。
+
+## 后续演进
+
+结合[任务交接](/technology/agent-handoff-log/)与[工作租约](/technology/task-lease/)继续设计恢复策略，在[实验室](/coding/)把修改预算设成一轮。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么把上下文窗口扩大几倍仍解决不了跨天恢复？</strong></summary>
+
+更大的窗口能保存更多叙述，却不会自动验证工作区是否变化、旧测试是否仍有效或外部操作是否已经完成。恢复依赖版本化状态和可核验的证据。
+
+</details>

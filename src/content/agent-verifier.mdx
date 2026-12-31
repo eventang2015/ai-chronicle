@@ -1,0 +1,72 @@
+---
+id: "agent-verifier"
+name: "SWE-Gym"
+cn: "补丁评审与编程代理评测"
+org: "Pan 等"
+date: "2024-12"
+kind: "研究论文"
+category: "智能体"
+headline: "候选里存在正确答案，最终交付仍可能选错。"
+q: "两个补丁都通过公开测试，怎样比较真实修复率和交付成本？"
+intro: "把候选生成、硬性验证与排序分开，按任务核算覆盖、最终选择质量和有效修复成本。"
+related: ["swebench","coding-gates","self-debug"]
+source: "https://arxiv.org/abs/2412.21139"
+further: ["SWE-bench","https://arxiv.org/abs/2310.06770"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+针对同一张工单生成三个候选，第二个完全正确，排序器却把第一个提交给用户。评测报告如果只写“三次中至少成功一次”，就无法反映用户实际拿到的版本。
+
+## 底层原理
+
+### 分开衡量搜索与选择
+
+SWE-Gym 研究了软件工程代理及验证器的训练与使用。一个典型流程是生成多个候选，分别在相同基准上验证，淘汰不合格版本，再在剩余候选中排序。验证器可以评估修改的合理性与风险，不能替代硬性检查。
+
+离线回放时可用独立答案或测试判断每个候选是否真正解决问题。固定候选数量后，统计有至少一个正确候选的任务比例，称为本次候选集的覆盖率。再按实际选出的版本统计交付成功率。两者的差距提示选择环节可能有损失。不能在上线选择时提前使用盲测答案。
+
+## 业务场景
+
+### 把预算放到分母里
+
+候选 A 修改一行但漏掉偏远地区，候选 B 同时处理会员和地区，候选 C 重写整个价格模块。先拦截越界修改和未通过验证的候选，再比较剩余差异的复杂度与证据充分性。更短的补丁不一定正确，更大的改动也不一定更完整。
+
+比较两个代理时保持任务集合、基准快照、可用工具、总时长和重试预算一致。所有失败尝试的模型费用、构建和测试开销也要算入成本，不能只统计最终成功版本。
+
+## 工程实践
+
+以下是事后审计记录。ok 数组来自独立评测，pick 是代理在看到评测结果之前已经选定的候选下标。
+
+```ts
+const tasks=[
+ {ok:[false,true],pick:0,cost:4},
+ {ok:[true,false],pick:0,cost:3},
+ {ok:[false,false],pick:1,cost:2}
+];
+const covered=tasks.filter(t=>t.ok.some(Boolean)).length;
+const delivered=tasks.filter(t=>t.ok[t.pick]).length;
+const total=tasks.reduce((n,t)=>n+t.cost,0);
+console.log({covered,delivered,unit:delivered?total/delivered:null});
+```
+
+<ExampleOutput topic="agent-verifier" />
+
+三项任务中两项存在正确候选，真正交付正确版本的只有一项。九个成本单位都应由这一次有效交付承担。若没有成功任务，单次成功成本应报告无法计算并保留总成本。
+
+## 局限与取舍
+
+有限测试只能提供有限证据。排查历史答案泄漏、偶然通过与测试集偏向。按仓库、改动规模和失败类型分组，保留人工抽查与上线缺陷回流。用相同任务做配对比较，避免新版本只接到更简单的题目。
+
+## 后续演进
+
+回到[SWE-bench](/technology/swebench/)了解任务来源，再用[小型编程代理](/technology/mini-coder/)对照可见反馈与最终验收。
+
+<details className="review">
+<summary><small>想一想</small><strong>如果正确候选覆盖率很低，优先优化排序器有效吗？</strong></summary>
+
+排序器无法挑出没有生成的正确答案。先检查定位、上下文、生成质量和候选多样性。若覆盖率高而最终交付低，才重点研究验证、筛选和排序。
+
+</details>

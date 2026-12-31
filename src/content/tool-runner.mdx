@@ -1,0 +1,73 @@
+---
+id: "tool-runner"
+name: "Agent-Computer Interface"
+cn: "工具执行与结构化反馈"
+org: "Yang 等 · SWE-agent"
+date: "2024-05"
+kind: "研究论文"
+category: "智能体"
+headline: "把终端输出整理成可以决定下一步的证据。"
+q: "测试进程退出了却没跑到目标用例，能算通过吗？"
+intro: "设计有类型的读写与验证接口，区分业务断言、环境失败、超时和输出缺失。"
+related: ["coding-sandbox","test-oracle","tool-contract"]
+source: "https://arxiv.org/abs/2405.15793"
+further: ["Node.js 子进程","https://nodejs.org/api/child_process.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+代理请求运行运费测试，命令结束得很快，日志中也没有红色错误。结果发现测试过滤条件拼错，目标用例一个都没被执行。只向模型返回“命令已完成”会把工具层的问题伪装成业务成功。
+
+## 底层原理
+
+### 工具返回值决定下一步
+
+SWE-agent 将智能体和计算机之间的交互接口作为重要设计对象。对固定项目，工具可以分别负责按符号读取、提交单个候选、执行指定套件和获取失败详情。参数按类型校验，由宿主选择允许的程序、参数和工作目录，避免把自由文本直接当终端命令。
+
+每次调用带任务编号、候选版本和尝试编号。返回值区分启动失败、超时、进程退出、信号中止、测试断言与报告不完整。一个断言失败可以支持修改代码，环境问题却应该交给依赖准备或运行器处理。
+
+## 业务场景
+
+### 让有限日志仍然可用
+
+优先返回测试编号、预期、实际、第一处相关栈帧及源码位置。大段日志在受控位置保存，给代理返回可读取的引用和是否截断的标记。每次跑测试记录套件版本与补丁版本，避免旧进程晚到的成功结果覆盖新候选。
+
+对长期运行进程，应设置时间、输出和资源预算。超时触发终止请求之后，还要确认资源已回收。同步子进程调用会占用当前线程，适合独立教学命令。在线服务应放进专用执行器。
+
+## 工程实践
+
+三条必跑测试必须各出现一次。假设输入已经从测试报告解析，演示如何在判断通过之前验证完整性。
+
+```ts
+type Outcome={id:string;ok:boolean};
+function classify(exit:number|null,rows:Outcome[]){
+ const need=["exact","far","member"];
+ if(exit===null)return "interrupted";
+ if(rows.length!==need.length||need.some(id=>rows.filter(r=>r.id===id).length!==1))return "incomplete";
+ if(rows.some(r=>!r.ok))return "assertion";
+ return exit===0?"verified":"runner-error";
+}
+const rows=["exact","far","member"].map(id=>({id,ok:true}));
+console.log([classify(0,[]),classify(null,rows),classify(1,rows),classify(0,rows)]);
+```
+
+<ExampleOutput topic="tool-runner" />
+
+空报告就算退出码为零也无法通过。断言都成功但进程异常退出，仍要排查清理阶段、报告器或其他运行错误。真实报告中的跳过、待办与取消也要单独表示。
+
+## 局限与取舍
+
+工具的可靠性取决于可信执行器与报告来源。不能把待测程序打印的任意成功字样当作独立验收。固定示例使用受信夹具，生产应隔离候选输出与验证器。
+
+## 后续演进
+
+到[编程沙箱](/technology/coding-sandbox/)了解谁实际执行资源限制，再看[自动验收](/technology/test-oracle/)对照测试清单。
+
+<details className="review">
+<summary><small>想一想</small><strong>测试超时以后，为什么不立即要求再生成一个补丁？</strong></summary>
+
+先区分基础设施排队、依赖启动、用例本身变慢和业务死循环。没有失败证据时盲改代码很可能扩大差异，应该先恢复可复现环境并限制重试次数。
+
+</details>

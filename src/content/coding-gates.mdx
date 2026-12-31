@@ -1,0 +1,72 @@
+---
+id: "coding-gates"
+name: "Harness Constraints"
+cn: "可执行架构约束与交付门槛"
+org: "OpenAI"
+date: "2026-02"
+kind: "工程文章"
+category: "智能体"
+headline: "把不能破坏的工程约定写进自动检查。"
+q: "测试都通过了，为什么仍不能接受这次运费修改？"
+intro: "用模块边界、只读验收集、变更范围和构建证据约束代码代理，让反馈能指导下一次修改。"
+related: ["harness-engineering","agent-verifier","coding-sandbox"]
+source: "https://openai.com/index/harness-engineering/"
+further: ["仓库说明研究","https://arxiv.org/abs/2602.11988"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+为了让运费测试通过，候选补丁把结算控制器里复杂的判断复制了一份，绕开了原有领域模块。接口测试暂时成功，批量下单却继续使用旧逻辑。第二个候选甚至把失败用例标成跳过。工程约束必须独立于模型的自我评价。
+
+## 底层原理
+
+### Harness 负责维护哪些不变量
+
+Harness Engineering 的工程案例强调让仓库知识和架构约束能被代理发现、执行和验证。可把限制分为三层。编辑前确定允许的模块和资源，编辑中检查补丁落点与版本，编辑后独立验证构建、依赖方向和行为。约束尽量靠近发生错误的位置，失败时给出可执行的修正方向。
+
+若约定依赖由控制器指向领域模块，领域模块不能依赖界面层，就从真实编译配置解析模块边，再检查是否违反允许方向。只靠目录名或字符串扫描容易漏掉路径别名和重导出。已有历史债务的仓库，可以先禁止新增违规边，同时保留旧问题清单。
+
+## 业务场景
+
+### 让证据绑定到当前候选
+
+运费练习只允许修改 shipping.ts 中的返回表达式，测试和入口由外部维护。验证器比较候选与基线的变化范围，核查六个用例是否执行，再对同一候选读取类型诊断。如果验收后又发生格式化或自动修复，需要重新判断已有报告是否仍然适用。
+
+生产环境应把评审结果绑定到提交和验证配置。代理可以提出新增测试，但不能用自己改过的验收集替代原有的发布依据。
+
+## 工程实践
+
+假设输入来自可信差异检查器和测试运行器，收集所有未通过的原因。空变更在本次指定修复任务里也不能验收。
+
+```ts
+function gate(files:string[],checked:string,head:string,ran:number){
+ const reasons:string[]=[];
+ if(files.length!==1||files[0]!=="shipping.ts")reasons.push("scope");
+ if(checked!==head)reasons.push("stale");
+ if(ran!==6)reasons.push("coverage");
+ return reasons;
+}
+console.log([gate(["shipping.ts"],"v2","v2",6),
+ gate(["shipping.ts","test.ts"],"v1","v2",4)]);
+```
+
+<ExampleOutput topic="coding-gates" />
+
+第二个候选同时存在越界改动、旧报告和缺少测试三类问题。示例只演示部分门槛。真实验收还需核对测试身份、结果、语法节点和独立审批要求。
+
+## 局限与取舍
+
+过度严格的规则会阻断合理重构。把约束与任务类型绑定，例外需要独立审批和新的验收范围。统计最常触发的规则，区分模型误解、说明过期与规则本身有误。
+
+## 后续演进
+
+结合[执行沙箱](/technology/coding-sandbox/)与[候选评测](/technology/agent-verifier/)理解哪些约束必须先通过，哪些指标用于比较通过后的候选。
+
+<details className="review">
+<summary><small>想一想</small><strong>代码审查模型给了很高分，能否覆盖没有运行的集成测试？</strong></summary>
+
+不能凭评分补出真实执行结果。若该测试是必要条件，要修复运行环境并补齐证据，或明确记录不能验证的风险并进入相应人工流程。
+
+</details>

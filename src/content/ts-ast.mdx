@@ -1,0 +1,71 @@
+---
+id: "ts-ast"
+name: "TypeScript AST"
+cn: "抽象语法树与符号解析"
+org: "Microsoft"
+date: "2014-07"
+kind: "工程文章"
+category: "工程系统"
+headline: "同样的名字可能指向不同声明。"
+q: "为什么把文件中所有大于号替换成大于等于会改坏别的功能？"
+intro: "从词法、语法树、作用域走到类型检查器。通过节点类型与符号身份确定最小修改范围。"
+related: ["lsp","code-index","mini-coder"]
+source: "https://devblogs.microsoft.com/typescript/new-compiler-and-moving-to-github/"
+further: ["TypeScript Compiler API","https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+结算函数里同时出现订单金额、积分门槛和库存判断，注释里还有一行旧规则。全文替换大于号可能误改无关比较。更隐蔽的问题是，调用处写着 eligible，定义处却叫 freeShipping。
+
+## 底层原理
+
+### 从源文件到节点
+
+词法分析把标识符、字面量和操作符识别成标记。语法分析按照语言规则形成抽象语法树（AST）。例如会员判断与金额比较构成逻辑或节点，右侧又是一棵比较表达式。空格和注释通常不作为这里的运算节点，原文与位置仍保存在源文件上。
+
+TypeScript 的 SourceFile 表示一个源文件。Program 根据编译选项把入口、导入和声明文件组织在一起。绑定阶段建立作用域与符号，类型检查器可以按节点查符号、解析导入别名并追踪实际声明。仅解析一个文件能识别调用长什么样，却不足以确定跨文件绑定。
+
+## 业务场景
+
+### 锁定要修改的表达式
+
+结算入口导入 freeShipping 并改名为 eligible。用遍历找到调用节点，取被调用表达式的符号。若它是导入别名，通过检查器取得目标符号，再看声明是否来自预期文件。只在这段函数内寻找返回语句，并核对旧表达式。多分支或多个返回值需要进一步定位。
+
+本例用节点起止位置替换原文，保留其余字符。新文本长度改变后，第二轮必须重新解析。若修改涉及新增导入或复杂声明，可以考虑节点工厂和打印器，并单独检查格式差异。
+
+## 工程实践
+
+先用精简节点演示按节点类别修改。真实编译器版本见[本地编程代理](/coding/#source)。这里相同的比较符出现在两个字段上。
+
+```ts
+type Compare={left:string;op:">"|">=";right:number};
+const nodes:Compare[]=[
+ {left:"cents",op:">",right:9900},{left:"points",op:">",right:9900}
+];
+const hits=nodes.filter(n=>n.left==="cents"&&n.op===">"&&n.right===9900);
+if(hits.length!==1)throw Error("ambiguous");
+hits[0].op=">=";
+console.log(nodes.map(n=>n.left+n.op+n.right));
+```
+
+<ExampleOutput topic="ts-ast" />
+
+只有金额条件改变。精简例子用字段名区分对象，真实项目还要处理遮蔽、别名和同名变量，所以需要符号级验证。
+
+## 局限与取舍
+
+AST 只能说明程序的结构。即使语法和类型都正确，把偏远地区限制放在逻辑或的一侧，仍然会让会员越过业务限制。需要执行带交叉条件的反例。
+
+## 后续演进
+
+到[语言服务](/technology/lsp/)理解编辑器如何请求同类能力，再到[最小补丁](/technology/patch-edit/)验证旧坐标是否可用。
+
+<details className="review">
+<summary><small>想一想</small><strong>单独转译一个文件成功，为什么不能证明整个补丁可用？</strong></summary>
+
+转译可能只产生可执行文本。跨文件导出的签名、调用方参数和项目配置仍可能冲突，需要构建正确的程序视图、读取诊断并执行相关用例。
+
+</details>

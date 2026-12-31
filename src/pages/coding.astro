@@ -1,0 +1,85 @@
+---
+import Layout from "../components/Layout.astro";
+import { CodingLab } from "../components/CodingLab";
+import { Code } from "astro:components";
+import engine from "../coding.ts?raw";
+import agent from "../../examples/coding-agent/agent.ts?raw";
+---
+
+<Layout
+  title="Coding Agent 实验室"
+  desc="修复结算服务的包邮规则，逐轮查看补丁、测试结果和 Harness 的停止条件。"
+  page="lab"
+>
+  <section class="wrap inner cd">
+    <div class="eyebrow">CODING AGENT　/　REPAIR LAB</div>
+    <h1>Coding Agent 实验室</h1>
+    <p>
+      普通订单满 99 元包邮，会员免门槛，偏远地区一律不包邮。现在恰好满额却收了 8
+      元，偏远会员反而免费。让代理读失败用例，逐轮修改同一个函数。
+    </p>
+    <nav class="cd-links" aria-label="编程实验导航">
+      <a href="/paths/#coding">学习路线 ↗</a>
+      <a href="#tests">测试明细 ↓</a>
+      <a href="#guide">实验指南 ↓</a>
+      <a href="#source">本地源码 ↓</a>
+    </nav>
+    <CodingLab client:load />
+    <article>
+      <h2 id="guide">从一次失败追到下一次修改</h2>
+      <ol>
+        <li>
+          <strong>完整修复。</strong>点「原始版本」，找到 exact、far、farVip
+          三个反例。第一轮修改比较符后，恰好满额的非会员恢复包邮。第二轮用括号把两种资格放在同一个地区条件下。点开「偏远会员」检查运费变化。
+        </li>
+        <li>
+          <strong>遗漏回归。</strong>
+          只让代理看到普通地区，观察可见通过数与完整验收的差距。再改成只看偏远地区，第一轮会优先加地区约束，此时漏掉哪条边界？
+        </li>
+        <li>
+          <strong>拒绝错误的修改。</strong>
+          切换「版本冲突」。读取快照已经过期，即便知道如何修改也应该停下。再勾选尝试改写只读测试，观察工具在核对版本之前先拒绝了什么。
+        </li>
+        <li>
+          <strong>限制预算。</strong>
+          将修改额度调为一轮，保存失败编号与当前表达式。若换一个进程接管，应连同基准、候选和已消耗的预算一起移交。见
+          <a href="/technology/long-coding/">长时间自主编程</a>。
+        </li>
+      </ol>
+      <h2>浏览器与本地程序有什么区别？</h2>
+      <p>
+        浏览器按固定规则计算候选结果，按钮用于重放，不动态执行源码。候选共四个，决策器根据可见反例选择下一步。完整验收检查所有订单，测试条件使用合成数据。这里演示了反馈与停止机制，不使用真实模型。
+      </p>
+      <p>
+        本地程序则在独立的临时目录创建 checkout.ts、shipping.ts 和测试文件，通过
+        TypeScript 编译器解析别名，定位返回表达式，检查类型、修改源码，然后用
+        Node.js
+        子进程实际运行六条断言。它只运行完整修复场景，用每轮真实结果对照网页逻辑。两种实现共享同一份用例数据，不能当作独立盲测。
+      </p>
+      <h2 id="source">本地复现与 TypeScript 源码</h2>
+      <p>
+        在已安装项目依赖的仓库根目录使用 Node.js 26
+        运行。第一条命令执行编程代理并输出差异，第二条验证不同反馈条件和停止原因。
+        <a href="https://github.com/eventang2015/ai-chronicle/tree/main/examples/coding-agent">
+          在 GitHub 查看练习 ↗
+        </a>
+      </p>
+      <Code
+        lang="bash"
+        code={"npm run demo:coding\nnode --test scripts/coding.test.mjs"}
+      />
+      <details>
+        <summary>agent.ts · 编译器定位、修改与真实测试</summary>
+        <Code lang="ts" code={agent} />
+      </details>
+      <details>
+        <summary>coding.ts · 候选、反馈策略与回放</summary>
+        <Code lang="ts" code={engine} />
+      </details>
+      <p>
+        程序结束会清理本次临时文件。练习只接受固定的受信夹具和预置表达式，临时目录与子进程没有提供系统级隔离。运行其他来源的代码前，请先了解
+        <a href="/technology/coding-sandbox/">编程沙箱与执行生命周期</a>。
+      </p>
+    </article>
+  </section>
+</Layout>

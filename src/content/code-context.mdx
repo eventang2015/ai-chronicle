@@ -1,0 +1,72 @@
+---
+id: "code-context"
+name: "RepoCoder"
+cn: "代码上下文检索与选择"
+org: "Zhang 等"
+date: "2023-03"
+kind: "研究论文"
+category: "智能体"
+headline: "把有限窗口分给能改变补丁的证据。"
+q: "为什么给模型塞入十个相似函数，反而漏掉了偏远地区的例外？"
+intro: "从迭代检索与生成出发，按角色、依赖和预算组织最小上下文，对照漏掉一条契约后的结果。"
+related: ["repo-graph","change-scope","working-memory"]
+source: "https://arxiv.org/abs/2303.12570"
+further: ["RepoHyper","https://arxiv.org/abs/2403.06095"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+助手拿到一批搜索结果，十段代码都在讨论是否满额，只有一条测试提到了偏远地区。如果只按相似度挑前三段，模型很可能把大于号修正以后就宣布完成。检索到相关代码和凑齐决策所需的条件是两件事。
+
+## 底层原理
+
+### 检索为什么可以反复进行
+
+RepoCoder 探索了仓库级补全中的迭代检索与生成。初始问题可能只有自然语言和局部代码，第一次检索得到候选实现以后，可以借助更具体的符号名与上下文再查相关定义。迁移到修复场景，第一轮查 quote 的调用和失败断言，第二轮用解析出的 freeShipping 与 remote 查找对应测试和例外。
+
+假设第一轮草稿臆造了一个函数名，下一轮又只按这个名字搜索，就可能形成自我强化。把草稿当查询线索，把原文件、编译器结果和可复现测试作为证据。每轮保留查询和来源，找不到证据时回到上一个可靠节点。
+
+## 业务场景
+
+### 按用途分配窗口
+
+先预留回答、工具参数和必要的任务说明。给目标实现、调用方、失败证据和明确的业务契约设置最低覆盖要求。将同一符号的重叠片段合并，保留文件版本与行范围。最后才考虑历史相似实现、长日志和风格示例。
+
+例如客户端显示 99 元，领域代码使用 9900 分。调用方的单位转换能排除“常量写错”这个解释。测试中的偏远会员订单则能防止仅凭会员标志提前返回。
+
+## 工程实践
+
+下面的数字是假设已经完成分词后的开销。必备项合计超限时，先要求缩短材料，不允许静默移除规则。
+
+```ts
+const required=[["contract",90],["caller",70],["rule",120],["test",110]] as const;
+function choose(limit:number){
+ const total=required.reduce((s,[,n])=>s+n,0);
+ if(total>limit)return "compress";
+ const picked:string[]=required.map(([name])=>name);
+ if(limit-total>=150)picked.push("related");
+ return picked;
+}
+console.log([choose(350),choose(420),choose(600)]);
+```
+
+<ExampleOutput topic="code-context" />
+
+420 个词元已能装齐必要角色，600 才添加相似实现。若必备片段已经太长，可以对调用方仅保留函数签名、单位转换和相关分支，仍要保留原始引用。
+
+## 局限与取舍
+
+按角色覆盖不能保证片段内容正确。用同一批任务对照文本检索、符号扩展和混合策略，分别记录目标函数命中、必要约束覆盖、最终测试结果与总开销。重试过程中重复传输的内容也要计费。
+
+## 后续演进
+
+到[分层定位](/technology/change-scope/)把证据变成修复假设，在[编程实验室](/coding/)切换可见用例，检查部分证据下的停止条件。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不把整个仓库放进超长上下文？</strong></summary>
+
+无关模块会增加推理开销，还可能包含旧实现与冲突约定。先用确定性工具缩小范围，让每段输入都有明确用途，再比较增加上下文是否真的修复了剩余失败。
+
+</details>

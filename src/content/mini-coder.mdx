@@ -1,0 +1,71 @@
+---
+id: "mini-coder"
+name: "TypeScript Coding Agent"
+cn: "从零实现一个小型编程代理"
+org: "工程实践 · 参考 Agentless"
+date: "2024-07"
+kind: "工程实践"
+category: "智能体"
+headline: "用一个真实可运行的最小项目看清修改循环。"
+q: "不接入大模型，也能逐步验证 Coding Agent 的哪些关键部件？"
+intro: "在独立练习工程里解析 TypeScript 调用、改写 AST 对应的表达式并运行真实测试，检查两轮修复与停止条件。"
+related: ["ts-ast","self-debug","test-oracle"]
+source: "https://arxiv.org/abs/2407.01489"
+further: ["TypeScript 编译器接口","https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+我们需要修复一条具体的 TypeScript 运费规则。普通订单满 99 元包邮，会员免门槛，偏远地区一律不包邮。已有实现遗漏了等号和地区。这个练习把决策空间限制在四个表达式，方便逐步观察代理究竟读取、修改和验证了什么。
+
+## 底层原理
+
+### 先分清决策器与执行环境
+
+借鉴 Agentless 把定位与修复分阶段处理的思路，本例用规则决策器替代模型。它每轮接收当前候选和失败用例编号，返回下一项已知修改。Harness 持有文件和进程能力，负责检查允许的编辑范围、调用编译器、运行测试、核对结果和控制预算。时间线日期对应参考论文，练习代码为本站实现。
+
+入口 checkout.ts 把 freeShipping 以 eligible 的别名导入。程序通过 ts.createProgram 构建包含导入关系的程序，使用类型检查器追踪真实声明。确认目标函数内只有一个直接返回语句，读取表达式的起止位置和原始文件快照。新的表达式必须来自固定候选集，修改后的整个文件也要与允许模板一致。
+
+## 业务场景
+
+### 自我修复循环怎样运行
+
+每一轮先做类型诊断，再用独立子进程运行六条 node:test，用例逐条从 quote 入口断言实际运费。初始失败为 exact、far、farVip。决策器优先修 exact，重新定位并运行测试后，剩余两条暴露了共同的地区因素。再将会员和金额两种资格一起置于地区限制下。
+
+执行器核对报告中每条用例的标识和进程退出状态。测试没有正常执行时停止，不把基础设施故障当成代码错误。最多修改两次，已经尝试过的候选不会重复应用。
+
+## 工程实践
+
+下面演示最小的反馈分支，输入来自一次测试结果。完整的 TypeScript 编译器、临时工作区与子进程实现可在[实验室源码](/coding/#source)展开阅读。
+
+```ts
+function propose(rule:string,fail:string[]){
+ if(!fail.length)return "verify";
+ if(rule==="base"&&fail.includes("exact"))return "boundary";
+ if(rule==="boundary"&&fail.some(x=>x==="far"||x==="farVip"))return "complete";
+ return "handoff";
+}
+console.log([propose("base",["exact","far"]),propose("boundary",["farVip"]),
+ propose("complete",[]),propose("base",["other"])]);
+```
+
+<ExampleOutput topic="mini-coder" />
+
+最后一个结果表示决策器没有合适的候选，应交接。仓库根目录使用 Node.js 26 运行 <code>npm run demo:coding</code>，可以看到每轮实际定位的字符区间、失败编号和最终差异。每次运行都从原始夹具开始。
+
+## 局限与取舍
+
+这个代理有真实的解析、编辑和执行闭环，候选由教学规则提供，不具备开放式代码生成能力。只运行内置受信练习。临时目录在结束时清理，程序不修改实际业务仓库，也不自动提交。浏览器只计算规则和用例结果，不执行上传代码。
+
+## 后续演进
+
+想接入更多任务，可以先阅读[可执行约束](/technology/coding-gates/)和[编程沙箱](/technology/coding-sandbox/)，再设计可替换的候选接口、独立验收与任务级资源控制。
+
+<details className="review">
+<summary><small>想一想</small><strong>怎样判断这个练习真的使用了上一轮测试结果？</strong></summary>
+
+将可见反馈限制为仅偏远地区，决策器会先提出地区修改。若没有认识的失败编号就停止。再对照完整验收集，检查未显示给决策器的边界是否仍然失败。
+
+</details>
