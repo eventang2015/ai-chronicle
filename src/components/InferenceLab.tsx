@@ -339,13 +339,16 @@ export function InferenceLab() {
   const [selected, set] = useState(0),
     [epoch, reset] = useState(0);
   useEffect(() => {
-    const read = () =>
-      set(
-        Math.max(
-          0,
-          experiments.findIndex((e) => e.key === location.hash.slice(1)),
-        ),
+    const read = () => {
+      const position = experiments.findIndex(
+        (e) => e.key === location.hash.slice(1),
       );
+      set(Math.max(0, position));
+      if (position >= 0)
+        requestAnimationFrame(() =>
+          document.querySelector(".sim")?.scrollIntoView({ block: "start" }),
+        );
+    };
     read();
     addEventListener("hashchange", read);
     return () => removeEventListener("hashchange", read);

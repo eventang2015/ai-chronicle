@@ -1,4 +1,5 @@
 ---
+import {demos} from "../../demos";
 import Layout from "../../components/Layout.astro";
 import { lessons, chapters, path, guide, num } from "../../lessons/catalog";
 import { all, url } from "../../data";
@@ -53,6 +54,7 @@ const targets = Array.from({ length: 3 }, (_, j) => i - 1 + j);
         <h2 id="practice">动手改一个条件</h2>
         <p>{t.example}</p>
         <Practice fn={t.fn} buttons={t.buttons} client:load />
+ {demos.filter(d=>d.lesson===t.slug).map(d=><a class="sim-cta" href={"/principles/"+d.id+"/"}>拖动参数 · {d.name} ↗</a>)}
         <p class="cr-task">
           <b>试一试　</b>
           {t.task}

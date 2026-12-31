@@ -1,0 +1,183 @@
+---
+import { Code } from "astro:components";
+import { Explorer } from "../../components/Explorer";
+import Layout from "../../components/Layout.astro";
+import { demos } from "../../demos";
+import source from "../../principles.ts?raw";
+export function getStaticPaths() {
+  return demos.map((d) => ({ params: { id: d.id }, props: { d } }));
+}
+const { d } = Astro.props;
+const snippet = source
+  .split("export function ")
+  .find((s) => s.startsWith(d.id + "("))!;
+const code =
+  "function " +
+  snippet.trim() +
+  "\n\nconsole.log(" +
+  d.id +
+  "(" +
+  d.start +
+  "))";
+---
+
+<Layout title={d.name} desc={d.ask} page="lab">
+  <section class="wrap inner xp">
+    <a class="eyebrow" href="/lab/">
+      ← 原理实验　/　浏览器本地计算
+    </a>
+    <h1>{d.name}</h1>
+    <div class="xp-nav" role="navigation" aria-label="切换原理实验">
+      {demos.map((t) => (
+        <a
+          aria-current={d.id === t.id ? "page" : undefined}
+          href={"/principles/" + t.id + "/"}
+        >
+          {t.name.split(" · ")[0]}
+        </a>
+      ))}
+    </div>
+    <h2>{d.ask}</h2>
+    <p>{d.story}</p>
+    <p>{d.how}</p>
+    <Explorer id={d.id} client:load />
+    <p>
+      <b>容易误解的地方　</b>
+      {d.limit}
+    </p>
+    <details>
+      <summary>查看同一套 TypeScript 计算过程</summary>
+      <Code code={code} lang="ts" />
+    </details>
+    <a class="primary" href={"/course/" + d.lesson + "/"}>
+      回看基础课 →
+    </a>
+    <a class="hero-learn" href={"/technology/" + d.topic + "/"}>
+      阅读技术专题 ↗
+    </a>
+  </section>
+</Layout>
+<style is:global>
+  .xp {
+    max-width: 940px;
+  }
+  .xp .xp-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin: 0;
+    height: auto;
+  }
+  .xp .xp-nav a,
+  .xp-controls button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    background: var(--surface);
+    padding: 0 12px;
+    color: var(--blue);
+    border-radius: 5px;
+  }
+  .xp .xp-nav a[aria-current] {
+    color: white;
+    background: var(--solid);
+  }
+  .xp-panel {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 24px;
+    background: var(--tint);
+    padding: clamp(14px, 3vw, 30px);
+    margin: 24px 0;
+    align-items: center;
+  }
+  .xp p {
+    line-height: 1.85;
+    color: var(--sub);
+    margin: 10px 0;
+  }
+  .xp summary {
+    cursor: pointer;
+    font-weight: bold;
+    color: var(--blue);
+    padding: 18px 0;
+  }
+  .xp details {
+    margin: 20px 0;
+    border-block: 1px solid var(--rule);
+  }
+  .xp pre {
+    overflow: auto;
+    padding: 16px;
+    line-height: 1.7;
+  }
+  .xp-controls label,
+  .xp-controls div {
+    display: flex;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .xp-controls button {
+    background: var(--bg);
+    justify-content: center;
+    min-width: 44px;
+  }
+  .xp-controls input {
+    width: 100%;
+    height: 44px;
+    accent-color: var(--solid);
+    margin: 0;
+  }
+  .xp-output {
+    background: var(--bg);
+    padding: 16px;
+    min-width: 0;
+  }
+  .xp-output svg {
+    width: 100%;
+    max-height: 240px;
+  }
+  .xp-output strong {
+    font: 700 18px/1.5 var(--mono);
+    color: var(--blue);
+    display: block;
+    margin-top: 18px;
+  }
+  .xp-bar {
+    display: grid;
+    grid-template-columns: 72px 1fr 48px;
+    gap: 6px;
+    align-items: center;
+    margin: 14px 0;
+    font-size: 14px;
+  }
+  .xp-bar span + span {
+    height: 12px;
+    background: var(--surface);
+  }
+  .xp-bar i {
+    display: block;
+    height: 100%;
+    background: var(--blue);
+  }
+  .xp-bar b {
+    text-align: right;
+    font-family: var(--mono);
+  }
+  @media (max-width: 740px) {
+    .xp-panel {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .xp .xp-nav {
+      gap: 4px;
+    }
+    .xp .xp-nav a {
+      padding: 0 8px;
+      font-size: 14px;
+    }
+    .xp .hero-learn {
+      margin-left: 6px;
+    }
+  }
+</style>

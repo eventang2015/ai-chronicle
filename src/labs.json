@@ -1,5 +1,35 @@
 [
   {
+    "href": "/principles/attention/",
+    "name": "Attention · 权重分配",
+    "group": "原理实验"
+  },
+  {
+    "href": "/principles/qkv/",
+    "name": "QKV · 匹配与取值",
+    "group": "原理实验"
+  },
+  {
+    "href": "/principles/embedding/",
+    "name": "Embedding · 向量夹角",
+    "group": "原理实验"
+  },
+  {
+    "href": "/principles/hnsw/",
+    "name": "HNSW · 图上找邻居",
+    "group": "原理实验"
+  },
+  {
+    "href": "/principles/cache/",
+    "name": "KV Cache · 显存账单",
+    "group": "原理实验"
+  },
+  {
+    "href": "/principles/learning/",
+    "name": "反向传播 · 一步更新",
+    "group": "原理实验"
+  },
+  {
     "href": "/lab/#batch",
     "name": "推理实验室 · 连续批处理",
     "group": "推理对照"

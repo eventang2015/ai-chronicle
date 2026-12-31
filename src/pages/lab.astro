@@ -1,4 +1,5 @@
 ---
+import labs from "../labs.json";
 import Layout from "../components/Layout.astro";
 import { InferenceLab } from "../components/InferenceLab";
 ---
@@ -14,71 +15,62 @@ import { InferenceLab } from "../components/InferenceLab";
     <p>
       拖动参数，对照同一批请求的结果。所有数据均为教学模拟，浏览器本地计算，不调用模型。
     </p>
-    <div class="lab-directory">
-      <a class="sim-cta" href="/course/#v38">手写 12 个 AI 小实验 →</a>
-      <a class="sim-cta" href="/unified/">统一模型网关与 Token 账单 →</a>
-      <a class="sim-cta" href="/graph-lab/">LangGraph 与持久化恢复 →</a>
-      <a class="sim-cta" href="/tool-lab/">MCP 工具与人工审批 →</a>
-      <a class="sim-cta" href="/enterprise-rag/">企业知识库与证据回放 →</a>
-      <a class="sim-cta" href="/gateway/">双模型网关与切换 →</a>
-      <a class="sim-cta" href="/production/">Agent Desk 生产化改造 →</a>
-      <a class="sim-cta" href="/project/">
-        Agent Desk 项目实战 →
-      </a>
-      <a class="sim-cta" href="/performance/">
-        高并发性能实验室 →
-      </a>
-      <a class="sim-cta" href="/availability/">
-        跨区容灾实验室 →
-      </a>
-      <a class="sim-cta" href="/platform/">
-        企业 Agent 平台实验室 →
-      </a>
-      <a class="sim-cta" href="/coding/">
-        Coding Agent 实验室 →
-      </a>
-      <a class="sim-cta" href="/continuity/">
-        记忆与长任务实验室 →
-      </a>
-      <a class="sim-cta" href="/multimodal/">
-        多模态工程实验室 →
-      </a>
-      <a class="sim-cta" href="/training/">
-        训练与微调实验室 →
-      </a>
-      <a class="sim-cta" href="/capacity/">
-        GPU 容量实验室 →
-      </a>
-      <a class="sim-cta" href="/security/">
-        AI 安全实验室 →
-      </a>
-      <a class="sim-cta" href="/llmops/">
-        LLMOps 发布实验室 →
-      </a>
-      <a class="sim-cta" href="/workflow/">
-        LangGraph 工作流实验室 →
-      </a>
-      <a class="sim-cta" href="/coordination/">
-        多智能体协作实验室 →
-      </a>
-      <a class="sim-cta" href="/workbench/">
-        提示词与 Harness 实验室 →
-      </a>
-      <a class="sim-cta" href="/knowledge/">
-        企业知识库实验室 →
-      </a>
-      <a class="sim-cta" href="/reliability/">
-        AI 高可用演练 →
-      </a>
-      <a class="sim-cta" href="/agent/">
-        Agent 工程实战 →
-      </a>
+    <div class="xp-index">
+      <a href="/principles/attention/">六个原理实验 · 拖动参数 ↗</a>
+      <a href="/course/#v38">手写 12 个小实验 ↗</a>
     </div>
+    <details class="lab-directory">
+      <summary>全部实验与项目 · 按目标选择</summary>
+      {["原理实验", "场景模拟", "项目选做"].map((g) => (
+        <section>
+          <h2>{g} · 浏览器模拟</h2>
+          {labs
+            .filter((l) => l.group === g)
+            .map((l) => (
+              <a href={l.href}>{l.name} ↗</a>
+            ))}
+        </section>
+      ))}
+      <section>
+        <h2>本地运行 · 电脑选做</h2>
+        <a href="/course/mini-rag/#practice">安装与运行四个模型 ↗</a>
+        <a href="/course/mcp-pair/#practice">运行 MCP 示例 ↗</a>
+      </section>
+    </details>
     <style>
-      .lab-directory {
+      .xp-index,
+      .lab-directory section {
         display: flex;
-        gap: 0 26px;
         flex-wrap: wrap;
+        gap: 0 22px;
+      }
+      .xp-index {
+        margin-top: 18px;
+      }
+      .xp-index a,
+      .lab-directory a,
+      .lab-directory summary {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        color: var(--blue);
+        font-weight: 600;
+      }
+      .lab-directory {
+        margin: 8px 0 22px;
+        border-block: 1px solid var(--rule);
+        padding: 4px 0;
+      }
+      .lab-directory h2 {
+        width: 100%;
+        font-size: 18px;
+        margin: 14px 0;
+      }
+      .lab-directory summary {
+        display: list-item;
+        cursor: pointer;
+        padding: 12px 0;
+        color: var(--text);
       }
     </style>
     <InferenceLab client:load />
