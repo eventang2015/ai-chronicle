@@ -2,6 +2,8 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
+[在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
+
 ![AI演进志首页与交互时间线](docs/cover.png)
 
 ## 从哪里开始
@@ -31,7 +33,9 @@ npm run dev
 | `npm run build` | 完成校验并输出静态站点到 `dist/` |
 | `npm run preview` | 在本机预览构建结果 |
 
-静态托管使用仓库根目录，构建命令为 `npm run build`，发布目录为 `dist`。不需要后端进程。
+## 自动部署
+
+Cloudflare Pages 已连接本仓库。推送到 `main` 后，Cloudflare 会在仓库根目录执行 `npm run build`，构建成功后自动将 `dist/` 发布到[正式站点](https://ai-chronicle-3tl.pages.dev/)。无需提交构建产物。可在 Pages 项目的 Deployments 页面按提交号查看构建日志。
 
 ## 增加一个专题
 
