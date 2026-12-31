@@ -26,6 +26,7 @@ const workbench = paths.find(r=>r.id==="harness-lab")?.steps.some(([id])=>id===t
 const coordination = paths.find(r=>r.id==="coordination")?.steps.some(([id])=>id===t.id);
 const workflow = paths.find(r=>r.id==="workflow")?.steps.some(([id])=>id===t.id);
 const llmops = paths.find(r=>r.id==="llmops")?.steps.some(([id])=>id===t.id);
+const security = paths.find(r=>r.id==="security")?.steps.some(([id])=>id===t.id);
 const experiment = labFor(t.id);
 const Content = doc.Content;
 const sections = [
@@ -68,6 +69,7 @@ const sections = [
         {coordination && <a class="sim-cta" href="/coordination/">多智能体协作实验室 · MCP 与 A2A 报文回放 ↗</a>}
         {workflow && <a class="sim-cta" href="/workflow/">工作流实验室 · 回放 LangGraph 换货工单 ↗</a>}
         {llmops && <a class="sim-cta" href="/llmops/">LLMOps 发布实验室 · 评估开票助手 ↗</a>}
+        {security && <a class="sim-cta" href="/security/">AI 安全实验室 · 检查报销送审流程 ↗</a>}
         <Content />
 
         <section class="sources" id="source">

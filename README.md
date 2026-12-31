@@ -2,14 +2,14 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
-[LLMOps 发布实验室](https://ai-chronicle-3tl.pages.dev/llmops/) · [工作流实验室](https://ai-chronicle-3tl.pages.dev/workflow/) · [多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
+[AI 安全实验室](https://ai-chronicle-3tl.pages.dev/security/) · [LLMOps 发布实验室](https://ai-chronicle-3tl.pages.dev/llmops/) · [工作流实验室](https://ai-chronicle-3tl.pages.dev/workflow/) · [多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
 
 ![AI演进志首页与交互时间线](docs/cover.png)
 
 ## 从哪里开始
 
-- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 148 个技术节点。支持左右方向键和触屏滑动。
-- **学习路线**　18 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
+- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 160 个技术节点。支持左右方向键和触屏滑动。
+- **学习路线**　19 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
 - **技术索引和图谱**　按 Ctrl + K 全文搜索，或围绕某个节点查看关联技术。图谱连线只表示关联阅读。
 - **专题**　每篇包含背景、原理、业务场景、TypeScript 示例和输出、取舍、演进、思考题与原始资料。时间指所引用的代表事件，早期研究和首次产品发布分开标注。
 - **Agent 工程实战**　用同一张订单演练正常改址、跨租户拒绝、物流超时、审批后封箱、回执丢失与双执行器接管。可以拒绝提案、回看步骤，比较原编号查询和同号重投。
@@ -34,6 +34,10 @@ npm run dev
 | `npm run check` | 校验专题结构、链接、学习路线与自测，执行示例，生成索引并检查组件类型 |
 | `npm run build` | 完成校验并输出静态站点到 `dist/` |
 | `npm run preview` | 在本机预览构建结果 |
+
+## AI 应用安全工程
+
+[16 步学习路线](https://ai-chronicle-3tl.pages.dev/paths/#security)围绕企业报销助手串起数据隔离、提示词安全、工具授权、沙箱准入与审计治理。用 Node.js 26 运行 `npm run demo:security` 查看九种送审结果。网页和终端共用 [TypeScript 模拟器](src/security.ts)，[回归测试](scripts/security.test.mjs)覆盖 2048 种条件组合。示例使用合成数据，不调用模型、数据库、外部工具或真实沙箱。
 
 ## AI 应用工程化与 LLMOps
 

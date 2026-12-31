@@ -1,0 +1,75 @@
+---
+id: "tenant-rls"
+name: "Row-Level Security"
+cn: "多租户数据隔离与行级策略"
+org: "PostgreSQL 9.5"
+date: "2016-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "在数据库执行查询时再次限定可见行。"
+q: "应用层每次查询都带企业编号，还需要数据库行级策略吗？"
+intro: "行级安全策略 RLS 在数据库内约束普通角色能读写哪些行。它与租户身份传递、连接池事务范围、项目授权和缓存隔离共同组成数据边界。"
+related: ["retrieval-acl","data-min","ai-security"]
+source: "https://www.postgresql.org/about/news/postgresql-95-released-1636/"
+further: ["PostgreSQL · 行安全策略","https://www.postgresql.org/docs/current/ddl-rowsecurity.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+企业 A 和 B 都有报销单 EX-17。产品最初只有一个详情接口，后来增加批量摘要、后台重算和人工复核。业务代码每多一条查询路径，就多一个需要正确传递企业范围的位置。数据库可以在执行语句时检查同一个不变量。
+
+## 底层原理
+
+### 先决定隔离单位
+
+独立数据库便于单独备份和资源管理，但迁移数量增加。独立模式需要管理命名和连接上下文。共享表适合大量结构相同的租户，应把企业键放入唯一约束和关联键。只按业务单号连接两张表，即便各自过滤正确，也可能混淆归属。
+
+PostgreSQL 启用 RLS 后，适用角色没有适用策略时默认拒绝。USING 检查可见或可操作的旧行，WITH CHECK 约束新增和修改后的行。表所有者通常不受普通行策略限制，应用应使用独立、受约束的运行角色。需要时对所有者启用 FORCE ROW LEVEL SECURITY。普通表权限和行级策略都要满足。
+
+### 连接池必须和事务一起考虑
+
+从服务端已验证的身份取企业编号。在同一个连接上开启事务，参数化设置事务内企业上下文，完成读写后提交或回滚再释放。一个请求内多次向连接池随机借连接，不能保证读到相同上下文。后台任务也要从可信任务记录恢复企业范围。
+
+## 业务场景
+
+这里假设 claims.tenant_id 是非空文本，示例策略只约束企业。项目成员关系还要单独验证。多条宽松策略可能按或组合，增加项目校验时要确认组合效果。
+
+```sql
+ALTER TABLE claims ENABLE ROW LEVEL SECURITY;
+CREATE POLICY scoped_claims ON claims TO expense_app
+  USING (tenant_id = nullif(current_setting('app.tenant', true), ''))
+  WITH CHECK (tenant_id = nullif(current_setting('app.tenant', true), ''));
+```
+
+## 工程实践
+
+在事务中用参数化的 set_config 设置 app.tenant，第三个参数为 true 表示事务局部。下面用纯函数检验旧行可见和新行归属两项要求。该函数不连接数据库。
+
+```ts
+function change(scope:string|null,oldTenant:string,newTenant:string){
+  return !!scope&&scope===oldTenant&&scope===newTenant;
+}
+console.log([change("A","A","A"),change("A","A","B"),
+  change("A","B","A"),change(null,"A","A")]);
+```
+
+<ExampleOutput topic="tenant-rls" />
+
+只有原行和新行都属于当前企业才允许修改。缺少范围时必须停止。真实集成测试要使用应用角色，复用同一连接先后处理两个企业，再测试事务异常退出后的下一笔请求。
+
+## 局限与取舍
+
+自定义会话变量不能自行证明身份，这种模式依赖可信中间层和受限数据库访问。RLS 也不会自动保护对象存储、向量索引、异步消息或已经生成的摘要。按租户划分的备份导出流程要独立验证。
+
+## 后续演进
+
+看[检索权限](/technology/retrieval-acl/)如何让同一套边界覆盖向量召回与缓存，或到[安全实验室](/security/)比较企业和项目两道检查。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么联合唯一键通常要包含企业编号？</strong></summary>
+
+两家企业可能使用相同内部单号。按企业和单号联合标识，可以让业务唯一性与真实范围一致。引用这张单据的明细和复核记录也要携带相同范围。
+
+</details>

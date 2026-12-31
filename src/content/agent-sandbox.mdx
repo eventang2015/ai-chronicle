@@ -1,0 +1,71 @@
+---
+id: "agent-sandbox"
+name: "Agent Sandbox"
+cn: "Agent 沙箱与执行资源隔离"
+org: "NIST SP 800-190"
+date: "2017-09"
+kind: "工程实践"
+category: "智能体"
+headline: "在任务开始前限定可见资源，在任务结束后回收执行环境。"
+q: "把一段排版任务放进普通 Node.js 子进程，就能当作安全沙箱吗？"
+intro: "沙箱通过受限执行环境约束文件、网络、系统能力和资源消耗。任务调度器负责准入与回收，隔离运行时和基础设施负责真正执行这些限制。"
+related: ["code-mode","egress-policy","tool-policy"]
+source: "https://csrc.nist.gov/pubs/sp/800/190/final"
+further: ["gVisor · 隔离模型","https://gvisor.dev/docs/architecture_guide/security/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+报销系统希望把不同部门的摘要排成各自模板。若只是几种固定格式，受控模板引擎就足够。需要处理不同来源的扩展任务时，执行器可能消耗过量资源、接触不必要的数据，甚至影响同机其他任务。先决定哪些能力根本不应提供。
+
+## 底层原理
+
+### 选择隔离边界
+
+普通子进程可以独立退出，但可能继承父进程可见的环境和文件。容器通常用命名空间隔离资源视图，用 cgroup 约束资源，再结合受限身份、只读文件系统和系统调用策略。普通容器仍共享宿主机内核。对需要更强隔离的多租户任务，可以评估隔离运行时或轻量虚拟机，比较兼容性、启动时间、密度和运维成本。
+
+### 控制任务的整个生命周期
+
+调度器根据任务类别选择平台维护的固定配置，核对运行环境能否落实约束。每个任务用独立工作目录，只读挂载所需输入，临时空间有容量上限。默认无网络、不继承业务服务身份。执行侧同时限制内存、进程数量、CPU、总时长和输出大小。结束或超时时回收整组任务和临时资源。
+
+## 业务场景
+
+排版器只读取类别和档位，输出一段内部预览。它无需知道用户身份、原始票据或复核队列。提交动作由排版环境之外的业务服务负责。平台若没有可用的隔离运行时，可退回经过审核的固定格式，不能把同一任务移到权限更宽的执行器上。
+
+## 工程实践
+
+下面只对已验证的调度配置做准入判断。返回 true 代表可以送往匹配的执行池。这个 TypeScript 函数不会创建隔离环境，也无法限制系统资源。
+
+```ts
+type Profile={isolated:boolean,network:"none"|"broker",rootReadOnly:boolean,
+  memoryMiB:number,deadlineMs:number};
+function admit(p:Profile){
+  return p.isolated&&p.network==="none"&&p.rootReadOnly&&
+    Number.isInteger(p.memoryMiB)&&p.memoryMiB>0&&p.memoryMiB<=128&&
+    Number.isInteger(p.deadlineMs)&&p.deadlineMs>0&&p.deadlineMs<=2000;
+}
+const base:Profile={isolated:true,network:"none",rootReadOnly:true,
+ memoryMiB:96,deadlineMs:1500};
+console.log([admit(base),admit({...base,isolated:false}),admit({...base,deadlineMs:3000})]);
+```
+
+<ExampleOutput topic="agent-sandbox" />
+
+后两项都停在调度阶段。实际平台要核实执行池配置、资源限制与运行时回报，记录超时、资源耗尽和清理失败，并阻止未完成清理的环境被再次分配。
+
+## 局限与取舍
+
+沙箱限制影响范围，不能判断业务请求是否合规。输出回到主服务后仍要做大小、格式和内容检查。单纯给 Promise 设置超时只能让调用者停止等待，任务本身可能继续消耗资源，调度器需要确认任务已经结束。
+
+## 后续演进
+
+阅读[交付边界](/technology/egress-policy/)了解受控网络访问，再看[输出处理](/technology/output-contract/)如何审核沙箱产物。
+
+<details className="review">
+<summary><small>想一想</small><strong>既然隔离环境启动有成本，能否让不同企业长期共用一个工作目录？</strong></summary>
+
+跨任务残留会让后续任务读到不属于自己的材料。可以复用经过验证的只读基础镜像和干净的资源池，每次运行仍需独立临时空间、短生命周期身份和可确认的清理过程。
+
+</details>

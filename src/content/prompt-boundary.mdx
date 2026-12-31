@@ -1,0 +1,70 @@
+---
+id: "prompt-boundary"
+name: "Prompt Security"
+cn: "提示词安全与指令来源"
+org: "OWASP LLM01"
+date: "2024-11"
+kind: "工程实践"
+category: "智能体"
+headline: "让用户选择的动作和模型读到的材料各自保留来源。"
+q: "一份附件里提到送审，系统就获得了创建待办的许可吗？"
+intro: "提示词安全要区分受控规则、用户意图和外部材料。检索片段、附件与工具返回可以提供事实，允许执行什么动作则由应用维护的任务状态决定。"
+related: ["context","prompt-registry","output-contract"]
+source: "https://genai.owasp.org/llmrisk/llm01-prompt-injection/"
+further: ["OWASP · 2025 版发布记录","https://genai.owasp.org/2024/11/17/owasp-reveals-2025-top-10-risks-for-llms-new-sponsorship-program/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+员工只点了「查看摘要」。财务手册的标准流程写着整理完成后交主管复核。助手读完手册，给出一个送审建议非常合理，但自动创建待办就超出了本次请求。即使文档本身完全正确，它描述的流程也不能替代这一次的授权。
+
+## 底层原理
+
+### 为什么会发生指令混淆
+
+语言模型根据上下文生成后续内容。模板里的角色和分隔符有助于表达优先级，模型仍可能把资料中的指示性文字当成当前任务。直接来自用户输入的冲突和经由文档、网页、工具结果传入的间接冲突，进入上下文的路径不同。应用要保持来源标签，不能在拼接和压缩时丢掉边界。
+
+### 把意图保存在模型之外
+
+入口将经过确认的动作记录在任务对象上，绑定操作者、资源、期限和允许的工具集。摘要模式只提供读取能力。送审模式允许生成待确认提案。模型输出无权修改这份任务对象。高风险动作在可信界面展示目标、数据范围及后果，再由业务服务验证。
+
+给检索结果加文档编号与版本，内容独立传递。摘要、翻译或多智能体转述后保留原始来源，不能因另一层模型加工就提升权限。不需要执行工具的阶段直接移除工具，减少错误决策的可能性。
+
+## 业务场景
+
+报销助手读取手册，知道常规流程还包含送审。若员工只选择摘要，就展示「可继续送审」的入口。用户点击后创建新的明确意图，再检查提交权。输入分类器判断有冲突时可以提示用户，但分类器误判不应改变最终授权。
+
+## 工程实践
+
+下例故意让两次请求读取同一份资料。只根据受控界面的选择决定能否生成送审提案。事实来源只用于展示依据。
+
+```ts
+type Job={choice:"read"|"submit",sources:string[]};
+function plan(job:Job){
+  return {canPropose:job.choice==="submit",evidence:job.sources.length};
+}
+const docs=["policy-3","receipt-17"];
+console.log([plan({choice:"read",sources:docs}),
+  plan({choice:"submit",sources:docs})]);
+```
+
+<ExampleOutput topic="prompt-boundary" />
+
+同样两份资料产生不同动作范围。第二个结果只开放提案，仍然没有执行写入。工程中必须从服务端任务记录恢复 choice，并在每次继续执行时核对有效性。
+
+## 局限与取舍
+
+来源标识能帮助追溯，不能自行保证模型不会误解。禁止把敏感配置塞进提示词，避免靠关键词黑名单承担授权职责。发现材料来源不清，可返回受限摘要或要求人工核验，暂停任何会改变业务状态的动作。
+
+## 后续演进
+
+继续看[输出契约](/technology/output-contract/)如何接住模型返回的结构，再结合[提示词版本](/technology/prompt-registry/)管理来源规则的变化。
+
+<details className="review">
+<summary><small>想一想</small><strong>上一步模型总结说用户已经同意，下一个 Agent 可以直接采信吗？</strong></summary>
+
+应读取原任务中可核验的确认事件，检查动作、对象、范围、期限是否一致。模型总结可用作阅读提示，缺少确认事件时维持待确认状态。
+
+</details>

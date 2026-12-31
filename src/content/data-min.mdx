@@ -1,0 +1,66 @@
+---
+id: "data-min"
+name: "Data Minimization"
+cn: "敏感信息分级、最小化与保留"
+org: "NIST SP 800-122"
+date: "2010-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "在进入模型之前，先减少这项任务真正需要的数据。"
+q: "为什么只遮住姓名和电话号码，仍然可能看出差旅属于谁？"
+intro: "数据最小化先按用途选择字段，再按需要做分段、替代或脱敏。保护范围还包括中间缓存、追踪事件、评测样本与备份。"
+related: ["retrieval-acl","audit-trail","egress-policy"]
+source: "https://csrc.nist.gov/pubs/sp/800/122/final"
+further: ["NIST · 去标识化","https://csrc.nist.gov/pubs/sp/800/188/final"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+报销助手只需说明费用类别和是否需要复核。原始票据还有精确日期、城市、员工编号和私人备注。在一个小团队里，即使姓名被替换，「周二去某地参加唯一一场活动」仍可能指向具体员工。
+
+## 底层原理
+
+### 建立按用途分配的数据视图
+
+识别直接标识符、可组合识别的属性、业务保密信息与自由文本。把每个字段映射到用途、接收方和保留期限。模型需要分类就只提供类别，判断金额门槛就由确定性代码算出档位。财务查看原件可以回到受控业务系统，模型上下文无需持有相同权限。
+
+遮罩用于减少显示的细节。假名化用替代标识保持多条记录之间的关联，映射仍能还原就需要单独控制。泛化把金额改成区间、日期改成月份，能降低精度但也会损失信息。多种字段组合后的可识别风险还需复核，不能把去名等同于匿名。
+
+## 业务场景
+
+一笔 680 元的差旅单含有私人备注。摘要助手只收 travel 和 standard，复核队列保存最小摘要以及工单引用。运维人员查看耗时和错误类别，排查详情通过有期限的受控入口访问。系统不将原文默认复制到调试日志。
+
+## 工程实践
+
+使用白名单重新构造模型输入。字段扩展时默认不传。这里演示金额档位边界，负数、非整数或不可安全表示的金额交给业务系统处理。
+
+```ts
+type Expense={cents:number,kind:"travel"|"meal",note:string};
+function project(d:Expense){
+  if(!Number.isSafeInteger(d.cents)||d.cents<0)return null;
+  return {category:d.kind,band:d.cents<100000?"standard":"review"};
+}
+const row:Expense={kind:"travel",cents:68000,note:"仅本人可见"};
+console.log([project(row),project({...row,cents:100000}),project({...row,cents:-1})]);
+```
+
+<ExampleOutput topic="data-min" />
+
+输出只包含类别和档位。试着给原始对象增加字段，投影内容不随之扩大。生产中先对输入进行运行时验证，再使用这个函数。
+
+## 局限与取舍
+
+有些任务确实需要阅读原文。应选择获准处理该级别数据的服务，限定输入片段与保留周期，评估第三方处理、区域与留存配置。清理任务还要覆盖派生摘要、缓存、向量索引和评测副本。备份恢复后要重新应用删除清单，避免旧记录重新可用。
+
+## 后续演进
+
+通过[交付边界](/technology/egress-policy/)限制数据流向，用[审计记录](/technology/audit-trail/)追踪谁在什么用途下访问了原件。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不直接复制原对象再删掉敏感字段？</strong></summary>
+
+上游以后新增的个人字段会自动进入复制结果。按接收方构造允许字段列表，新增数据必须明确审查后才能流出，再通过契约测试约束输出键集合。
+
+</details>

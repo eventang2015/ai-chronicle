@@ -1,0 +1,70 @@
+---
+id: "egress-policy"
+name: "Egress Control"
+cn: "数据交付与网络出站控制"
+org: "NIST SP 800-207"
+date: "2020-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "把数据能否读取和能够送往哪里分成两次决策。"
+q: "用户有权查看摘要，为什么不能让助手任选一个地方投递？"
+intro: "出站控制同时约束目标服务、业务接收方、允许用途和可传输字段。应用层检查数据语义，网络层限制实际连接，交付结果还需独立核对。"
+related: ["data-min","agent-sandbox","audit-trail"]
+source: "https://csrc.nist.gov/pubs/sp/800/207/final"
+further: ["Kubernetes · 网络策略","https://kubernetes.io/docs/concepts/services-networking/network-policies/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+报销助手把摘要交给本部门队列。技术上两个部门可能共用同一个消息服务地址，业务上却是不同的接收方。网络访问规则允许连接消息系统，并不意味着它能够决定某张单据应该进哪个部门。
+
+## 底层原理
+
+### 先确定业务目标，再确定网络连接
+
+模型可以描述交付需求，实际目标从服务端目录解析。目录记录目标标识、所属企业、用途、可接收的数据级别、允许的字段和负责服务。用户确认界面展示人能理解的目标名称。提交时再解析同一目标和版本，防止审批期间目录发生变化。
+
+应用层把载荷投影成明确的字段集合，按数据分类和接收方检查。运行环境只允许交付服务访问需要的网络目标。以 Kubernetes 为例，NetworkPolicy 能限制选中工作负载的网络通信，实际执行依赖支持它的网络实现。多条允许规则会合并，网络层也不能替代队列、主题或对象级授权。
+
+## 业务场景
+
+企业 A 的 P7 复核队列只接收标准摘要。排版任务本身无需联网，工具代理也不直接处理网络地址。业务服务将已核准的待办与发件箱事件一起提交，由有权限的工作进程投递。延迟投递前再次核对目标是否被停用，收到远端回执后标为已交付。
+
+## 工程实践
+
+从受控目录选择收件方，核对所属项目与用途。传入的字段在构造载荷时再次缩减，服务端关联单据，模型无法指定任意地址。
+
+```ts
+const directory=new Map([
+ ["q7",{tenant:"A",project:"P7",purpose:"review",active:true}],
+ ["q8",{tenant:"A",project:"P8",purpose:"review",active:true}]
+]);
+function route(id:string){
+ const target=directory.get(id);
+ if(!target?.active||target.tenant!=="A"||target.project!=="P7"
+   ||target.purpose!=="review")return null;
+ return {queue:id,fields:["category","band"]};
+}
+console.log([route("q7"),route("q8"),route("retired")]);
+```
+
+<ExampleOutput topic="egress-policy" />
+
+只有 q7 符合业务范围。实际审批应绑定具体目标和载荷修订号，交付服务还要使用与该目标匹配的受限服务身份。未知目标不能自动回退到公共渠道。
+
+## 局限与取舍
+
+仅靠网络控制无法判断合法连接上传输了什么。只看应用规则也难以约束独立后台任务。要用两层控制互相补充，并审查日志、告警通知、模型服务和第三方观测平台这些容易被遗漏的数据出口。
+
+## 后续演进
+
+通过[审计治理](/technology/audit-trail/)区分内部入队与真正送达，再看[故障响应](/technology/security-response/)如何处理结果未知的投递。
+
+<details className="review">
+<summary><small>想一想</small><strong>消息发送超时，是否可以立刻换一个队列重发？</strong></summary>
+
+超时只代表调用方没有得到确认。保留原业务操作号，按已批准目标查回执或幂等重试。更换接收方属于新的授权决策，不能靠重试策略自动完成。
+
+</details>

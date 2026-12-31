@@ -1,0 +1,73 @@
+---
+id: "ai-security"
+name: "AI Security Architecture"
+cn: "企业 AI 安全架构与信任边界"
+org: "NIST SP 800-207"
+date: "2020-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "沿着一份报销单，找出每一次需要重新判断权限的地方。"
+q: "员工能读自己的差旅记录，为什么助手不能直接把整份原件交给复核人？"
+intro: "企业 AI 安全架构把身份、数据、模型、执行和审计分开。每次跨越边界都要确认主体、资源、动作和用途，按当前事实决定允许范围。"
+related: ["prompt-boundary","tenant-rls","tool-policy"]
+source: "https://csrc.nist.gov/pubs/sp/800/207/final"
+further: ["NIST · 生成式 AI 风险管理","https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+员工在报销系统点击「整理差旅摘要，送本部门复核」。对用户来说是一个按钮，对后端来说至少包含读原件、组织上下文、生成摘要、排版、创建待办五次操作。它们接触的数据不同，失败的后果也不同。把入口的一次登录当成后续所有动作的通行证，就无法解释复核队列为何收到了私人备注。
+
+## 底层原理
+
+### 先画出业务数据流
+
+把资产列成清单。原始票据包含身份、金额和附件，模型只需要费用类别与金额档位，复核人需要摘要和回到原系统的受控引用，运维只需要耗时与结果码。给每条流标出数据所有者、用途、接收方与保留期限。NIST 的零信任架构强调按资源访问决策，这里将该原则应用到生成式 AI 的处理链。
+
+### 决策和执行分别落在哪里
+
+入口认证服务确认当前用户和企业。业务服务通过策略决策点 PDP 查询规则，策略执行点 PEP 在实际读写位置落实结果。模型网关负责模型范围和字段限制。工具代理限制可提出的动作，持有写权限的报销服务负责最终授权、版本检查和提交。后台审计链路单独保存决策依据。
+
+把业务调用与策略管理分开。线上请求只能读取已发布的策略版本，规则修改走代码审查、测试和分批生效。新策略暂时不可用时，已有低敏帮助文档可以按既定降级方案提供，无法确认的私有查询和送审要暂停。
+
+## 业务场景
+
+工单 EX-17 在企业 A 的 P7 项目。员工可以读取，助手可以加工摘要，独立复核人确认送往 P7。即使计算服务完全正常，只要提交时发现成员资格已变，或目标与确认内容不同，最终服务仍需拒绝。
+
+## 工程实践
+
+先建一份明确的能力表。只列出这条业务链允许的操作，未知组合没有默认权限。真实部署中服务身份由基础设施验证，不能让请求正文自报。
+
+```ts
+const allow=new Map<string,Set<string>>([
+  ["reader",new Set(["read-scoped"])],
+  ["model",new Set(["summarize"])],
+  ["review-service",new Set(["queue"])]
+]);
+function permits(service:string,action:string){
+  return allow.get(service)?.has(action)===true;
+}
+console.log([permits("reader","read-scoped"),permits("model","queue"),
+  permits("review-service","queue"),permits("new","queue")]);
+```
+
+<ExampleOutput topic="ai-security" />
+
+只有读取服务能执行这次范围读取，模型无法直接创建待办。最后还需叠加用户权限、资源属性和审批约束。服务被允许执行某类动作，只代表具备这项服务能力。
+
+## 局限与取舍
+
+集中策略有利于统一规则，却会引入依赖延迟和可用性问题。应给决策设置超时，按风险定义缓存期限和失效条件。远程授权与数据库提交之间仍有时间差，要在写入服务用当前版本和事务条件收紧窗口。
+
+## 后续演进
+
+到[安全实验室](/security/)逐步检查一次送审，或先读[工具权限](/technology/tool-policy/)和[审计治理](/technology/audit-trail/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>模型运行在内网，为什么还要给它单独划定数据范围？</strong></summary>
+
+网络位置不能表达员工身份、项目成员关系或这次请求的业务用途。缩小模型输入和可调用能力，也会减少日志、缓存和后续转交中的数据暴露。
+
+</details>

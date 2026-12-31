@@ -1,0 +1,72 @@
+---
+id: "security-response"
+name: "Incident Response"
+cn: "安全事件处置与恢复治理"
+org: "NIST SP 800-61 Rev. 3"
+date: "2025-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "先确认哪些数据和动作受到影响，再决定怎样恢复服务。"
+q: "部门目录配置错误后，如何判断哪些待办已经送达、哪些仍然可以暂停？"
+intro: "安全事件响应把准备、发现、控制影响、核对处置和恢复演练接入日常运营。AI 应用还要追踪衍生摘要、任务记忆、外部工具与延迟回执。"
+related: ["audit-trail","security-gate","feedback-loop"]
+source: "https://csrc.nist.gov/pubs/sp/800/61/r3/final"
+further: ["NIST · 安全与隐私控制","https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+复核队列目录更新后，目标不匹配的拒绝数突然上升。监控告警并不直接说明已发生资料外发。可能所有请求都被挡住，也可能旧版执行器已经创建了待投递消息。值班人员需要区分可疑配置、实际访问和已确认交付。
+
+## 底层原理
+
+### 第一步，停止扩大范围
+
+由值班负责人暂停受影响目标的新投递，保留合规的只读查询。记录首次发现时间、相关企业、策略版本、目录修订号和队列偏移。限制事故事实的可见范围，通过受控渠道保留原始证据，不把订单原文复制到普通协作群。指定业务、技术和数据治理负责人分别确认事实。
+
+### 第二步，按业务操作号核对
+
+从审计事件筛出使用过该目录版本的操作，逐项关联实际读取、发件箱、队列确认和最终业务记录。已拒绝、待发送、发送结果未知、确认送达四类分别处理。缺失回执要主动向接收服务核对，不能直接推断未送达。若已生成衍生缓存和会话摘要，沿来源关系追踪并限制继续读取。
+
+## 业务场景
+
+一批申请里有三单仍在等待，两单投递后尚无回执，一单已经送达。先冻结待发，核对两单未知结果。已送达的按授权流程联系接收系统限制进一步访问，并由指定负责人研判影响和后续沟通。回滚目录只影响未来解析，历史投递不会自动收回。
+
+## 工程实践
+
+下面将已经核实的操作状态归入处置队列。结果直接交给负责人员，不自动重发或删除证据。输入需先按操作号去重并合并迟到回执。
+
+```ts
+type State="denied"|"pending"|"unknown"|"delivered";
+const handling:Record<State,string>={
+ denied:"verify",pending:"hold",unknown:"reconcile",delivered:"review"
+};
+const rows:State[]=["pending","unknown","delivered","pending","denied"];
+const count:Record<string,number>={};
+for(const state of rows){
+ const key=handling[state];
+ count[key]=(count[key]??0)+1;
+}
+console.log(count);
+```
+
+<ExampleOutput topic="security-response" />
+
+这里统计的是处置工作量。已送达仍需确认实际收件方和访问范围，不能把所有待核对记录都算成已发生的数据暴露。
+
+## 局限与取舍
+
+恢复前完成目录修订、权限复核、旧任务重新授权和正反案例回归。先开放少量确定范围，核对审计完整性和实际回执再逐步恢复。恢复期间继续处理晚到事件，事后将根因、监控缺口、负责人和验证日期写入整改清单。
+
+## 后续演进
+
+回到[安全回归](/technology/security-gate/)增加这次事件对应的业务测试，再通过[持续迭代](/technology/feedback-loop/)跟踪修复后的表现。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么一键回滚模型版本并不能结束一次安全事件？</strong></summary>
+
+根因可能是目录、权限、索引或工具配置。即使模型已经切回，旧任务和缓存仍可能含有先前的决定。逐项核验影响范围、阻止继续交付并确认恢复条件后才能关闭事件。
+
+</details>

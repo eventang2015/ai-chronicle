@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/llmops/">
-        <span className="eyebrow">V2.0　/　LLMOPS</span>
-        <strong>通过率从 91% 升到 96%，为什么还不能上线？</strong>
+      <a className="agent-promo" href="/security/">
+        <span className="eyebrow">V2.1　/　AI SECURITY</span>
+        <strong>主管已确认，助手为什么还要暂停送审？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

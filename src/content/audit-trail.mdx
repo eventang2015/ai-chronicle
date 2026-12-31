@@ -1,0 +1,70 @@
+---
+id: "audit-trail"
+name: "Audit Trail"
+cn: "审计证据、事务与数据治理"
+org: "NIST SP 800-92"
+date: "2006-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "能说明当时为何允许，也能证明最后发生了什么。"
+q: "审计里写着允许送审，为什么复核队列却找不到单据？"
+intro: "审计把发起主体、代理服务、授权依据、业务变更和交付回执关联起来。允许、尝试、提交、送达分别是不同事实，需要独立记录。"
+related: ["genai-trace","egress-policy","security-response"]
+source: "https://csrc.nist.gov/pubs/sp/800/92/final"
+further: ["OWASP · 日志治理","https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+月底对账时，主管看到一次批准记录，却找不到对应待办。研发在追踪系统里搜到一个成功的权限查询，真正的写入轨迹已经采样丢弃。权限查询成功只说明当时允许尝试，无法证明提交成功。
+
+## 底层原理
+
+### 把审计事件设计成稳定契约
+
+每次操作使用业务操作号，每条事件另有唯一编号。保留企业、主体引用、代理服务、资源引用、动作、资源版本、策略版本、决定、原因码、发生时间和接收时间。主表只存必要元数据。需要还原敏感详情时走单独授权的证据库。追踪 ID 便于串联排错，不应依赖追踪采样决定是否保存关键审计。
+
+### 同一库内保证共同提交
+
+应用先写业务再调用远程日志接口，中间宕机可能丢证据。先写成功日志再提交数据库，则可能留下虚假的成功。可以把内部待办、对应的已提交事件和待投递消息置于同一个数据库事务。事务失败全部回滚。后台进程再按事件号幂等转发，远端确认后追加送达记录。
+
+## 业务场景
+
+实验室用「审计不可用」表示本地审计表无法加入事务，因此高风险送审停止。若只是远端审计平台暂时不可用，本地仍有持久化的待发送记录，可根据风险和积压上限继续受理。拒绝事件没有对应业务写入，应独立记录。连本地存储都不可用时，用受控的独立监控通道报告缺口。
+
+## 工程实践
+
+下面模拟先准备变更、校验成功后一次返回新状态。失败分支返回原状态。真实系统必须交给支持事务的数据库，并给操作号和事件号加唯一约束。
+
+```ts
+type Db={queue:string[],events:string[]};
+function commit(db:Db,key:string,auditReady:boolean):Db{
+ if(db.queue.includes(key)||!auditReady)return db;
+ return {queue:[...db.queue,key],events:[...db.events,key+"/queued"]};
+}
+const empty:Db={queue:[],events:[]};
+const failed=commit(empty,"EX-17",false);
+const ok=commit(failed,"EX-17",true);
+console.log([failed,commit(ok,"EX-17",true)]);
+```
+
+<ExampleOutput topic="audit-trail" />
+
+第一次没有任何业务记录，恢复后提交一次，同一操作重复到达不会再增加待办。并发环境不能用数组查询替代唯一约束，复用操作号时还需核对请求内容是否一致。
+
+## 局限与取舍
+
+审计本身也是敏感数据。限制写入、查询和导出角色，记录审计查询行为。关键记录采用受控追加、独立保管与定期对账。按业务和适用要求确定保留期，过期按流程清理。错误文本可能携带原文，优先写稳定原因码。
+
+## 后续演进
+
+比较[链路追踪](/technology/genai-trace/)和审计的职责，再读[安全响应](/technology/security-response/)理解如何按证据界定影响范围。
+
+<details className="review">
+<summary><small>想一想</small><strong>审计库显示一条 queued 事件，能否向客户承诺复核人已经收到？</strong></summary>
+
+只能确认内部入队。还需区分外部接收、用户可见和复核人已读，分别依赖不同回执。界面应显示证据能够支持的最具体状态。
+
+</details>

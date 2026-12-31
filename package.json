@@ -1,11 +1,12 @@
 {
   "name": "ai-chronicle",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node scripts/check.mjs && astro dev --host 127.0.0.1",
     "check": "node scripts/check.mjs && tsc --noEmit",
+    "demo:security": "node scripts/security-demo.mjs",
     "demo:llmops": "node scripts/llmops-demo.mjs",
     "demo:workflow": "npm run demo --prefix examples/workflow",
     "demo:coordination": "node scripts/coordination-demo.mjs",
@@ -14,7 +15,7 @@
     "demo:resilience": "node scripts/resilience-demo.mjs",
     "demo:agent": "node scripts/agent-demo.mjs",
     "test": "node scripts/check.mjs && npm run test:cases",
-    "test:cases": "node --test scripts/inference.test.mjs scripts/agent.test.mjs scripts/resilience.test.mjs scripts/knowledge.test.mjs scripts/workbench.test.mjs scripts/coordination.test.mjs scripts/workflow.test.mjs scripts/llmops.test.mjs",
+    "test:cases": "node --test scripts/inference.test.mjs scripts/agent.test.mjs scripts/resilience.test.mjs scripts/knowledge.test.mjs scripts/workbench.test.mjs scripts/coordination.test.mjs scripts/workflow.test.mjs scripts/llmops.test.mjs scripts/security.test.mjs",
     "build": "npm run check && npm run test:cases && astro build",
     "preview": "astro preview --host 127.0.0.1"
   },

@@ -1,0 +1,71 @@
+---
+id: "output-contract"
+name: "Output Validation"
+cn: "模型输出校验与安全消费"
+org: "OWASP LLM05"
+date: "2024-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "同一份返回值要经过结构、事实和用途三层检查。"
+q: "一段能被解析为 JSON 的摘要，距离可提交还有多远？"
+intro: "输出契约用明确的字段集合和业务规则限制模型建议。展示页面、数据库与工具各有不同的消费方式，最终接收方仍要根据操作语义做校验。"
+related: ["structured","tool-contract","tool-policy"]
+source: "https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/"
+further: ["OWASP · 2025 版发布记录","https://genai.owasp.org/2024/11/17/owasp-reveals-2025-top-10-risks-for-llms-new-sponsorship-program/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+团队启用结构化输出后，解析错误明显减少。财务却发现部分普通差旅被归进特殊费用，另有几条摘要缺少金额档位。前者结构合法但事实错误，后者在进入业务层之前就应被拦下。
+
+## 底层原理
+
+### 三层校验分别解决什么问题
+
+第一层限制字节数、嵌套深度和集合长度，解析后按严格结构检查必填字段、枚举、整数范围与未知字段。TypeScript 的类型断言只影响编译器，运行时收到的值仍要按 unknown 处理。格式不符合约定时返回可观察的错误类别。
+
+第二层回到权威记录。金额使用整数分，类别来自已验证的分类规则，证据引用必须属于本次可见文档。若系统已经能确定金额档位，直接由程序计算即可。模型只负责需要语言理解的部分。第三层由目标决定如何消费。文本在页面上按纯文本呈现，数据库使用参数化查询，工具使用固定动作映射。
+
+## 业务场景
+
+排版器只接受 travel 类别和 standard 档位。系统从原始 680 元计算出 standard。模型返回缺字段、额外字段或不相符的档位时暂停处理。允许字段全部通过后重新构造一个小对象，避免把未审查的属性继续传给模板或日志。
+
+## 工程实践
+
+本例面向 JSON 解析后的普通对象。字段与枚举同时正确还不够，分类必须与服务端的已知事实相同。
+
+```ts
+function decode(x:unknown,expected:string){
+  if(!x||typeof x!=="object"||Array.isArray(x))return "shape";
+  const v=x as Record<string,unknown>;
+  if(Object.keys(v).sort().join(",")!=="band,category")return "fields";
+  if(v.category!=="travel"||typeof v.band!=="string"
+    ||!["standard","special"].includes(v.band))return "value";
+  if(v.band!==expected)return "mismatch";
+  return {category:"travel",band:v.band};
+}
+const a={category:"travel",band:"standard"};
+console.log([decode(a,"standard"),decode({category:"travel"},"standard"),
+  decode(a,"special")]);
+```
+
+<ExampleOutput topic="output-contract" />
+
+第一份摘要重新构造后通过。第二份缺字段。第三份通过结构检查却与权威事实不符。不同错误要分开统计，才能判断是模板退化、数据变化还是规则更新。
+
+## 局限与取舍
+
+严格校验需要和工具版本一起演进。新旧字段并行期，用版本化解析器和明确的兼容转换，不要默默补齐高风险默认值。格式错误可进行有上限的重新生成，事实矛盾或授权不足则交给业务流程处理。
+
+## 后续演进
+
+结合[工具契约](/technology/tool-contract/)对照运行时参数检查，再看[交付边界](/technology/egress-policy/)如何限制摘要的去向。
+
+<details className="review">
+<summary><small>想一想</small><strong>同一份结构化结果在网页能安全展示，为什么导出前还要检查？</strong></summary>
+
+接收环境对文本的解释方式不同。应为每一种导出格式定义可表达的字段和编码规则，重新评估哪些内容可见、哪些应仅按普通文本处理。
+
+</details>

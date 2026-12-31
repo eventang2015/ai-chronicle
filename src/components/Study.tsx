@@ -118,6 +118,11 @@ export function Study() {
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        {route.id === "security" && (
+          <a className="sim-cta" href="/security/">
+            检查报销助手的安全边界 ↗
+          </a>
+        )}
         {route.id === "llmops" && (
           <a className="sim-cta" href="/llmops/">
             模拟开票助手的灰度发布 ↗

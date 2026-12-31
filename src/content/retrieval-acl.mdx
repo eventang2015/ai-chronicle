@@ -1,0 +1,68 @@
+---
+id: "retrieval-acl"
+name: "Retrieval ACL"
+cn: "企业知识库的检索权限与缓存隔离"
+org: "OWASP LLM08"
+date: "2024-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "让检索结果只来自当前用户仍有权阅读的资料。"
+q: "员工已经调离项目，为什么昨天可见的摘要今天还会出现？"
+intro: "访问控制列表 ACL 描述资料允许哪些主体读取。企业搜索要在索引、召回、重排、引用与缓存多个阶段保留并重新确认权限，处理权限变化带来的时间差。"
+related: ["tenant-rls","vector-db","index-release"]
+source: "https://genai.owasp.org/llmrisk/llm082025-vector-and-embedding-weaknesses/"
+further: ["Microsoft · 文档级访问控制","https://learn.microsoft.com/en-us/azure/search/search-document-level-access-overview"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+向量索引每小时同步一次，企业通讯录则在人员调岗时立即更新。两套系统各自运行正常，组合起来却可能在一段时间内对可见范围得出不同结论。加上昨天生成的答案缓存，一次撤权需要影响的不只有原始文档。
+
+## 底层原理
+
+### 分块时把可见范围一起保存
+
+每个切片携带企业、文档、版本、有效状态和读取范围引用。若同一文件中有多种密级，切片边界就要尊重权限边界。摘要、嵌入和衍生索引也纳入资产管理。复制内容到另一个集合时要继承限制，新版本未完成权限同步之前先保持不可见。
+
+在支持的检索系统中，把企业和授权条件下推到检索阶段。先全库取最相似的十条再过滤，可能导致有权读取的内容排在十条之后。还要避免未授权文本先送到重排服务。读取正文和生成可点击引用前，再按最新权限检查。检索相关性分数永远不能替代访问许可。
+
+## 业务场景
+
+项目 P7 有差旅细则和一份仅主管可读的补充说明。普通成员问同一问题，不能复用主管生成的答案。缓存键至少区分企业、主体或等价授权范围、权限版本、语料版本和问题。撤权事件触发失效，命中后仍要检查引用是否继续可读。多轮会话里的旧摘录也要重新筛选。
+
+## 工程实践
+
+模拟缓存命中后的二次判断。只要一条来源过期，整份混合摘要就作废。真实服务从权威目录取得当前范围与修订号。
+
+```ts
+type Cached={tenant:string,user:string,epoch:number,docs:string[]};
+const hit:Cached={tenant:"A",user:"U4",epoch:7,docs:["D1","D2"]};
+function reuse(user:string,epoch:number,readable:Set<string>){
+  return hit.tenant==="A"&&hit.user===user&&hit.epoch===epoch
+    &&hit.docs.length>0&&hit.docs.every(d=>readable.has(d));
+}
+const both=new Set(["D1","D2"]);
+console.log([reuse("U4",7,both),reuse("U4",8,both),
+  reuse("U4",7,new Set(["D1"])),reuse("U5",7,both)]);
+```
+
+<ExampleOutput topic="retrieval-acl" />
+
+第一项可复用。权限版本变化、少一条可读来源、用户不同都会导致本次未命中。作废后应重新检索并生成，不能只移除引用标记而保留旧摘要。
+
+## 局限与取舍
+
+每次查权威目录会增加延迟。对同一批候选可以批量做权限判断，按敏感级别设定允许的同步延迟。高敏内容无法确认权限时先停止。搜索结果数量、标题和命中片段也可能透露信息，面对普通用户应提供统一的不可用提示。
+
+## 后续演进
+
+把[行级安全](/technology/tenant-rls/)和[索引发布](/technology/index-release/)放在一起设计，恢复旧索引时也要沿用当前授权。
+
+<details className="review">
+<summary><small>想一想</small><strong>重建索引已经删除了旧切片，为什么还要处理聊天记忆？</strong></summary>
+
+模型可能从会话摘要而非本轮检索获得旧知识。给记忆保留来源与访问范围，读取时复核，失效时重建摘要或移除相关片段。
+
+</details>

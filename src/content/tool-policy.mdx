@@ -1,0 +1,67 @@
+---
+id: "tool-policy"
+name: "ABAC"
+cn: "工具权限、审批绑定与执行复核"
+org: "NIST SP 800-162"
+date: "2014-01"
+kind: "工程实践"
+category: "智能体"
+headline: "把允许调用某类工具收紧到允许处理这一张单。"
+q: "主管已经点了同意，为什么工具服务还要重新查权限？"
+intro: "基于属性的访问控制 ABAC 根据主体、资源、动作和环境计算决定。把它与角色、审批记录和资源版本结合，可以限制智能体在授权范围内执行具体业务动作。"
+related: ["mcp-auth","delegation","review-gate"]
+source: "https://csrc.nist.gov/pubs/sp/800/162/upd2/final"
+further: ["OPA · 策略决策与执行","https://www.openpolicyagent.org/docs"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一名项目经办人昨天提交了报销摘要，今天转岗。主管刚批准昨天的请求，排队任务开始恢复。若执行器只看「已确认」，它会忽略经办人已经失去提交权。角色解决谁通常能做什么，具体交易还取决于对象、当前关系和时间。
+
+## 底层原理
+
+### 四类输入来自不同权威来源
+
+主体包含用户、所属企业、服务身份与有效角色。资源包含所属项目、数据级别、当前版本和状态。动作要具体到读取、生成摘要或创建复核待办。环境包含用途、时间和策略版本。属性必须来自可信目录与业务库，模型只提交需要评估的建议。
+
+把策略计算和真正的写操作分开。决策点可以返回允许、拒绝或要求补充审批，执行点只接受明确允许。返回需要审批时，可信界面展示单号、内容、目标、有效期与后果。复核者身份独立验证，提交人不能自行完成要求职责分离的复核。
+
+## 业务场景
+
+EX-17 第 3 版送往 P7 复核队列。审批记录绑定企业、发起人、工具动作、目标、版本和截止时间。审批后用户修改了单据，版本变为 4。即便复核人没变，也不能把对旧内容的确认直接沿用到新内容上。
+
+## 工程实践
+
+下面假设主体、审批和资源已经由服务端读取，同一企业、单号和动作在上层固定。先查能否执行，再判断当前这份审批是否仍适用。
+
+```ts
+const permit={requester:"U4",rev:3,by:"U8",until:120,dest:"P7"};
+function decide(user:string,granted:boolean,rev:number,now:number,dest:string){
+  if(!granted||user!==permit.requester||permit.by===user)return "deny";
+  if(now>=permit.until||rev!==permit.rev||dest!==permit.dest)return "review";
+  return "allow";
+}
+console.log([decide("U4",true,3,119,"P7"),decide("U4",true,4,119,"P7"),
+ decide("U4",false,3,119,"P7"),decide("U4",true,3,120,"P7")]);
+```
+
+<ExampleOutput topic="tool-policy" />
+
+只有第一项允许执行，过期边界使用当前时间达到截止时间即失效。示例还没有消费审批。真实写服务应原子检查资源版本、审批未使用和业务操作唯一性，再写入结果与审计事件。
+
+## 局限与取舍
+
+一次远程授权成功无法冻结外部目录。对高风险变更可使用短时决定、权限修订号和提交时再验证，评估撤权传播的剩余窗口。长任务恢复时重新取当前身份，不要将第一次查询的允许结果永久保存成通行证。
+
+## 后续演进
+
+对照[MCP 授权](/technology/mcp-auth/)区分协议权限与业务权限，再看[人工中断](/technology/review-gate/)如何持久化并消费审批。
+
+<details className="review">
+<summary><small>想一想</small><strong>工具目录已经按角色过滤，为什么还要在工具内部检查？</strong></summary>
+
+目录只是当时可见能力的快照。项目归属、权限和单据版本可能随后变化。最终写服务拥有最新业务事实，必须在产生副作用前再次判断。
+
+</details>

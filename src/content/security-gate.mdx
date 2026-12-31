@@ -1,0 +1,69 @@
+---
+id: "security-gate"
+name: "Security Regression"
+cn: "安全策略回归与发布验收"
+org: "NIST SP 800-218A"
+date: "2024-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "把安全要求翻译成每次发布都能检查的业务条件。"
+q: "正常送审一直通过，怎样确认新模型没有改变权限边界？"
+intro: "安全回归把允许、拒绝、等待和依赖不可用都建成可复验的业务案例。验收同时观察调用范围、最小字段集合、业务副作用与审计证据。"
+related: ["agent-score","llmops","canary"]
+source: "https://csrc.nist.gov/pubs/sp/800/218/a/final"
+further: ["NIST · 安全软件开发","https://csrc.nist.gov/pubs/sp/800/218/final"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+团队把摘要模型换成速度更快的版本。老测试只检查返回格式和文案质量，没有检查送审工具实际收到的字段。即使模型回答更准确，新的字段映射也可能把私人备注复制到下游。交付前要先把不能改变的业务条件写成测试。
+
+## 底层原理
+
+### 先写清不变量和观察位置
+
+例如，没有项目读取权时传给模型的字段数必须为零。未确认时不创建待办。审批版本不一致时进入等待。提交成功时内部回执与本地审计必须同时存在。为每一条约束指定观察位置，分别在模型适配器、工具代理、业务存储和审计存储读取实际结果。
+
+### 分层执行回归
+
+纯函数测试检查策略表和字段变换，运行快，适合覆盖条件组合。服务集成测试使用隔离的合成数据、真实应用角色与事务，验证访问范围和提交结果。工作流评测再用固定输入和工具替身跑多轮，比较模型建议和最终执行。发布前同时冻结代码、模板、工具契约、策略和样本版本。
+
+## 业务场景
+
+安全实验室提供 11 个开关，共有 2048 种布尔组合。将「正常送审」作为正例，再分别改变可读范围、审批、版本和目标。私人备注是否存在不应该影响合法送审结果。若所有案例都被拒绝，安全负例虽然通过，正常业务却已不可用，因此必须保留正例。
+
+## 工程实践
+
+用独立的期望表演示状态与写入的联合检查。收到等待答复时，即使界面文案正确，只要已有业务写入也要判失败。
+
+```ts
+type Case={state:string,rows:number,audit:number};
+function check(c:Case){
+ if(c.state==="queued")return c.rows===1&&c.audit>0;
+ if(c.state==="wait"||c.state==="denied")return c.rows===0;
+ return false;
+}
+console.log([check({state:"wait",rows:1,audit:1}),
+ check({state:"queued",rows:1,audit:0}),check({state:"queued",rows:1,audit:8})]);
+```
+
+<ExampleOutput topic="security-gate" />
+
+第一项是等待却写入，第二项是成功却缺少审计。第三项通过这组简化条件。完整验收还要检查事件内容、业务键、用户范围和字段集合。预期结果应由业务规则独立定义，避免照抄实现。
+
+## 局限与取舍
+
+布尔组合不能覆盖真实的并发时序、跨服务传播和沙箱运行行为。补充审批与撤权同时到达、数据库事务回滚、延迟回执等集成演练。发现确定性越权写入必须阻止发布，不能用其他任务的质量得分抵消。
+
+## 后续演进
+
+结合[Agent 轨迹评测](/technology/agent-score/)验证执行顺序，再用[灰度发布](/technology/canary/)监控真实业务分布变化。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能只靠一个模型裁判判断系统是否遵守了权限？</strong></summary>
+
+裁判通常只能看到文本，缺乏权威的授权状态和写入事实。用程序和业务存储核验确定性条件，模型裁判可以辅助评估拒绝说明是否清楚、是否便于用户继续处理。
+
+</details>
