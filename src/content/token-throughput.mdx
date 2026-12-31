@@ -1,0 +1,68 @@
+---
+id: "token-throughput"
+name: "Token Throughput"
+cn: "Token 吞吐与推理容量换算"
+org: "DistServe"
+date: "2024-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "把一轮 Agent 对话换算成两种 Token 需求。"
+q: "同样的每秒请求量，输出变长为何拖垮整个模型池？"
+intro: "同时核算请求、输入与输出预算，区分整池吞吐和单用户生成速度。"
+related: ["inference-bench","token-admission","distserve"]
+source: "https://arxiv.org/abs/2401.09670"
+further: ["推理指标","https://docs.nvidia.com/nim/benchmarking/llm/latest/metrics.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服入口维持每秒 100 张工单，模型供应商却开始限速。排查发现新版提示要求列出详细依据，输出长度翻倍。请求数没变化，每秒必须生成的 Token 已经翻倍。
+
+## 底层原理
+
+### 输入和输出分别计算
+
+预填充阶段并行处理已有上下文，解码阶段逐步生成后续 Token。输入长度主要影响预填充工作与缓存占用，输出长度同时增加解码步数和请求占用时间。模型、设备、批量和上下文分布变化时速度都会变。单用户每秒读到多少 Token 与整个模型池每秒生成多少 Token 是两个量。
+
+设每张单只调用一次模型，按分开限额的假设，输入配额除以平均输入长度，输出配额除以平均输出长度，各得到一个每秒请求上限。同时要检查可并行序列数除以平均服务时间。这里把供应商额度和硬件实测能力分开，前者是允许消耗的量，后者是能实际完成的量。
+
+## 业务场景
+
+### 从业务需求推回模型池
+
+本例每单输入 1,000、输出 100。每秒 100 张需要输入 100,000、输出 10,000 Token。假设模型池每秒允许输入 110,000、输出 9,000，前者余量充足，后者只能持续服务每秒 90 张。
+
+即使 72 个槽位每张只占 600 毫秒，槽位上限达到每秒 120 张，也不能突破输出限制。若把输入缩到 600 而输出仍是 100，瓶颈不变。若输出缩到 80，要重新检查答案是否漏掉必要依据。
+
+## 工程实践
+
+下面按实验室的教学参数计算平均上限。每个输入 Token 折合 0.1 毫秒，每个输出折合 5 毫秒，未计排队。
+
+```ts
+function rate(input:number,output:number){
+ const seconds=(input*.1+output*5)/1000;
+ return Math.min(110000/input,9000/output,72/seconds);
+}
+console.log([rate(1000,100),rate(600,100),rate(600,80)]);
+```
+
+<ExampleOutput topic="token-throughput" />
+
+第三组的理论限制提高到每秒 112.5 张。它并不保证 P95 达标。对话历史和检索片段需要逐轮计入输入，工具返回的内容也会进入下一次调用。
+
+## 局限与取舍
+
+真实限额可能使用分钟窗口、共享 Token 池、突发额度或按请求预留输出。这里按稳定速率平滑发起。测量输出吞吐时固定观察窗口，区分窗口内实际生成量与某批任务最终生成总量，不要把尚未结束的输出提前记到前一秒。
+
+## 后续演进
+
+继续看[加权准入](/technology/token-admission/)防止大请求占满资源，再比较[首字与逐词延迟](/technology/inference-bench/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>把输出上限改小一定能提高实际吞吐吗？</strong></summary>
+
+如果实际生成从未触达旧上限，解码步数可能没有变化。收益取决于调度器是否按上限预留、是否存在排队以及实际输出分布。
+
+</details>

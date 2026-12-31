@@ -1,0 +1,69 @@
+---
+id: "pg-pool"
+name: "Connection Budget"
+cn: "PostgreSQL 连接预算与事务边界"
+org: "PostgreSQL"
+date: "2021-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "每次扩容前先算所有进程要借走多少连接。"
+q: "应用扩容后，为什么数据库先连不上了？"
+intro: "按副本峰值核算连接总数，定位等待、持有和泄漏，拆开事务与推理。"
+related: ["concurrency-law","pg-explain","pg-claims"]
+source: "https://www.postgresql.org/docs/14/release-14.html"
+further: ["node-postgres 连接池","https://node-postgres.com/features/pooling"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+API 从 6 个副本扩到 18 个，每个池上限 20，后台还有 10 个执行器。即使平均连接很少，在发布、重连与积压恢复重叠时，所有进程都有可能同时申请连接。
+
+## 底层原理
+
+### 从数据库往调用方分配预算
+
+先确定可给业务的连接总量，扣除管理、迁移、监控和其他服务预留。再按最大同时运行的进程数拆分，发布时额外创建的副本也要算。一个 Pod 若启动多个 Node.js 进程，每个进程通常各自持有池。配置值是并发上限，实际池可能按需建立。
+
+获取连接、执行 SQL、在事务里等其他工作与释放连接要分开记录。连接等待长且持有时间长时，检查慢查询、等锁、网络与跨服务事务。若执行快却池长期借空，检查异常路径是否漏掉归还。借出的客户端应在 finally 中释放。
+
+## 业务场景
+
+### 先缩短持有，再讨论扩池
+
+售后助手先读手册、再推理、最后结算。一次事务把这三步全部包住时，推理的 600 毫秒也在占着数据库。更合理的边界是短事务记录版本与操作意图，释放连接进行推理，随后在另一个短事务核对状态版本再提交。跨边界后要为结果过期和重复提交设计处理逻辑。
+
+PostgreSQL 14 新增 idle_session_timeout，长期空闲连接可能被服务端关闭。连接池需要能够识别失效连接并重建。借连接超时、语句超时和事务空闲限制处理不同问题，不能只设一个总开关。
+
+## 工程实践
+
+假设数据库预算为 300，预留 60，十个后台池各分配 6 条。API 平时最多 18 个进程，发布额外增加两个。
+
+```ts
+function budget(processes:number){
+ const left=300-60-10*6;
+ const max=Math.floor(left/processes);
+ return {max,unused:left-max*processes};
+}
+console.log([budget(18),budget(20)]);
+```
+
+<ExampleOutput topic="pg-pool" />
+
+考虑滚动发布后每个 API 池最多分配 9 条。这个值是配额上限，最佳并发还需结合数据库 CPU、磁盘和锁冲突测量。过多连接会让执行时间变长。
+
+## 局限与取舍
+
+长事务固定在一个客户端上，不能用不保证同一连接的多次 pool.query 拼接事务。若中间加入代理并启用事务级复用，审查临时表、会话变量与其他会话状态的使用方式。
+
+## 后续演进
+
+对照[执行计划](/technology/pg-explain/)分析持有时间，再用[并发公式](/technology/concurrency-law/)检查优化是否释放了预期容量。
+
+<details className="review">
+<summary><small>想一想</small><strong>池等待时间上升，数据库 CPU 很低，先做什么？</strong></summary>
+
+先看连接被谁持有、是否空闲在事务中、是否等锁和是否在等外部请求。盲目扩大连接池会让更多事务同时争抢同一资源。
+
+</details>

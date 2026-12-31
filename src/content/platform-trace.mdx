@@ -51,6 +51,8 @@ console.log({total,slow,share:Math.round(100*slow.ms/total)});
 
 在[回切演练](/technology/failback-drill/)中检查恢复点、未决外部操作和写入资格。
 
+选一条慢工单，对照[关键路径分析](/technology/perf-diagnosis/)去掉父子跨度重复计算的时间。
+
 ## 局限与取舍
 
 不能把各段的 P99 直接相加当成端到端 P99，慢请求可能来自不同样本。并发分支按关键路径计算。跨机时钟漂移会扭曲差值，进程内耗时优先用单调时钟。默认不采集完整提示词、工单正文或凭据。

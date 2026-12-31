@@ -1,0 +1,71 @@
+---
+id: "arrival-rate"
+name: "Open Workload"
+cn: "开放式负载与阶梯压测"
+org: "Grafana k6"
+date: "2020-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "让请求按约定的时刻到达，保留没发出去的记录。"
+q: "服务卡顿时，压测曲线为什么反而变平？"
+intro: "对比开放与封闭负载，记录错过的迭代，设计可重复的压力实验。"
+related: ["tail-latency","perf-gate","inference-bench"]
+source: "https://github.com/grafana/k6/releases/tag/v0.27.0"
+further: ["负载模型","https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+团队开了 50 个虚拟坐席，每人拿到答复才问下一题。系统从 0.5 秒变慢到 2 秒，实验日志里的请求速率从每秒 100 次降到 25 次。真实午间客户不会一起放慢打字，这轮测试低估了高峰排队。
+
+## 底层原理
+
+### 到达计划是否依赖上一次完成
+
+封闭模型固定并发用户数，适合模拟需要等待上一步的会话。开放模型独立安排请求到达时刻，适合订单事件或大量不相关的客户。k6 的到达率执行器把迭代计划与完成时间分离。一个迭代可以包含多次请求，设定每秒迭代数时必须说明业务单位。
+
+如果系统卡顿时发压端也停止安排新样本，本来该排在后面的请求就没有进入延迟统计，这种偏差常称为协调遗漏。记录计划、实际启动、完成和未启动四种数量。若发生器已落后，单独统计启动偏差，不能把它全归给服务。
+
+## 业务场景
+
+### 一份可以复跑的实验协议
+
+先固定数据版本、问题长短比例、租户分布、模型配置和输出上限。预热到连接数和缓存命中稳定后，按每秒 40、80、100、120 逐级增加。每档保持足够时间观察排队趋势，回落到 40 验证恢复。冷启、瞬时突发与长时间运行另做实验，避免混在同一组分位里。
+
+预先约定停止条件，例如连续窗口拒绝超标或等待数持续增长。记录发压进程自身的事件循环延迟。不要在共享生产租户上直接试探极限。
+
+## 工程实践
+
+用一个虚拟坐席和相同的处理时间序列，比较两种时钟。开放计划每 100 毫秒来一次，后台只有一个处理槽。
+
+```ts
+const service=[100,500,100,100,100];
+let free=0;
+const samples=service.map((ms,i)=>{
+ const planned=i*100,started=Math.max(planned,free);
+ free=started+ms;
+ return [planned,started,free-planned];
+});
+console.log(samples);
+```
+
+<ExampleOutput topic="arrival-rate" />
+
+每行依次为计划到达、真正开始和客户等待的总时长。第二次执行卡住使后面三张也各等了 500 毫秒。只测执行段会把最后三张都报成 100 毫秒。
+
+## 局限与取舍
+
+网页实验用确定性虚拟时钟，不会测到网络、垃圾回收和负载机饱和。本地练习另外用真实计时器统计计划偏差。真实系统还需准备足够多的独立样本，重复多轮并报告波动范围。
+
+## 后续演进
+
+在[性能实验室](/performance/)查看逐档曲线，再去[尾延迟](/technology/tail-latency/)核对被遗漏的慢样本。
+
+<details className="review">
+<summary><small>想一想</small><strong>发压端只启动了计划任务的八成，服务却全部成功，能判定达标吗？</strong></summary>
+
+只能说明已经发出的那部分表现良好。需要报告计划缺口，定位负载机资源与并发限制，能够稳定产生目标负载后再评价服务。
+
+</details>

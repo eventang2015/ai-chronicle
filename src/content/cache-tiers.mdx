@@ -1,0 +1,69 @@
+---
+id: "cache-tiers"
+name: "Cache Hierarchy"
+cn: "进程缓存、Redis 与数据库"
+org: "Amazon Builders’ Library"
+date: "2019-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "分别计算每一层真正拦住了多少请求。"
+q: "两层缓存都说命中率很高，数据库为什么还会被打满？"
+intro: "按条件命中计算回源压力，分别设计缓存键、容量和故障降级。"
+related: ["single-flight","cache-invalidation","prompt-cache"]
+source: "https://aws.amazon.com/builders-library/caching-challenges-and-strategies/"
+further: ["缓存策略","https://aws.amazon.com/caching/best-practices/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服请求常常需要同一份退换货政策。所有请求都查 PostgreSQL 会重复读取相同文档，全部放到每个进程又会让内存和失效成本随副本数增长。常用折中是在进程留少量热点，在 Redis 放共享副本，在数据库保留权威数据。
+
+## 底层原理
+
+### 命中率的分母要逐层缩小
+
+进程内缓存为 L1，就近读取，无需网络。共享缓存为 L2，只有 L1 未命中的请求才会到达。缓存旁路模式下，调用方先查 L1，再查 L2，两者都没有才读数据库并回填。给 L1 设内存预算和淘汰策略，防止大量冷数据把进程挤到频繁回收。
+
+若 L1 命中 40%，L2 在剩余请求中命中 50%，总未命中率是 0.6 乘 0.5，即 30%。要分别记录每层访问量、命中、失效、回源等待和对象大小。按请求计的高命中率可能只覆盖便宜的小对象，对大文档流量帮助有限。
+
+## 业务场景
+
+### 为什么发布时容易雪崩
+
+每秒 100 张工单，平时数据库接收 30 次查询。若同时重启全部进程，L1 消失，L2 仍维持五成命中时回源升到 50 次。若再遇到 Redis 超时并全部旁路，最多可能到 100 次。四条连接每次占 80 毫秒，理想上限仅 50 次。
+
+允许旧版本短暂展示的内容可先返回并异步刷新。实时资格、余额和发券状态则需要明确的新鲜度保证。缓存键至少包括租户、资源、知识版本和可见范围。命中并不免除当前主体的授权检查。
+
+## 工程实践
+
+用一千次查询核对访问漏斗。百分比参数以小数表示。
+
+```ts
+function visits(total:number,h1:number,h2:number){
+ const local=total*h1;
+ const shared=(total-local)*h2;
+ return {local,shared,source:total-local-shared};
+}
+console.log([visits(1000,.4,.5),visits(1000,0,.5),visits(1000,0,0)]);
+```
+
+<ExampleOutput topic="cache-tiers" />
+
+正常只有 300 次回源，冷启动变为 500，两层都失效时达到 1,000。手册片段命中后仍要执行模型推理，所以并不会自动节省同等比例的生成费用。
+
+## 局限与取舍
+
+缓存失效与依赖故障可能同时发生。在数据库前设置并发上限和降级路径，按热点分批预热。不存在的对象可以短时负缓存，但要区分确实不存在、暂时查不到和没有权限。
+
+## 后续演进
+
+遇到单个热点到期，看[同键合并](/technology/single-flight/)。管理员更新政策时看[失效竞态](/technology/cache-invalidation/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么给所有键统一设置五分钟有效期会制造周期性尖峰？</strong></summary>
+
+批量加载的键可能一起到期。对允许浮动的过期时间加入有界随机偏移，同时限制后台刷新并发，避免预热本身占满回源资源。
+
+</details>

@@ -1,0 +1,76 @@
+---
+id: "single-flight"
+name: "Request Coalescing"
+cn: "缓存击穿与同键请求合并"
+org: "Meta · NSDI"
+date: "2013-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "让同一份资料的并发读取共享一次回源。"
+q: "热门手册过期，怎样避免几百次相同回源？"
+intro: "用共享 Promise 合并并发读，处理失败清理、超时与老请求迟到。"
+related: ["cache-tiers","cache-invalidation","bulkhead"]
+source: "https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala"
+further: ["Singleflight 语义","https://pkg.go.dev/golang.org/x/sync/singleflight"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+午间促销开始时，门店 A 的热门手册刚好到期。第一条查询还在数据库运行，另外 199 个请求也都发现缓存为空。最终每个请求写回了同样的内容。即使日均命中很高，一次热点失效也能阻塞普通工单。
+
+## 底层原理
+
+### 从共享结果变成共享在途工作
+
+同键合并也叫 Singleflight。第一位请求者登记一个尚未完成的 Promise，后来的请求者复用它。完成缓存负责已经拿到的数据，在途表只负责这一次加载。失败时要通知所有等待者并移除条目，下一次请求才有机会重新加载。
+
+先生成包含租户、资源版本和可见范围的完整键，再进入合并器。加载函数应由服务端控制，不能让一次较宽权限的查询意外服务更窄的请求。先检查权限，只合并确实可以共享的内容。
+
+## 业务场景
+
+### 处理超时和清理
+
+坐席甲等 100 毫秒后离开，乙愿意等 500 毫秒。不要把甲的取消信号直接传给共享查询。每位调用者可以停止自己的等待，底层操作使用独立的总体期限。若实现允许提前移除超时条目再启动新加载，旧加载结束时要检查它是否仍拥有当前槽位。
+
+同一进程的合并表无法协调多副本。八个进程同时冷启，可能依然产生八次回源。是否需要跨进程协调，要比较本来的重复成本与新增锁服务的故障风险。
+
+## 工程实践
+
+用微任务启动加载器，确保同步抛错也进入清理路径。立即比较返回对象，完整异步结果见[本地练习](/performance/#source)。
+
+```ts
+const pending=new Map<string,Promise<string>>();
+function load(key:string,read:()=>Promise<string>){
+ const old=pending.get(key);
+ if(old)return old;
+ const task:Promise<string>=Promise.resolve().then(read).finally(()=>{
+  if(pending.get(key)===task)pending.delete(key);
+ });
+ pending.set(key,task);
+ return task;
+}
+const read=async()=>"policy";
+const a=load("A:7",read);
+console.log([a===load("A:7",read),a===load("B:7",read),pending.size]);
+```
+
+<ExampleOutput topic="single-flight" />
+
+同租户同版本共享一个 Promise，不同租户保留独立加载。finally 只移除自己创建的条目。结果需要按业务规则另行写入缓存。
+
+## 局限与取舍
+
+如果请求键全不相同，合并器不会减少并发。限制不同键的数量和总等待人数。共享加载失败后大量等待者可能同时重试，退避和短暂失败保护仍有必要。
+
+## 后续演进
+
+到[缓存失效](/technology/cache-invalidation/)处理旧加载回写，再到[背压](/technology/async-backpressure/)限制总量。
+
+<details className="review">
+<summary><small>想一想</small><strong>共用一个 Promise 后，为什么还要限制等待者数量？</strong></summary>
+
+每位等待者仍有连接、定时器、闭包和响应缓冲区。慢键可以积累大量等待者，成功的一瞬间还可能同时触发大量序列化。
+
+</details>

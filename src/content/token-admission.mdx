@@ -1,0 +1,74 @@
+---
+id: "token-admission"
+name: "Weighted Admission"
+cn: "推理并发控制与加权准入"
+org: "PagedAttention"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "同时为请求数量和上下文占用设上限。"
+q: "明明还有空闲请求槽，为什么长上下文必须排队？"
+intro: "联合限制并发序列和在途 Token，避免超额承诺，处理流式取消。"
+related: ["kv-cache","fair-scheduler","batch-latency"]
+source: "https://arxiv.org/abs/2309.06180"
+further: ["推理引擎调优","https://docs.vllm.ai/en/stable/configuration/optimization/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一套助手既要回答几句话的退货咨询，也要处理上万 Token 的合同。把两者都记为一个并发请求，可能在请求数尚未到上限时就耗尽上下文缓存。
+
+## 底层原理
+
+### 三种资源各自何时归还
+
+并发槽代表同时服务的序列数。在途 Token 预算近似表示当前上下文占用，输入加预留输出可以作为保守估计。速率额度则限制某段时间能消耗多少计算或供应商配额。请求结束后可以释放槽位和内存，已经生成的 Token 依然产生费用，速率额度按其窗口规则补充。
+
+分页式 KV 缓存会按块分配，实际显存还取决于块大小、层数、精度和前缀共享。把预留的逻辑 Token 直接当成实际显存会产生误差。网关可用保守预算进行粗筛，引擎仍需根据实际分配情况调度。
+
+## 业务场景
+
+### 一张长单的准入过程
+
+假设只允许两条并发序列，逻辑预算为 4,096 Token。第一张预留 3,000，第二张要 1,500，虽然有槽位也得暂缓。此时一张 800 的短单可以通过。若一直让小请求插队，长单会饥饿，需要按租户分组、设置最长等待和保留长单机会。
+
+当用户断开流式连接时，先把取消传给模型，确认下游停止或完成后再释放相应资源。网关断开不等于底层立即释放 KV 缓存。
+
+## 工程实践
+
+使用 Map 保存每次尝试的预留。示例限定在一个进程，检查与登记之间没有异步等待。
+
+```ts
+const held=new Map<string,number>();
+function admit(id:string,tokens:number){
+ if(!Number.isSafeInteger(tokens)||tokens<1||tokens>4096)return "invalid";
+ if(held.has(id))return held.get(id)===tokens?"existing":"conflict";
+ const used=[...held.values()].reduce((a,b)=>a+b,0);
+ if(held.size>=2||used+tokens>4096)return "wait";
+ held.set(id,tokens);return "start";
+}
+const a=[admit("A",3000),admit("B",1500),admit("C",800)];
+held.delete("A");
+console.log([...a,admit("B",1500)]);
+```
+
+<ExampleOutput topic="token-admission" />
+
+删除 A 表示收到真实结束信号。相同尝试重复释放不会额外增加预算。多副本必须让共享额度的检查与扣减原子执行，或者把总额预先划为有边界的子配额。
+
+## 局限与取舍
+
+按最大输出预留过于保守时可以逐段增加额度，但要提前定义续租失败时的截断、续写或回退语义。监控等待原因，分别统计槽位、缓存、配额和截止时间。
+
+## 后续演进
+
+进入[连续批处理](/technology/batch-latency/)了解引擎如何调度已准入序列。
+
+<details className="review">
+<summary><small>想一想</small><strong>请求号相同，为什么还需要一次独立的尝试号？</strong></summary>
+
+同一业务请求可能在故障时产生两个短暂重叠的实际调用。内存和并发需要分别核算，用户结算仍按业务操作去重。
+
+</details>

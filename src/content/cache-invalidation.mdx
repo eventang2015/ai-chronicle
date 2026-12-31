@@ -1,0 +1,70 @@
+---
+id: "cache-invalidation"
+name: "Client Tracking"
+cn: "多级缓存一致性与失效竞态"
+org: "Redis"
+date: "2020-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "把晚到的旧数据留在旧版本里。"
+q: "管理员发布新版后，旧手册为什么又被写回缓存？"
+intro: "利用版本隔离、失效通知与重连策略保护读路径，区分展示数据和实时权限。"
+related: ["cache-tiers","release-bundle","retrieval-acl"]
+source: "https://redis.io/blog/diving-into-redis-6/"
+further: ["客户端缓存","https://redis.io/docs/latest/develop/reference/client-side-caching/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+读请求甲发现缓存未命中，在数据库里读到第 7 版。管理员随后提交第 8 版并删掉缓存。甲的旧查询此时才完成，把第 7 版重新写进空键。顺序上每一步都成功，客户却在更新之后看到了旧政策。
+
+## 底层原理
+
+### 让旧写入不能覆盖新版本
+
+把数据键从「租户加手册」改成「租户加手册加版本」，活动版本指针单独维护。读取先解析权威版本，再取对应内容。旧请求回填到自己的版本键，新请求只读新键。若要维护可变的最新值，需要在实际写入端原子地比较已知版本，不能先查一遍再无条件写。
+
+数据库提交和缓存失效是两次操作。用发件箱在同一事务记录版本事件，消费者收到后推进版本水位。通知可能重复或乱序，事件只能推进，不能让指针倒退。若允许回滚内容，也应发布一个更高的新版本来表示回滚操作。
+
+## 业务场景
+
+Redis 客户端跟踪可以向连接上的本地缓存发送失效信息。断线期间可能错过通知，重连后清理受影响的本地条目或重建版本。还要考虑失效先到、慢查询后到的情况，维护本地代次并在填充时复核。
+
+对刚完成政策修改的管理员，可以携带最低可见版本，发现缓存指针落后就回源。一般读者可按合同接受短暂陈旧。权限已撤销时，不能继续使用缓存的旧授权决定。
+
+## 工程实践
+
+模拟接到新版本后旧数据才返回。最低允许版本和内容使用不同字段，失效时保留水位。
+
+```ts
+let floor=7;
+const docs=new Map<number,string>();
+function invalidate(v:number){floor=Math.max(floor,v)}
+function fill(v:number,text:string){
+ if(v<floor)return false;
+ docs.set(v,text);return true;
+}
+invalidate(8);invalidate(7);
+console.log([fill(7,"old"),fill(8,"new"),floor,docs.get(floor)]);
+```
+
+<ExampleOutput topic="cache-invalidation" />
+
+即使重复收到第 7 版失效消息，水位仍为 8。这里的同步函数只表达单进程规则，跨进程更新要在共享存储内用条件更新或等效原子操作。
+
+## 局限与取舍
+
+版本不可变会增加历史数据量。清理时要检查排队中的旧运行是否仍引用历史版本。仅靠过期时间无法保证写后立刻可读，也无法证明缓存内容仍获授权。
+
+## 后续演进
+
+结合[发布快照](/technology/release-bundle/)区分锁定版本与最新版本，再去[检索权限](/technology/retrieval-acl/)检查交付前授权。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么删掉缓存的同时也删掉版本水位会有风险？</strong></summary>
+
+旧请求随后发现一个全空位置，可能再次成为最新值。保留独立水位或读取权威指针，才能验证迟到的数据。
+
+</details>

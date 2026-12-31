@@ -1,0 +1,66 @@
+---
+id: "perf-diagnosis"
+name: "Critical Path"
+cn: "性能瓶颈与关键路径"
+org: "Google Dapper"
+date: "2010-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "先找决定完成时刻的那条路径。"
+q: "一张工单等了两秒，先优化哪一段？"
+intro: "用同一运行的跨度拆开排队、执行与重叠时间，再通过对照实验验证瓶颈。"
+related: ["trace-context","platform-trace","node-profile"]
+source: "https://research.google/pubs/dapper-a-large-scale-distributed-systems-tracing-infrastructure/"
+further: ["链路与跨度","https://opentelemetry.io/docs/concepts/signals/traces/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一次答复耗时 1,350 毫秒，追踪页里每个子调用的时间加起来却有 1,600 毫秒。有人准备先把最频繁的订单查询迁到缓存。若它早已完成，而模型还在等更慢的手册检索，改完入口耗时也可能完全不变。
+
+## 底层原理
+
+### 从跨度还原依赖关系
+
+Dapper 用跨度描述分布式请求的一段工作，父子关系表示调用归属。要找关键路径，还要标出真正的依赖与汇合点。父跨度常常已经包含子跨度，重叠区间要取并集，不能重复累计。客户端跨度与服务端跨度也可能描述同一次调用。
+
+针对一次模型请求，单独记录排队进入、获得许可、发出、首个有效内容、末尾和落库。数据库侧拆成等池、等锁、查询和映射。耗时优先使用同一进程单调时钟，跨节点时间线先核对时钟误差。按租户等级和输入长度分组，避免把业务结构变化误判成版本回退。
+
+## 业务场景
+
+鉴权 50 毫秒后并行查订单和手册，分别花 250、400。汇合后等待推理 300，再生成 600。订单查询即便优化到 20，整条链仍是 1,350。把手册压到 100，订单就接替它成为瓶颈，最多省下 150。
+
+为验证判断，可在固定输入的回放环境中替换一个依赖，保留同一并发与其他延迟。若收益与预计不符，查找隐藏的串行化、连接池竞争或被忽略的重试。
+
+## 工程实践
+
+下面对同一张单分别替换查询阶段，单位毫秒。
+
+```ts
+function latency(order:number,manual:number,wait:number){
+ return 50+Math.max(order,manual)+wait+600;
+}
+console.log([latency(250,400,300),latency(20,400,300),
+ latency(250,100,300),latency(250,400,50)]);
+```
+
+<ExampleOutput topic="perf-diagnosis" />
+
+第四组从等待环节省下 250 毫秒，但要解释为什么会等。若配额用尽，单纯缩小队列可能只是提前拒绝。对比时保留同一批请求的终态。
+
+## 局限与取舍
+
+单条追踪能解释个例，无法证明总体改善。把最慢一组和随机一组对照，关联资源饱和与吞吐趋势。只采慢请求会夸大尾部占比，保留总体指标与取样率。不要把工单正文和私密提示写入标签。
+
+## 后续演进
+
+如果空白时间集中在数据库返回之后，到[事件循环](/technology/node-profile/)检查进程内排队。若主要在借连接前，检查[连接池](/technology/pg-pool/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>一个不在关键路径上的热点还值得优化吗？</strong></summary>
+
+它可能消耗大量 CPU 或数据库时间，挤占其他请求。降低总资源消耗能改善高负载下的排队，但应分别报告单次关键路径和整体吞吐收益。
+
+</details>

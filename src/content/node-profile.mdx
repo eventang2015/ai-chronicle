@@ -1,0 +1,78 @@
+---
+id: "node-profile"
+name: "Event Loop Utilization"
+cn: "Node.js 事件循环与 CPU 分析"
+org: "Node.js"
+date: "2020-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "区分事件循环忙、计算忙和等待回调。"
+q: "数据库只花 8 毫秒，Node.js 为什么过了半秒才响应？"
+intro: "关联事件循环延迟、活跃时间、CPU 样本与垃圾回收，识别同步热点。"
+related: ["async-backpressure","perf-diagnosis","pg-pool"]
+source: "https://nodejs.org/en/blog/release/v14.10.0"
+further: ["性能测量 API","https://nodejs.org/api/perf_hooks.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+工单查询日志显示 SQL 仅用 8 毫秒，Node.js 接口却在大手册导入时整体变慢。一段同步 JSON 解析和排序占住了主线程，数据库即使已经返回，等待恢复的回调也要排队。
+
+## 底层原理
+
+### 同时观察延迟和活跃比例
+
+事件循环负责调度 JavaScript 回调。给一个同步计算函数加 async，只会改变返回形态。它在第一个真正让出执行权的等待点前仍会连续运行。长链微任务也可能推迟定时器和其他 I/O 回调。
+
+Node.js 的 performance.eventLoopUtilization 可以求两个采样点之间的活跃比例，简称 ELU。它度量事件循环在等待事件以外花了多少时间。monitorEventLoopDelay 用定时器观察调度延迟，读到的直方图以纳秒计。用纳秒除以一百万再与毫秒级接口指标对照。
+
+```js
+import { monitorEventLoopDelay, performance } from "node:perf_hooks";
+const h = monitorEventLoopDelay({ resolution: 10 });
+h.enable();
+let before = performance.eventLoopUtilization();
+setInterval(() => {
+  const now = performance.eventLoopUtilization();
+  const delta = performance.eventLoopUtilization(now, before);
+  console.log(delta.utilization, h.percentile(99) / 1e6);
+  before = now;
+  h.reset();
+}, 10000).unref();
+```
+
+## 业务场景
+
+ELU 高、延迟高且单核繁忙时，对同一窗口采样 CPU 栈，检查解析、排序、正则和对象复制。ELU 高但 CPU 低时，排查同步等待或系统调度。若两者都低而入口仍慢，检查下游连接等待。延迟尖峰与堆增长同步时，再对照垃圾回收时间。
+
+## 工程实践
+
+用两组累计读数计算区间变化。活跃和空闲均用毫秒，延迟以纳秒传入。
+
+```ts
+function interval(a:number[],b:number[],delay:number){
+ const busy=b[0]-a[0],idle=b[1]-a[1];
+ return {elu:busy/(busy+idle),delayMs:delay/1e6};
+}
+console.log(interval([800,200],[1250,250],42000000));
+```
+
+<ExampleOutput topic="node-profile" />
+
+这个区间活跃 450 毫秒，空闲 50，延迟为 42 毫秒。只看进程启动以来的平均值，会把刚发生的阻塞摊薄。采样分辨率也会影响空载读数。
+
+## 局限与取舍
+
+大计算可分块并定期让出执行权，或者转到有界 Worker 线程池。先计算序列化、复制和队列开销，普通异步 I/O 不必按请求创建线程。用相同负载复测慢请求、吞吐和内存。
+
+## 后续演进
+
+到[异步背压](/technology/async-backpressure/)限制排队规模，或运行[本地压力练习](/performance/#source)观察计划启动偏差。
+
+<details className="review">
+<summary><small>想一想</small><strong>定时器回调晚到了 200 毫秒，能否断定发生了 200 毫秒的垃圾回收？</strong></summary>
+
+不能。同步业务、长微任务队列和宿主机调度都能推迟回调。要结合回收事件、CPU 样本和相邻请求确认原因。
+
+</details>

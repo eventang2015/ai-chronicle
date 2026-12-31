@@ -1,0 +1,126 @@
+---
+import Layout from "../components/Layout.astro";
+import { PerformanceLab } from "../components/PerformanceLab";
+import { Code } from "astro:components";
+import demo from "../../examples/performance/demo.ts?raw";
+import plans from "../../examples/performance/plans.mjs?raw";
+import fixture from "../../examples/performance/fixture.sql?raw";
+import engine from "../performance.ts?raw";
+---
+
+<Layout
+  title="高并发性能实验室"
+  desc="为客服 Agent 逐档模拟缓存、数据库与推理队列。对比按时完成量、尾延迟和每千张工单成本。"
+  page="lab"
+>
+  <section class="wrap inner hp">
+    <div class="eyebrow">AGENT PERFORMANCE　/　LOAD LAB</div>
+    <h1>高并发性能实验室</h1>
+    <p>
+      午间客服每秒收到 100 张工单。每张先查手册，再生成一次答复。模拟 10
+      秒到达的请求，看看有多少能在 800 毫秒内完成。
+    </p>
+    <nav class="hp-links" aria-label="性能实验导航">
+      <a href="/paths/#performance">学习路线 ↗</a>
+      <a href="#compare">基线对照 ↓</a>
+      <a href="#guide">实验指南 ↓</a>
+      <a href="#source">本地实测 ↓</a>
+    </nav>
+    <PerformanceLab client:load />
+    <article>
+      <h2 id="guide">一次只改一个条件</h2>
+      <ol>
+        <li>
+          <strong>先找瓶颈。</strong>选择「午间高峰」，把数据库连接从 4 调到
+          12。每秒需要 10,000 个输出 Token，配额只有
+          9,000。连接再多也无法提高输出配额。把到达速率从 100 调到
+          90，观察按时完成量。
+        </li>
+        <li>
+          <strong>隔离缓存影响。</strong>
+          选择「缓存冷启」，两层都不命中。每次回源占用连接 80 毫秒，4
+          条连接每秒最多处理 50 张。逐步提高 Redis
+          命中率，观察最低上限何时转移到模型。
+        </li>
+        <li>
+          <strong>核对并发。</strong>选择「并发受限」。每个请求占一个槽位 600
+          毫秒，24 个槽位每秒约能完成 40
+          张。记录这组基线，增大并发后对照数据库拒绝与推理拒绝。
+        </li>
+        <li>
+          <strong>核对成本。</strong>重置参数，先只将输入降到 600，再将输出降到
+          80。与「精简上下文」预设核对。缩短输出会改变业务质量，需要单独抽检退货期限和例外条款。没有按时样本时，单位成本显示为横线。
+        </li>
+      </ol>
+      <h2>读懂曲线与计费</h2>
+      <p>
+        每个横轴点独立发起十秒的均匀负载，纵轴为该批最终完成和其中按时的工单数，范围
+        0 到 1,800
+        张。切换速率不会继承上一档积压。时钟从计划到达算到完整答复，最晚到达的请求允许在十秒后完成。完成数量除以十不能直接当作稳定吞吐。
+      </p>
+      <p>
+        进程命中耗时 1 毫秒。其余请求查 Redis，累计 5 毫秒。Redis
+        命中比例只针对这一层收到的读请求。未命中再借数据库连接。模拟器按比例均匀分配缓存结果，并按资料真正就绪的时间排入推理队列。数据库和推理各自最多等
+        250 毫秒，预计超出就拒绝，不占用后续槽位。
+      </p>
+      <p>
+        假设输入每 Token 占 0.1 毫秒，输出每 Token 占 5 毫秒。每秒允许 110,000
+        个输入、9,000 个输出
+        Token。模拟器把两者换算为相邻请求最短启动间隔，再与最早空闲槽位取较晚者。模型服务时间和配额均为教学假设，未模拟真实批处理、突发额度或重试。
+      </p>
+      <p>
+        分位数对已完成样本按最近秩计算。每百万输入收 2 点，输出收 8
+        点。迟到同样计费，拒绝发生在模型执行前。总模型费除以按时张数再乘一千，得到每千张按时成本。查看
+        <a href="/technology/perf-gate/">发布门槛</a>
+        了解如何把质量与基础设施费用加入评估。
+      </p>
+      <h2 id="source">本地实测与源码</h2>
+      <p>
+        使用 Node.js 26
+        在仓库根目录执行。网页只做虚拟时钟推演，终端额外用真实定时器模拟耗时 30
+        毫秒的异步工作，限制并发为 4，按每秒 50、100、200
+        三档各发起一秒。没有网络请求或模型调用。
+      </p>
+      <Code lang="bash" code="npm run demo:performance" />
+      <details>
+        <summary>performance.ts · 时钟、排队、Token 与费用</summary>
+        <Code lang="ts" code={engine} />
+      </details>
+      <details>
+        <summary>demo.ts · 同键合并与本地阶梯压测</summary>
+        <Code lang="ts" code={demo} />
+      </details>
+      <p>
+        可选数据库练习复用平台示例的 PGlite
+        依赖。下面第一条命令适合新克隆的仓库，已安装该示例依赖时直接运行第二条。
+      </p>
+      <Code
+        lang="bash"
+        code={
+          "npm ci --prefix examples/platform\nnode examples/performance/plans.mjs"
+        }
+      />
+      <p>
+        在 40,000 行合成数据上比较三份执行计划。先检查返回的 20 行是否一致，再看
+        Limit 下方节点的实际行数和 Heap Fetches。本地练习中，复合索引配合 OFFSET
+        时扫描节点返回 15,020 行，改用游标后只返回 20 行。两次都是 Index Only
+        Scan，但仍有回表，实际数量随可见性和执行计划变化。脚本用偏移查询重建上一页游标，只为对照实验。连续翻页可直接使用上一页末行。
+      </p>
+      <details>
+        <summary>fixture.sql · 两个租户的练习数据</summary>
+        <Code lang="sql" code={fixture} />
+      </details>
+      <details>
+        <summary>plans.mjs · 深分页与游标扫描对照</summary>
+        <Code lang="js" code={plans} />
+      </details>
+      <p>
+        完整运行说明和测量边界见
+        <a href="https://github.com/eventang2015/ai-chronicle/tree/main/examples/performance">
+          GitHub 性能练习 ↗
+        </a>
+        。
+      </p>
+    </article>
+  </section>
+</Layout>

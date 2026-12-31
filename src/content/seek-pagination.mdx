@@ -1,0 +1,75 @@
+---
+id: "seek-pagination"
+name: "Keyset Pagination"
+cn: "复合索引、游标分页与批量读取"
+org: "PostgreSQL"
+date: "2018-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "让数据库从上一页的最后一条继续读。"
+q: "工单越翻越慢，同一条记录还会出现两次？"
+intro: "让查询顺序匹配复合索引，处理时间相同、并发插入与逐行回查。"
+related: ["pg-explain","knowledge-service","pg-pool"]
+source: "https://www.postgresql.org/docs/11/release-11.html"
+further: ["分页查询","https://www.postgresql.org/docs/current/queries-limit.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服后台按时间倒序展示工单，每页 20 条。翻到很深的位置时，数据库先跳过大量行。两次翻页之间又有新工单插入，前一页最后一条在下一页重复出现。
+
+## 底层原理
+
+### 用稳定顺序替代位置偏移
+
+OFFSET 需要计算并跳过前面的结果。游标分页记住上一页最后一个排序元组，下一页查询严格在它之后的记录。时间戳可能重复，使用不可为空的时间与唯一编号共同排序。两个字段均为降序时，下一页使用小于比较。混合排序方向需要分别写比较条件。
+
+索引先放租户和状态两个等值条件，再放排序列，便于从对应范围直接定位。PostgreSQL 11 引入的 INCLUDE 可把少量展示列作为附加数据存到索引里，但能否避免回表仍取决于可见性等条件。
+
+```sql
+CREATE INDEX ticket_feed ON tickets
+  (tenant, state, created_at DESC, id DESC) INCLUDE (title);
+
+SELECT id, created_at, title FROM tickets
+WHERE tenant = $1 AND state = 'done'
+  AND (created_at, id) < ($2, $3)
+ORDER BY created_at DESC, id DESC LIMIT 20;
+```
+
+## 业务场景
+
+第一页不带游标条件。后续请求仍从认证上下文取租户，检查游标与过滤条件、排序版本是否匹配。要展示每张单的最新工具结果，可以按本页编号批量查询后映射回原顺序。逐条查询会把一次列表读取放大成一加二十次数据库往返。
+
+如果业务要求导出严格一致的历史快照，单靠游标还不够。排序字段被修改或工单状态变更，集合成员会发生变化。可在独立导出流程中使用稳定快照或物化编号集合。
+
+## 工程实践
+
+下例用整数代替时间，展示相同时间与新记录插入的情况。
+
+```ts
+const rows=[[12,9],[10,8],[10,7],[10,6],[9,5]];
+const [t,id]=[10,8];
+const next=rows.filter(([time,key])=>time<t||time===t&&key<id);
+console.log(next.slice(0,2).map(r=>r[1]));
+```
+
+<ExampleOutput topic="seek-pagination" />
+
+正确结果为 7 和 6。只比较时间会直接越过这两条。若客户端无法保留数据库时间戳的全部精度，应传递无损时间表示或使用精度可控的排序键。
+
+## 局限与取舍
+
+索引增加更新和存储成本。不要把完整提示、文档正文等宽字段放进覆盖索引。游标适合连续向下翻页。随机跳到指定页数时，可另设查找锚点或限制深翻。
+
+## 后续演进
+
+在[执行计划](/technology/pg-explain/)里查看实际扫描量，再对照[连接池](/technology/pg-pool/)的借用时间。
+
+<details className="review">
+<summary><small>想一想</small><strong>把查询改成一次大 JOIN 就一定能解决逐条回查吗？</strong></summary>
+
+一对多关联可能先放大主表行数，导致分页条数和排序失真。先确定工单页，再按需要关联或聚合，并比较传输量。
+
+</details>

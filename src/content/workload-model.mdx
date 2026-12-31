@@ -1,0 +1,67 @@
+---
+id: "workload-model"
+name: "Workload Model"
+cn: "高峰流量与容量规划"
+org: "Google SRE"
+date: "2016-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "先把每天的工单数换成各层的峰值需求。"
+q: "每秒 100 张工单，会产生多少次下游请求？"
+intro: "用业务比例、调用放大与失区余量建立分层容量表。"
+related: ["concurrency-law","capacity-drain","token-throughput"]
+source: "https://sre.google/sre-book/handling-overload/"
+further: ["过载与级联故障","https://sre.google/sre-book/addressing-cascading-failures/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服助手上线前，业务给出每天八十六万张咨询。平摊只有每秒十张左右，午间一分钟却来了六千张。若只用日均数申请资源，刚到午饭时间就会积压。团队首先需要一张从用户意图换算到各层消耗的表。
+
+## 底层原理
+
+### 先统一计数单位
+
+一位客户问一次退货是一个业务意图。客户端可能重发两次，Agent 可能先查订单、再搜手册、最后生成答复。入口请求、成功去重的工单、工具调用、模型尝试和计费 Token 分属不同计数器。只统计 HTTP 200 还会把异步受理和真正解决混在一起。
+
+按租户、业务类型和时段切分流量。对每类业务，峰值到达率乘以访问某资源的平均次数，再跨类别求和。用于规划的是同一时间段的联合负载。把每个租户在不同日期的最大值相加会高估，加权平均又可能掩盖促销期间所有门店一起增长。
+
+## 业务场景
+
+假设每秒 100 张工单，其中 80 张只调一次模型，20 张需要三轮。每百次逻辑推理额外重试 5 次，实际模型尝试就达到每秒 147 次。若复杂单的上下文还更长，按每张一次平均输入计算会继续低估。
+
+对每个依赖列出实测可持续吞吐、合同配额、可接受延迟和失去一个可用区后的剩余容量，取最紧的约束。下面假设每台能稳定执行 30 次尝试，规划时只用到七成。额外要求失去一台仍能承担峰值。
+
+## 工程实践
+
+按业务结构反推副本数，先算负载再取整。七成是本例用于演算的假设。
+
+```ts
+const types=[{rate:80,rounds:1},{rate:20,rounds:3}];
+const calls=types.reduce((sum,x)=>sum+x.rate*x.rounds,0);
+const attempts=calls*105/100;
+const perReplica=30*0.7;
+const replicas=Math.ceil(attempts/perReplica)+1;
+console.log({calls,attempts,replicas});
+```
+
+<ExampleOutput topic="workload-model" />
+
+正常需要七台可用副本，规划八台才覆盖一次单机损失。若供应商总配额只有每秒 120 次，增加副本无法补上差额。此时要缩减非必要轮次、申请额度或分离异步任务。
+
+## 局限与取舍
+
+峰值一分钟里还可能有更短的尖峰。至少保留秒级到达曲线、长输入比例、重试来源与冷热缓存状态。实测单机能力时同时约束正确率和响应时间，避免用大量快速拒绝换取漂亮吞吐。
+
+## 后续演进
+
+接着用[平均并发](/technology/concurrency-law/)算在途资源，再用[开放式压测](/technology/arrival-rate/)核验估算。实验室固定每单一次生成，便于单独观察资源上限。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么要同时记录每秒请求数和每秒任务数？</strong></summary>
+
+请求可因重发增加，任务可因去重维持不变。前者影响入口处理能力，后者决定实际交付，两者的差值还能帮助发现超时重试放大。
+
+</details>

@@ -1,0 +1,69 @@
+---
+id: "async-backpressure"
+name: "Load Shedding"
+cn: "异步处理、有界队列与背压"
+org: "Amazon Builders’ Library"
+date: "2019-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "让调用方知道系统何时无法再接单。"
+q: "把请求全改成异步，为什么内存和超时一起涨？"
+intro: "限制在途和等待项，区分 HTTP 受理、持久任务与流式响应的压力信号。"
+related: ["call-deadlines","fair-scheduler","token-admission"]
+source: "https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/"
+further: ["Node.js 流背压","https://nodejs.org/en/learn/modules/backpressuring-in-streams"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+批量摘要功能一次导入五万行。代码对每行调用异步函数，再把所有 Promise 交给 Promise.all。数据库连接池只有十条，余下的任务携带原文、闭包和超时器堆在内存中，响应越来越慢。
+
+## 底层原理
+
+### 三种数量有三种职责
+
+到达速率决定每秒能进入多少新任务，并发上限决定同时运行多少个，等待上限决定有多少未开始的工作可以保留。Promise.all 只等待一组结果，不会为已经启动的任务自动限速。更好的方式是让固定数量的执行者按需获取下一条，只有释放出位置才能继续从上游读取。
+
+背压是将下游的接收能力传回生产者。Node.js 可写流的 write 返回 false，表示该块已被接收但应暂缓继续写入，等 drain 再继续。不要把同一块重新写一遍。遇到错误或关闭也要结束等待。对流式模型输出，慢客户端还需要独立的缓冲和取消上限。
+
+## 业务场景
+
+### 什么时候等待，什么时候拒绝
+
+客服在线请求限制为 20 个执行槽，处理上界假设为 200 毫秒，最多再等待一批。第 41 个请求到达时若还没有释放槽位，入口可以明确拒绝并提示稍后重试。若任务可延后，先把它可靠落库再返回受理号，不能把在内存里排上队当作已经持久化。
+
+恢复时不要一次拉取超过本地可承受的消息数量。领取后在本地排队太久，租约可能比实际执行更早过期，导致另一个进程也开始处理。
+
+## 工程实践
+
+用同步到达的一批任务演示分配。等待区按允许的整批数量估算。
+
+```ts
+function burst(count:number,slots:number,waitMs:number){
+ const running=Math.min(count,slots);
+ const queued=Math.min(count-running,Math.floor(waitMs/200)*slots);
+ return {running,queued,rejected:count-running-queued};
+}
+console.log([burst(55,20,200),burst(55,20,100)]);
+```
+
+<ExampleOutput topic="async-backpressure" />
+
+等待预算为 200 毫秒时拒绝 15 张。预算只有 100 毫秒时，在最坏情况下第一批还不会结束，示例选择直接拒绝额外的 35 张。生产负载不是等长任务，需要按剩余工作量估算。
+
+## 局限与取舍
+
+过小的队列浪费短暂空隙，过大的队列把失败推迟到超时之后。监控最老等待、取消后仍在执行的任务数与内存占用。高优先级通道也必须设上限。
+
+## 后续演进
+
+进一步看[推理准入](/technology/token-admission/)如何把等量槽位改为按 Token 加权，并结合[调用期限](/technology/call-deadlines/)决定是否继续等待。
+
+<details className="review">
+<summary><small>想一想</small><strong>当 Promise.all 中的一项失败，其他请求会自动停止吗？</strong></summary>
+
+不会。聚合结果会提前拒绝，已发出的操作仍可能完成。需要显式传播取消信号，收集必要结果并核查有副作用的调用。
+
+</details>

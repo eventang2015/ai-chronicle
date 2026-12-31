@@ -1,0 +1,75 @@
+---
+id: "batch-latency"
+name: "Batch Scheduling"
+cn: "连续批处理与长短请求混跑"
+org: "Sarathi-Serve"
+date: "2024-03"
+kind: "工程实践"
+category: "工程系统"
+headline: "保护正在输出的回答，也给新请求留出机会。"
+q: "长文档开始预填充时，在线回答为什么停顿？"
+intro: "按每轮计算预算分析长输入干扰，比较吞吐、首字等待与输出间隔。"
+related: ["sarathi","orca","token-throughput"]
+source: "https://arxiv.org/abs/2403.02310"
+further: ["迭代级调度","https://www.usenix.org/conference/osdi22/presentation/yu"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一位客户正在阅读逐字返回的售后建议，另一位上传一份长合同。合同刚开始处理，第一位客户屏幕上的文字就停住了。机器仍有很高的总吞吐，在线体验已经变差。
+
+## 底层原理
+
+### 从整批结束到迭代级调度
+
+固定批次要等最长序列结束才整体换人，短请求结束后留下空位。连续批处理在迭代边界更新活跃集合，已经结束的序列退出，新序列在资源允许时加入。Orca 描述的迭代级调度为这种做法提供了思路。
+
+新请求在生成前需要预填充。一次长预填充可能占住计算资源，使已有序列等待下一次解码。分块预填充把长输入切成多个片段，用每轮剩余预算推进。这样能限制单次干扰，却可能延后新长请求的首字。
+
+## 业务场景
+
+### 让长输入与在线回答共存
+
+教学调度器每轮最多处理 512 个逻辑 Token。当前有 32 个解码序列，假设每个在本轮推进一个 Token，剩余 480 给预填充。合同有 1,200 个输入 Token，分成 480、480、240 三段。每轮都给正在输出的序列留了位置。
+
+真实引擎还要同时满足 KV 块可用性、最大序列数和算子效率。一个预填充 Token 和一个解码 Token 的实际耗时并不相同。这些数字说明安排顺序，不能作为毫秒估算。
+
+## 工程实践
+
+比较不同活跃序列数下，同一个长输入可以获得的每轮份额。没有剩余容量时返回等待，避免空转。
+
+```ts
+function chunks(active:number){
+ const spare=512-active;
+ if(spare<=0)return [];
+ let left=1200;
+ const work:number[]=[];
+ while(left>0){
+  const take=Math.min(left,spare);
+  work.push(take);left-=take;
+ }
+ return work;
+}
+console.log([chunks(32),chunks(112),chunks(512)]);
+```
+
+<ExampleOutput topic="batch-latency" />
+
+第一组分三段，第二组正好三段各 400，第三组新请求无法前进。若长期优先解码，必须控制已有序列数量或给新任务保留最低份额。
+
+## 局限与取舍
+
+块过小会增加调度次数和额外开销，过大则拉长在线流的停顿。测试时同时观察长文首字、短问答输出间隔的高分位、每秒有效输出和超时比例。离线摘要可以单独分池，但要衡量空闲容量能否复用。
+
+## 后续演进
+
+回到[推理评测](/technology/inference-bench/)核对指标，最后用[性能发布门槛](/technology/perf-gate/)比较方案。
+
+<details className="review">
+<summary><small>想一想</small><strong>所有请求都缩短了首字等待，能证明用户体验改善吗？</strong></summary>
+
+还要观察首字之后的停顿、完整回答时间、输出质量和取消率。过度偏向新请求可能让已开始的回答更慢。
+
+</details>

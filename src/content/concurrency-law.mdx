@@ -1,0 +1,64 @@
+---
+id: "concurrency-law"
+name: "Little’s Law"
+cn: "并发量、排队与利用率"
+org: "John D. C. Little"
+date: "1961-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "用一张工单占用资源的时间估算并发。"
+q: "一秒一百张工单，连接池也要一百条连接吗？"
+intro: "从在途面积推导平均并发，识别不稳定窗口和资源占用时间。"
+related: ["pg-pool","workload-model","async-backpressure"]
+source: "https://pubsonline.informs.org/doi/10.1287/opre.9.3.383"
+further: ["连接池规模","https://node-postgres.com/guides/pool-sizing"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+每秒 100 张客服工单，平均端到端耗时 0.8 秒。一位同事准备给数据库配 100 条连接，另一位只打算开 4 条。要判断谁有依据，先划定一张单在什么时刻真正占着连接。
+
+## 底层原理
+
+### 从面积推导 Little 定律
+
+在纸上画十秒的横轴，每张请求从进入到离开画一段线。任一时刻的线段数量是在途数。把它沿时间积分，得到总的请求秒数。也可以把每个请求在窗口内占据的时长相加。两种计算描述同一块面积。
+
+当系统长期稳定、边界处的未完成请求影响足够小，平均在途量 L 等于有效流量 λ 乘以平均停留时间 W。若流量用每秒请求数，时间就用秒。把队列包含在边界内得到排队加执行的总量，只看借出连接到归还则得到数据库连接占用。
+
+## 业务场景
+
+一百张工单中只有三十张需要回源，每张持有连接 80 毫秒。平均占用为 2.4 条，四条连接的平均忙碌比例约 60%。同一时刻端到端平均有八十张工单在途，绝大多数并未占用数据库。
+
+若持有连接跨过额外 600 毫秒的模型调用，保持原流量需要平均 20.4 条连接。原来四条的系统已经无法维持这种流量，算出的需求不能当成实际观测到的占用。
+
+## 工程实践
+
+按资源边界分别计算。用整数毫秒避免输入单位混淆。
+
+```ts
+function inFlight(rate:number,ms:number){return rate*ms/1000}
+const db=inFlight(30,80);
+console.log({total:inFlight(100,800),db,busy:db/4,held:inFlight(30,680)});
+```
+
+<ExampleOutput topic="concurrency-law" />
+
+2.4 条是时间平均，实际瞬间占用一定是整数。四个慢查询恰好相遇时下一张仍需等待。可先测借连接等待的 P95，再决定是缩短持有时间还是增加容量。
+
+## 局限与取舍
+
+不能把 P99 时长直接代入均值公式并宣称得到 P99 并发。在持续积压阶段，进入速率大于离开速率，只看已完成请求会漏掉大量仍在等待的工作。用在途计数时间序列、到达与完成差额共同判断。
+
+## 后续演进
+
+到[连接池预算](/technology/pg-pool/)计算跨进程上限，再用[背压](/technology/async-backpressure/)限制瞬时在途量。
+
+<details className="review">
+<summary><small>想一想</small><strong>如果平均耗时翻倍，平均并发一定翻倍吗？</strong></summary>
+
+要看有效流量和边界是否保持不变。固定数量的客户端逐个等待响应时，耗时上升通常会使发起速率下降，平均并发未必增长。
+
+</details>

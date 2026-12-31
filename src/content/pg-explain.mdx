@@ -1,0 +1,67 @@
+---
+id: "pg-explain"
+name: "Query Plan"
+cn: "执行计划与数据库瓶颈诊断"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "找出计划第一次偏离真实数据的位置。"
+q: "同一条 SQL 在大租户慢几十倍，先看哪几个数字？"
+intro: "结合执行行数、循环、缓冲区和选择性判断索引是否有效。"
+related: ["seek-pagination","pg-pool","tenant-rls"]
+source: "https://www.postgresql.org/docs/16/release-16.html"
+further: ["解读执行计划","https://www.postgresql.org/docs/current/using-explain.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一个按租户查询最近工单的接口，小门店很快，大门店要几秒。日志里只有一条参数化 SQL，平均值看起来正常。问题可能在于数据分布不同、估算错误，也可能是索引顺序无法满足排序。
+
+## 底层原理
+
+### 从叶节点往上找偏差
+
+EXPLAIN 展示优化器计划。cost 是估算成本单位，不能当成毫秒。EXPLAIN ANALYZE 会真正执行语句，并返回每个节点的实际结果。先在独立练习库对只读查询使用 ANALYZE 和 BUFFERS，记录数据规模、统计信息、参数与缓存状态。
+
+从扫描节点往上比较估算行数和实际行数。重复执行的节点通常显示每次循环的平均行数与平均时间，要结合 loops 估计总工作。上层时间和缓冲计数可能包含下层，不能把整棵树简单相加。shared hit 表示从 PostgreSQL 共享缓冲区命中，read 也未必真的访问了物理盘。
+
+## 业务场景
+
+### 行数估错怎样放大为慢请求
+
+假设估算某租户的已完成工单只有 20 张，实际有 20,000 张。计划选择嵌套循环，每张再查一次文档。看起来每次只花 0.05 毫秒，循环两万次就约一秒。先检查统计信息是否过旧、租户与状态的分布是否相关，再决定是否需要扩展统计或复合索引。
+
+PostgreSQL 16 可使用 GENERIC_PLAN 查看带占位符的通用计划。对比典型大、小租户的实际执行，检查复用的通用策略是否牺牲了极端参数。不要把一个租户的最佳计划强加给所有请求。
+
+## 工程实践
+
+下面用简化的节点统计标记估算偏差。真实执行计划可以运行[数据库练习](/performance/#source)对照。
+
+```ts
+function inspect(estimate:number,actual:number,loops:number,ms:number){
+ return {factor:estimate?actual/estimate:null,rows:actual*loops,workMs:ms*loops};
+}
+console.log([inspect(20,20000,1,15),inspect(1,1,20000,.05)]);
+```
+
+<ExampleOutput topic="pg-explain" />
+
+第一处偏差达到一千倍，第二处单次估算完全准确却被执行了两万次。优化时既要看行数偏差，也要看循环总工作、排序是否溢出及返回列大小。
+
+## 局限与取舍
+
+全表扫描在数据量小或需要大部分行时可能更合适。加索引后用相同的参数和多轮冷热实验确认结果集一致，并测量写入成本、索引体积与计划变化。对有副作用的语句不要把 ANALYZE 当成只读检查。
+
+## 后续演进
+
+进入[复合索引与游标](/technology/seek-pagination/)设计能按顺序提前停止的查询。
+
+<details className="review">
+<summary><small>想一想</small><strong>索引扫描出现以后，为什么仍可能很慢？</strong></summary>
+
+扫描可能读取大量索引项后才过滤，频繁回表、排序、锁等待和传输宽字段也会耗时。检查 Index Cond、Filter、被过滤行数与缓冲访问量。
+
+</details>
