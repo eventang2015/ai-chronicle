@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/knowledge/">
-        <span className="eyebrow">V1.6　/　RAG</span>
-        <strong>搜到了住宿标准，为什么还漏了审批条款？</strong>
+      <a className="agent-promo" href="/workbench/">
+        <span className="eyebrow">V1.7　/　HARNESS</span>
+        <strong>只想查空房，助手为什么差点订了会议室？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

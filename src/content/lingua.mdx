@@ -1,0 +1,83 @@
+---
+id: "lingua"
+name: "LLMLingua"
+cn: "上下文预算与压缩"
+org: "Jiang 等"
+date: "2023-10"
+kind: "研究论文"
+category: "知识增强"
+headline: "先给不能丢的信息留位置。"
+q: "五十条聊天记录、二十个工具定义和两页空房列表，哪些内容应该进入下一次请求？"
+intro: "LLMLingua 研究如何在有限预算内保留提示中的重要信息。服务端可以结合结构化状态、按需读取和压缩，把上下文组装变成能够检查的程序。"
+related: ["context","middle","context-editing"]
+source: "https://arxiv.org/abs/2310.05736"
+further: ["Anthropic · 上下文工程","https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+第一轮明明说了「查一下，不要订」，第十二轮模型却只看见最近的「可以呀」。原始约束被几十行会议设备描述挤走，系统也没有单独保存用户意图。简单加大窗口会增加可见内容，但无法决定哪些事实不能丢失。
+
+## 底层原理
+
+### 预算如何分配
+
+先核实所用模型的输入、输出与总长度约束。假设输入输出共享 8192 个 token，预留输出 1024 和封装余量 256，本轮输入最多 6912。指令与工具定义用掉 1400，当前请求和已核实状态占 900，其余 4612 才能给历史、示范和检索结果。真实计数应覆盖消息角色、参数 Schema 和工具返回的序列化形式。
+
+LLMLingua 利用较小模型估计文本的信息量，在粗粒度分配后迭代筛选 token。较难预测的文字可能包含较多信息，但一句短短的「不」就能改变整个操作。生成概率不能替代业务重要性。金额、时区、否定条件、房间编号、确认状态和版本号要结构化保存并原样保留。
+
+### 先减少输入，再考虑压缩
+
+查空房时只取容量、可用时段和候选编号。设备清单按需读取，分页游标留在服务端。已结束的讨论可以压成摘要，附上来源和更新时间。工具请求与对应回执作为一组保留或移出，避免出现找不到调用来源的孤立结果。
+
+## 业务场景
+
+对会议室助手，规则、当前任务和最新可用性是生成提案的必要条件。历史偏好与示例属于可选项。若必需信息都装不下，先缩小任务或请用户缩小查询范围。即使有缓存命中，逻辑上这些内容仍然占用窗口。
+
+## 工程实践
+
+用预先测得的成本模拟服务端装配。先为必选组分配，再按优先级尝试完整放入可选组，不切断工具调用与结果。
+
+```ts
+type Part={id:string;cost:number;required:boolean};
+const parts:Part[]=[
+  {id:"policy",cost:80,required:true},
+  {id:"task",cost:60,required:true},
+  {id:"call+result",cost:90,required:true},
+  {id:"preference",cost:35,required:false},
+  {id:"history",cost:140,required:false}
+];
+function pack(input:number){
+  const keep=parts.filter(p=>p.required);
+  let free=input-keep.reduce((s,p)=>s+p.cost,0);
+  if(free<0) return "narrow-task";
+  for(const p of parts){
+    if(p.required||p.cost>free) continue;
+    keep.push(p);
+    free-=p.cost;
+  }
+  return {keep:keep.map(p=>p.id),free};
+}
+console.log([pack(280),pack(220)]);
+```
+
+<ExampleOutput topic="lingua" />
+
+输入额度为 280 时保留前三项和偏好，剩余 15。额度为 220 时，必需项本身就占 230，程序停止。这个例子用组级预算解释选择过程，没有复现论文的神经压缩器。
+
+## 局限与取舍
+
+贪心顺序不保证信息价值最大。对长任务应记录每个组件的成本、淘汰理由与下一步结果。比较原文、摘要和按需检索时，固定输出预算，观察关键事实保留率、额外查找次数和端到端延迟。压缩本身若需要额外模型调用，也应算入成本。
+
+## 后续演进
+
+[上下文编辑](/technology/context-editing/)处理旧工具结果，[工具发现](/technology/tool-search/)减少一次性注入的定义，[长期记忆评测](/technology/longmemeval/)检查压缩后的事实有没有失效。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么把每轮对话都递归摘要，十轮后会把「这次」变成「以后」？</strong></summary>
+
+摘要会遗漏适用范围，后续摘要又把上一次输出当成事实。把作用域、有效期和原始消息编号单独保存。关键字段只从原始来源重新生成，不能靠摘要继承授权。
+
+</details>

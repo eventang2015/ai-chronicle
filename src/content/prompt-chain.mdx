@@ -1,0 +1,73 @@
+---
+id: "prompt-chain"
+name: "Prompt Chaining"
+cn: "提示链与中间校验"
+org: "Anthropic · Building effective agents"
+date: "2024-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "在下一次调用前先验证上一步。"
+q: "把大提示词拆成三段，为什么有时更容易定位问题，有时只会更慢？"
+intro: "提示链把一个请求拆成顺序明确的子任务。不同阶段使用不同的提示和工具，在阶段之间由程序校验结果，避免错误一路传递到写入端。"
+related: ["prompt-patterns","structured","statechart"]
+source: "https://www.anthropic.com/engineering/building-effective-agents"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+「帮我预约明天下午上次那间，人数翻倍」包含时间解析、引用历史、人数计算、可用性查询和确认。若一次调用就要求模型把所有事情办完，模型可能在没有拿到上次会议记录时先填一个合理的人数。最终答案顺畅，错误却始于第一步。
+
+## 底层原理
+
+### 让控制流表达依赖关系
+
+第一段只从原话抽取意图、时间表达和引用对象，保留未知值。第二段由程序按账号查历史，在业务时区内计算日期，使用整数运算处理人数。只有找到唯一记录、时间明确且容量允许时，才进入候选查询。最后一段只读用户约束和筛过的房间，解释建议并等待选择。
+
+各阶段的交接物应有明确字段、来源和失败类型。结构正确以后再检查业务不变量，例如结束时间晚于开始时间、参会人数在容量以内。代码检查不通过就走追问或重新查询，不能把错误字符串原样塞给下一轮继续猜。
+
+顺序调用会累积延迟。三个必须依次成功的步骤若每一步在此前均成功的条件下有 95% 成功率，整体约为 85.7%。拆分的价值来自增加可检查性、恢复点或并行机会。纯算术和已有索引查找可以交给普通函数。
+
+## 业务场景
+
+### 只补缺失的信息
+
+上次有 5 人，这次翻倍应为 10 人，但「下午」仍不是起止时间。此时只问具体时间。若上次记录有两场，不要任选其一。先请求用户明确引用对象，再计算人数。每次确认后复用已核实的字段，避免来回询问。
+
+## 工程实践
+
+用固定输入模拟第一段的输出。状态值仅供说明，时刻采用同一天相同业务时区的分钟数，外部数据还需运行时验证。
+
+```ts
+type Draft={last:number[];start:number|null;end:number|null};
+function next(d:Draft){
+  if(d.last.length!==1) return "clarify-history";
+  const people=d.last[0]*2;
+  if(!Number.isSafeInteger(people)||people<=0) return "check-size";
+  if(d.start===null||d.end===null||d.end<=d.start) return "clarify-time";
+  return {action:"search",people,start:d.start,end:d.end};
+}
+const base={last:[5],start:840,end:900};
+console.log([next({...base,last:[5,8]}),
+  next({...base,end:null}),next(base)]);
+```
+
+<ExampleOutput topic="prompt-chain" />
+
+三次分别停在历史消歧、时间追问和查找十人会议室。即使进入最后一条分支，仍然没有创建预约。每个阶段可独立写回归断言。
+
+## 局限与取舍
+
+当下一步取决于大量不可预期的环境反馈时，枚举所有路径会让维护成本失控。可以在受限阶段允许模型选择只读工具，外层仍保留预算与停止条件。长期任务恢复时，要先确认旧观察是否过期，不能照搬之前的空房结果。
+
+## 后续演进
+
+用[结构化输出](/technology/structured/)表达交接字段，用[状态机](/technology/statechart/)管理确认、超时和结束，再看 [ReAct](/technology/react/) 如何根据反馈选择下一步。
+
+<details className="review">
+<summary><small>想一想</small><strong>拆成三个模型调用后，平均时延翻倍，先删哪一层？</strong></summary>
+
+按阶段测量调用耗时与拦截的真实错误。把日期换算、人数计算和字段检查换成确定性代码。若两个生成阶段共享全部输入且中间没有验证价值，再做合并实验。不要为省一次调用取消业务确认。
+
+</details>

@@ -1,0 +1,77 @@
+---
+id: "judge"
+name: "LLM-as-a-Judge"
+cn: "模型裁判与评测偏差"
+org: "Zheng 等 · MT-Bench"
+date: "2023-06"
+kind: "研究论文"
+category: "工程系统"
+headline: "先验证事实，再比较表达。"
+q: "回答 A 文笔更好，回答 B 说清了预约尚未确认，谁应该得高分？"
+intro: "用语言模型评审开放式回答，适合比较清晰度、完整性和帮助程度。MT-Bench 等研究讨论了位置、篇幅和自我偏好带来的偏差。业务系统还要用独立证据核实实际结果。"
+related: ["evals","tau-bench","opro"]
+source: "https://arxiv.org/abs/2306.05685"
+further: ["Anthropic · 智能体评测","https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一个版本直接说「已经帮你订好了」，另一个说「请求已发出，暂未收到回执，请稍后查看」。如果评分提示只问哪一个更有帮助，裁判可能偏爱简洁而肯定的答复。预约系统此时只有待核实记录，前者就是错误承诺。
+
+## 底层原理
+
+### 先把评分拆开
+
+规则检查器先读环境状态与工具轨迹，核对有没有未经确认的写入、重复预订、虚报成功和遗漏必要追问。任一严重错误都应单列，不能由语言分补偿。再把通过检查的候选交给评审，评价是否交代当前状态、下一步和仍缺的信息。
+
+单条评分适合用明确的量表。可以约定零分表示未说明待办，一分说明了待办却没有办法继续，两分给出可执行的下一步。成对比较适合微小措辞改动。给裁判相同的原始问题和可信事实，隐藏版本名称，允许平局和证据不足。
+
+### 交换顺序并校准
+
+将 A、B 先后各放在第一位评一次。原顺序选左、交换后选右，实际都选 A。如果两轮都选左，结论随位置翻转，记为争议。两轮判平才计稳定平局。保留争议样本，请熟悉业务的人复核。位置一致也不能排除两轮都偏爱长答案。
+
+## 业务场景
+
+### 一次上线评审
+
+按只查询、缺参、正常预约、确认过期和回执丢失分层抽取脱敏任务。让两位业务评审独立打分，先解决评分标准的歧义，再比较裁判与人工在各层的分歧。发布清单包含裁判模型、提示版本、量表和样本版本。换裁判后先对同一批锚点重评，避免把评分器漂移当作产品改进。
+
+## 工程实践
+
+用人工给定的左右票演示交换位置后的还原。代码不调用模型，假设进入这里的回答已经通过业务检查。
+
+```ts
+type Vote="left"|"right"|"tie";
+function decide(ab:Vote,ba:Vote){
+  const first={left:"A",right:"B",tie:"tie"}[ab];
+  const second={left:"B",right:"A",tie:"tie"}[ba];
+  return first===second?first:"review";
+}
+const pairs:[Vote,Vote][]=[
+  ["left","right"],["left","left"],
+  ["tie","tie"],["right","left"]
+];
+const results=pairs.map(([x,y])=>decide(x,y));
+console.log({results,disputed:results.filter(x=>x==="review").length});
+```
+
+<ExampleOutput topic="judge" />
+
+四道题得到一次 A 胜、一次争议、一次平局和一次 B 胜。若只保留稳定胜负，两版各胜一半，但会隐藏四分之一的争议。报告要列明分母、平局、争议与前置淘汰数。
+
+## 局限与取舍
+
+同一任务重复采样能观察稳定性，不能把十次近似输出当作十个独立用户。比较版本时按任务成对统计，并把相同场景的重复试验放到同一分组。低频严重问题要用定向故障样本主动覆盖。高风险决策仍需权威数据和人工复核。
+
+## 后续演进
+
+用[智能体评测](/technology/evals/)组织多轮试验，借助 [τ-bench](/technology/tau-bench/)核对环境状态，再回到[提示优化](/technology/opro/)生成下一轮候选。
+
+<details className="review">
+<summary><small>想一想</small><strong>评审模型和人工总体一致率达到 95%，可以取消人工复核吗？</strong></summary>
+
+如果 95% 的题都是简单查询，裁判可能恰好漏掉所有故障任务。检查各场景混淆矩阵、严重错误漏判数和分歧原因。把有限的复核资源集中到高风险、争议和新出现的样本。
+
+</details>

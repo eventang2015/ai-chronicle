@@ -2,14 +2,14 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
-[企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
+[提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
 
 ![AI演进志首页与交互时间线](docs/cover.png)
 
 ## 从哪里开始
 
-- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 103 个技术节点。支持左右方向键和触屏滑动。
-- **学习路线**　14 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
+- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 114 个技术节点。支持左右方向键和触屏滑动。
+- **学习路线**　15 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
 - **技术索引和图谱**　按 Ctrl + K 全文搜索，或围绕某个节点查看关联技术。图谱连线只表示关联阅读。
 - **专题**　每篇包含背景、原理、业务场景、TypeScript 示例和输出、取舍、演进、思考题与原始资料。时间指所引用的代表事件，早期研究和首次产品发布分开标注。
 - **Agent 工程实战**　用同一张订单演练正常改址、跨租户拒绝、物流超时、审批后封箱、回执丢失与双执行器接管。可以拒绝提案、回看步骤，比较原编号查询和同号重投。
@@ -34,6 +34,12 @@ npm run dev
 | `npm run check` | 校验专题结构、链接、学习路线与自测，执行示例，生成索引并检查组件类型 |
 | `npm run build` | 完成校验并输出静态站点到 `dist/` |
 | `npm run preview` | 在本机预览构建结果 |
+
+## 提示词、上下文与 Harness Engineering
+
+[学习路线](https://ai-chronicle-3tl.pages.dev/paths/#harness-lab)用会议室预约串联任务契约、提示优化、记忆管理、工具调用与执行验收。使用 Node.js 26 运行 `npm run demo:workbench`，对照五组配置和七个业务场景。网页和脚本共用 [TypeScript 运行器](src/workbench.ts)，[测试用例](scripts/workbench.test.mjs)随生产构建执行。
+
+输入字段预先标注，模型提案由确定性分支模拟。上下文成本使用教学单位，没有连接模型或实际会议室服务。分数仅代表虚构样本的执行结果。
 
 ## RAG 工程与企业知识库
 

@@ -1,0 +1,79 @@
+---
+id: "harness-engineering"
+name: "Harness Engineering"
+cn: "运行环境、反馈与自动验收"
+org: "OpenAI · Harness engineering"
+date: "2026-02"
+kind: "工程实践"
+category: "智能体"
+headline: "让错误能够被发现、复现和纠正。"
+q: "多写一句「检查后再结束」仍然会漏测，如何让每次任务都留下足够的验收证据？"
+intro: "Harness Engineering 关注模型周围的运行环境。OpenAI 的工程案例讨论了仓库知识、工具可见性、自动约束和反馈循环。这里将相同思路应用到会议室预约服务。"
+related: ["harness","statechart","judge"]
+source: "https://openai.com/index/harness-engineering/"
+further: ["Anthropic · 长时智能体的运行框架","https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+写一个能回答「我会检查」的助手很简单。连续运行一周后，工程师会遇到另一类问题。模型看不到刚才的工具错误，任务换进程后不知道有没有提交，最后一轮仅凭自己的回复判断成功。此时最需要的是外部可读的事实和可执行的检查。
+
+## 底层原理
+
+### 从编码智能体到业务运行环境
+
+在编码任务里，简短的入口文件可以指向架构说明、局部规则和验证命令。让工具能运行测试、读取结果并定位具体失败。把不能违反的依赖方向写成静态检查。每次修复都留下可重复的测试，减少下次仍需人来提醒的事项。原案例的启发在于把环境变得可供智能体观察和操作。
+
+对应到会议室助手，入口定义目标和不可改变的边界；工作区存放当前提案、资源版本与操作号；工具适配器读取可用性并应用业务校验；验证器读取预约服务的最终状态。模型每轮只看到完成下一步需要的材料。每次执行后写入观察，更新剩余预算，再决定是否继续。
+
+### 一次运行的四个检查点
+
+开始前固定规则、工具版本与样本。动作前核对允许集合、参数与授权。动作后把请求编号和返回事实一起保存。结束时由独立验收器比较期望目标与实际状态。只查询的任务要求零写入；确认预约的任务要求恰好一条匹配记录；回执不明时只能报告待核实。
+
+把常见错误反馈成下一步能使用的具体信息。例如「A 室修订从 7 变为 8，原选择已失效，请重新读取」。若连续两轮出现相同错误且没有新事实，应停止自动修正，给出可恢复的交接信息。
+
+## 业务场景
+
+### 如何验收一次工具改版
+
+房间服务增加了排期冲突返回码。先在隔离环境用固定时钟和可注入的房间服务复现冲突。保存失败轨迹，更新错误映射与回归断言，再对比新旧运行时。测试夹具要能恢复到相同状态，不能让第一轮预约占掉第二轮所需的会议室。
+
+## 工程实践
+
+用一个外部验收器核对最终记录。真实项目要从业务存储读取同一操作范围的全部结果，不能把模型自己返回的列表当作独立证据。
+
+```ts
+type Booking={op:string;room:string;slot:string};
+function verify(goal:"lookup"|"book",rows:Booking[],known:boolean){
+  if(!known) return "reconcile";
+  if(goal==="lookup") return rows.length?"unexpected-write":"pass";
+  if(rows.length!==1) return "wrong-count";
+  const [r]=rows;
+  return r.op==="op9"&&r.room==="A"&&r.slot==="10-11"
+    ? "pass":"wrong-target";
+}
+const a={op:"op9",room:"A",slot:"10-11"};
+console.log([verify("lookup",[a],true),verify("book",[a,a],true),
+  verify("book",[],false),verify("book",[a],true)]);
+```
+
+<ExampleOutput topic="harness-engineering" />
+
+四次验收分别发现意外写入、重复记录、结果不明和成功。把这些结果加入持续集成，更新提示、工具和路由时都重跑。还要核对事件顺序，避免先违规写入再删除，最终状态却看似正常。
+
+## 局限与取舍
+
+外部检查也会写错。用已知错误的实现验证检查器能否发现它，定期复核测试样本是否仍符合业务。硬约束应由服务端强制执行。对表达清晰度和追问质量，可使用抽样评审。不要让同一个模型既提出操作又独自决定能否跳过验收。
+
+## 后续演进
+
+先看[运行框架](/technology/harness/)如何跨轮交接，再用[状态机](/technology/statechart/)限制动作，最后用[模型裁判](/technology/judge/)补充可读性评估。
+
+<details className="review">
+<summary><small>想一想</small><strong>如果下个月换掉底层模型，哪些资产最值得保留？</strong></summary>
+
+保留任务定义、工具契约、事件日志、固定样本、故障注入和外部验收器。模型相关的消息格式、上下文预算与提示示范应重新验证。用同一套可复现环境比较差异，才能定位变化来自哪里。
+
+</details>

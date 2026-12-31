@@ -1,0 +1,75 @@
+---
+id: "tool-search"
+name: "Tool Search"
+cn: "按需工具发现与上下文装配"
+org: "Anthropic · Advanced tool use"
+date: "2025-11"
+kind: "工程实践"
+category: "智能体"
+headline: "先决定本轮需要哪些工具。"
+q: "公司接了多个 MCP 服务，每轮都要把几百个工具的参数说明发给模型吗？"
+intro: "按需工具发现先提供少量常用工具和目录搜索能力，选出相关工具后才加载完整定义。它让工具选择本身成为可评测的检索任务。"
+related: ["mcp","tool-contract","lingua"]
+source: "https://www.anthropic.com/engineering/advanced-tool-use"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+会议助理接入日历、办公空间、差旅和工单。用户只问附近空房，输入里却有大量财务字段和几十个叫 search 的操作。模型在阅读问题前就要处理许多无关定义，工具名相似也容易使它在两个域之间来回尝试。
+
+## 底层原理
+
+### 分开存放目录和定义
+
+目录只保留稳定标识、命名空间、用途、风险、版本和索引词。完整 Schema 与返回示例按版本单独存放。先根据受信任的用户范围、业务阶段和可用服务形成候选集合，再按名称或语义搜索。给模型返回少数定义，模型提出调用后，执行器重新检查权限和版本。
+
+可以把高频、低成本的只读工具常驻，把长尾能力延迟加载。若 80 份定义平均各占 250 个 token，全量约为两万。假设搜索说明占 300，候选最终加载 4 份，定义部分约为 1300，尚未计算搜索请求、目录返回与额外轮次。这是预算估算，不能直接当作延迟节省。
+
+### 检索失败和选择失败要分开
+
+目标工具没有进候选，优先查索引词、描述和任务范围。候选里已包含正确工具却选错，比较描述中的差异条件与反例。调用正确但失败，查参数契约和服务状态。不能只看最终成功率调整候选数量。
+
+## 业务场景
+
+「帮我找上次的会议室」有歧义。查历史记录应先看到个人预约查询；「找明天能用的会议室」需要空房查询。创建工具即使名称更相似，也不应该在查找阶段进入目录。切换账号或角色后，目录缓存必须按新权限范围重新计算。
+
+## 工程实践
+
+示例用小型词典匹配做候选选择。将权限与当前阶段放在评分之前；只有命中目录后才需要完整定义。
+
+```ts
+const tools=[
+  {id:"rooms.search",tags:["会议室","空房"],stage:"read"},
+  {id:"bookings.listMine",tags:["上次","历史"],stage:"read"},
+  {id:"bookings.create",tags:["订","会议室"],stage:"write"}
+];
+function discover(q:string,allowed:Set<string>){
+  return tools.filter(t=>allowed.has(t.id)&&t.stage==="read")
+    .map(t=>({id:t.id,n:t.tags.filter(w=>q.includes(w)).length}))
+    .filter(t=>t.n>0).sort((a,b)=>b.n-a.n).map(t=>t.id);
+}
+const scope=new Set(tools.map(t=>t.id));
+console.log([discover("订会议室，先查空房",scope),
+  discover("上次的历史记录",scope)]);
+```
+
+<ExampleOutput topic="tool-search" />
+
+即使允许集合里存在创建能力，本轮仍只返回只读工具。第二次命中个人记录。这里的关键词只是教学索引，真实系统可组合精确标识、别名与语义检索。
+
+## 局限与取舍
+
+候选过少会漏掉组合任务需要的第二个工具。记录一次搜索是否覆盖下一步必需能力、平均定义成本和额外往返。连续两次得到同一批工具又没有新观察，应终止循环或追问。不能因为检索空了就扩大到未授权的目录。
+
+## 后续演进
+
+从 [MCP](/technology/mcp/) 理解工具如何被发现和调用，再用[工具契约](/technology/tool-contract/)优化候选描述，配合[上下文预算](/technology/lingua/)控制输入规模。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么把工具名称缓存起来，仍然需要在执行时验证版本？</strong></summary>
+
+名称相同的工具可能更新了必填字段、返回格式或副作用。把目录版本和定义版本绑定，调用前核对当前契约。版本不兼容时重新加载并生成提案，避免按旧约定执行新动作。
+
+</details>

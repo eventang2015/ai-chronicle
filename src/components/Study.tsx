@@ -118,6 +118,11 @@ export function Study() {
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        {route.id === "harness-lab" && (
+          <a className="sim-cta" href="/workbench/">
+            演练提示、上下文与执行约束 ↗
+          </a>
+        )}
         {route.id === "knowledge" && (
           <a className="sim-cta" href="/knowledge/">
             对照检索排名和证据覆盖率 ↗

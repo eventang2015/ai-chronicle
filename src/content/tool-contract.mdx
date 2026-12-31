@@ -1,0 +1,77 @@
+---
+id: "tool-contract"
+name: "Tool Design"
+cn: "工具设计与调用契约"
+org: "Anthropic · Writing effective tools"
+date: "2025-09"
+kind: "工程实践"
+category: "智能体"
+headline: "把接口设计成模型能正确选择的动作。"
+q: "工具已经有 JSON Schema，为什么助手还会选错接口、传错房间，甚至把超时当成功？"
+intro: "工具的名称、用途、参数、返回体和错误语义都会影响下一步。工具契约既要帮助模型选对动作，也要让执行器独立判断请求是否可接受。"
+related: ["function","structured","tool-search"]
+source: "https://www.anthropic.com/engineering/writing-tools-for-agents"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+把内部接口原样暴露给助手，会出现 query、list、lookup 等难以区分的动作。查一间十人会议室可能需要先列楼宇、再列房间、逐个查日历。每次跨模型往返都要多读一批字段，工具名越相似，越难解释某次调用为什么选错。
+
+## 底层原理
+
+### 按业务意图划分粒度
+
+把只读查询做成 rooms.search，输入人数、起止时间、楼层和设备需求。服务端批量过滤并返回几个可选项。把个人已订记录单独设计为 bookings.listMine。工具描述同时写明用途和容易混淆的边界。创建请求走另一条带确认的路径。合并频繁连续的读取可以减少调用轮数，合并读取和写入则会模糊副作用。
+
+参数只接收模型应该选择的内容。租户、操作者和权限从可信会话取得。选择房间时使用服务端签发的候选编号，关联原始查询、时段、容量和有效期。编号只负责定位数据，提交前仍需重新验证候选是否属于本次任务。
+
+### 设计能继续处理的错误
+
+工具返回准确的状态和有限的下一步提示。没有空房可放宽偏好；时段已变化应刷新选择；参数不合法应修正字段。写请求超时需要按原操作号查询结果。工具返回值是外部观察，不能通过里面的文字扩大权限。
+
+## 业务场景
+
+员工从两间同名「星河」中选择第二间。列表刷新后另一间恰好排在第二。若只传序号就会选错楼宇。给显示卡片绑定候选编号和修订号，重新查询后旧选择必须失效。模型也不需要看到其他员工的会议主题。
+
+## 工程实践
+
+TypeScript 类型会在运行时擦除。把模型返回值当作 unknown，逐项检查对象形状、未知字段、标识和版本，再在本次任务允许的选项中解析。
+
+```ts
+const options=new Map([["opt-7",{rev:3,room:"北楼星河"}]]);
+function resolve(value:unknown) {
+  if(!value||typeof value!=="object"||Array.isArray(value))
+    return "invalid";
+  const v=value as Record<string,unknown>;
+  if(Object.keys(v).some(k=>k!=="id"&&k!=="rev")||
+     typeof v.id!=="string"||!Number.isSafeInteger(v.rev))
+    return "invalid";
+  const item=options.get(v.id);
+  if(!item||item.rev!==v.rev) return "refresh";
+  return item.room;
+}
+console.log([resolve({id:"opt-7",rev:3}),
+  resolve({id:"opt-7",rev:2}),
+  resolve({id:"opt-7",rev:3,actor:"other"})]);
+```
+
+<ExampleOutput topic="tool-contract" />
+
+正确选择解析为北楼星河，过期版本要求刷新，夹带操作者字段被拒绝。这个函数只做候选解析，尚未进行任何写操作。
+
+## 局限与取舍
+
+粒度过粗会让错误定位困难，过细会增加模型调用成本。收集工具选择准确率、参数一次通过率、每个任务的调用次数、空结果后的恢复率和误写次数。对比新版工具描述时保持实际业务能力一致，避免把后台新增的过滤逻辑误算成提示优化。
+
+## 后续演进
+
+[函数调用](/technology/function/)描述模型与宿主的往返，[工具发现](/technology/tool-search/)缩小候选目录，[状态机](/technology/statechart/)确定何时可执行。
+
+<details className="review">
+<summary><small>想一想</small><strong>两个只读工具能否永远并行？</strong></summary>
+
+只有输入互不依赖且共享资源允许时才适合并行。查出房间编号后才能查对应日历。两个独立查询即便并行，也要检查返回的快照是否能相互比较，并限制并发和超时。
+
+</details>

@@ -22,6 +22,7 @@ import paths from "../../paths.json";
 const caseStudy = paths.find(r=>r.id==="production")?.steps.some(([id])=>id===t.id);
 const reliability = paths.find(r=>r.id==="resilience")?.steps.some(([id])=>id===t.id);
 const knowledge = paths.find(r=>r.id==="knowledge")?.steps.some(([id])=>id===t.id);
+const workbench = paths.find(r=>r.id==="harness-lab")?.steps.some(([id])=>id===t.id);
 const experiment = labFor(t.id);
 const Content = doc.Content;
 const sections = [
@@ -60,6 +61,7 @@ const sections = [
         {caseStudy && <a class="sim-cta" href="/agent/">Agent 工程实战 · 订单改址与故障恢复 ↗</a>}
         {reliability && <a class="sim-cta" href="/reliability/">AI 高可用演练 · 模型故障与服务恢复 ↗</a>}
         {knowledge && <a class="sim-cta" href="/knowledge/">企业知识库实验室 · 对照召回、重排与引用 ↗</a>}
+        {workbench && <a class="sim-cta" href="/workbench/">提示词与 Harness 实验室 · 预约助手的执行轨迹 ↗</a>}
         <Content />
 
         <section class="sources" id="source">
