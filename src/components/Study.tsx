@@ -56,29 +56,84 @@ const warning = (
 );
 
 function Quiz({ r }: { r: Route }) {
-  const [choice, set] = useState(-1);
+  const key = "quiz-" + r.id;
+  const [choice, set] = useState(-1),
+    [order, arrange] = useState(r.options.map((_, i) => i));
+  const [missed, mark] = useState(false);
+  function mix() {
+    const indices = r.options.map((_, i) => i);
+    for (let i = indices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+    arrange(indices);
+  }
+  useEffect(() => {
+    const value = read(key);
+    if (value) set(Number(value));
+    mark(read("wrong-" + r.id) === "1");
+    mix();
+    if (
+      new URLSearchParams(location.search).has("quiz") &&
+      location.hash === "#" + r.id
+    )
+      setTimeout(() => document.querySelector("#quiz")?.scrollIntoView(), 150);
+  }, [key]);
+  function pick(i: number) {
+    set(i);
+    save(key, String(i));
+    if (i >= 0) {
+      const wrong = i !== r.correct;
+      mark(wrong);
+      save("wrong-" + r.id, wrong ? "1" : "0");
+    } else mix();
+  }
   return (
     <section className="quiz" id="quiz">
       <div className="eyebrow">场景自测</div>
       <h3>{r.question}</h3>
-      {r.options.map((opt, i) => (
-        <button key={opt} aria-pressed={choice === i} onClick={() => set(i)}>
-          <span>{"ABC"[i]}</span>
-          {opt}
+      {order.map((i, j) => (
+        <button
+          key={i}
+          aria-pressed={choice === i}
+          disabled={choice !== -1}
+          onClick={() => pick(i)}
+        >
+          <span>{"ABC"[j]}</span>
+          {r.options[i]}
         </button>
       ))}
       <div aria-live="polite">
         {choice !== -1 && (
-          <p>
-            <strong>
-              {choice === r.correct
-                ? "回答正确。"
-                : "建议选 " + "ABC"[r.correct] + "。"}
-            </strong>
-            {r.reason}
-          </p>
+          <>
+            <p>
+              <strong>
+                {choice === r.correct
+                  ? "回答正确。"
+                  : "建议选 " + "ABC"[order.indexOf(r.correct)] + "。"}
+              </strong>
+              {r.reason}
+            </p>
+            <a className="blue" href={"/course/" + level(r.id).lesson + "/"}>
+              回看基础 ↗
+            </a>
+            <button
+              onClick={() => {
+                save(key, "");
+                set(-1);
+                mix();
+              }}
+            >
+              再测一次 ↻
+            </button>
+          </>
         )}
       </div>
+      {missed && (
+        <a className="blue" href="/me/#mistakes">
+          答错的题会进入错题本，答对后移出 ↗
+        </a>
+      )}
     </section>
   );
 }
@@ -151,7 +206,7 @@ export function Study({
       setRoute(found);
       expand(false);
       onlyUnread(false);
-      if (location.hash)
+      if (location.hash && !new URLSearchParams(location.search).has("quiz"))
         requestAnimationFrame(() => {
           document.querySelector(".study-grid")?.scrollIntoView();
           const current = document.querySelector<HTMLElement>(

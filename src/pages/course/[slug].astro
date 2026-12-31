@@ -107,7 +107,7 @@ const targets = Array.from({ length: 3 }, (_, j) => i - 1 + j);
           </details>
         )}
         {t.version === "4.0" && <FinalReview slug={t.slug} />}
-        <h2 id="interview">一分钟面试</h2>
+        {t.slug==="interviews"&&<a href="#bank" class="blue">浏览口述题 ↑</a>}<h2 id="interview">一分钟面试</h2>
         <p>{t.question}</p>
         <details class="cr-answer">
           <summary>对照参考答案</summary>

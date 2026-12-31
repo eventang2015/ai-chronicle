@@ -1,0 +1,16 @@
+---
+import Layout from "../components/Layout.astro";
+import { Dashboard } from "../components/Dashboard";
+---
+
+<Layout
+  title="我的学习"
+  desc="接着读、回看实验和复习错题。学习记录只保存在本机浏览器。"
+  page="me"
+>
+  <section class="wrap inner my-learning">
+    <div class="eyebrow">MY LEARNING　 /　 AI CHRONICLE</div>
+    <h1>我的学习</h1>
+    <Dashboard client:load />
+  </section>
+</Layout>

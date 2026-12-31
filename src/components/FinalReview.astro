@@ -93,14 +93,15 @@ const cases = [
 )}
 {slug === "interviews" && (
   <div class="cr-extra">
-    <h2>46 道口述题</h2>
+    <h2 id="bank">46 道口述题</h2>
+<input id="qa-search" type="search" aria-label="筛选口述题" placeholder="按题目或课名筛选"/>
+<p id="qa-count" role="status"></p>
     {lessons.map((l, i) => (
-      <details>
-        <summary>
-          {i + 1}. {l.question}
+      <details id={"oral-"+l.slug} data-title={l.title}>
+ <summary>{i + 1}. {l.question}
         </summary>
         <p>{l.answer}</p>
-        <a href={path(l)}>回到本课 ↗</a>
+        <a href={path(l)}>回到本课 ↗</a> <button class="qa-flag" data-id={l.slug}>加入复习</button>
       </details>
     ))}
   </div>
@@ -144,6 +145,21 @@ const cases = [
   </div>
 )}
 <script>
+import {read,save} from "../data"
+const box=document.querySelector<HTMLInputElement>("#qa-search")
+if(box)box.oninput=()=>{
+ let n=0
+ for(const q of document.querySelectorAll<HTMLElement>("details[data-title]")){
+ q.hidden=!(q.dataset.title+q.querySelector("summary")!.textContent!).toLowerCase().includes(box.value.toLowerCase().trim())
+ if(!q.hidden)n++
+ }
+ document.querySelector("#qa-count")!.textContent=n+" 道匹配"
+}
+for(const b of document.querySelectorAll<HTMLButtonElement>(".qa-flag")){
+ const key="oral-"+b.dataset.id
+ const refresh=()=>{b.textContent=read(key)==="1"?"移出复习":"加入复习"}
+ b.onclick=()=>{save(key,read(key)==="1"?"0":"1");refresh()};refresh()
+}
   const field = document.querySelector<HTMLInputElement>("#cr-word");
   if (field)
     field.oninput = () => {

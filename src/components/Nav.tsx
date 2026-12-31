@@ -23,6 +23,7 @@ import {
 } from "../data";
 const links = [
   ["home", "时间线", "/"],
+  ["me", "我的学习", "/me/"],
   ["index", "技术索引", "/topics/"],
   ["graph", "技术图谱", "/graph/"],
   ["course", "基础课", "/course/"],

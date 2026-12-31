@@ -1,8 +1,13 @@
 import { useState } from "react";
+import { save } from "../data";
 import * as actions from "../lessons/play";
 type Props = { fn: string; buttons: string[] };
 export function Practice({ fn, buttons }: Props) {
   const [i, set] = useState(0);
+  function change(index: number) {
+    set(index);
+    save("lab-" + location.pathname.split("/")[2], buttons[index]);
+  }
   const run = actions[fn as keyof typeof actions];
   const [note, values] = run(i);
   const base = Math.max(
@@ -15,7 +20,7 @@ export function Practice({ fn, buttons }: Props) {
     <div className="cr-lab">
       <div className="cr-controls">
         {buttons.map((name, j) => (
-          <button key={name} aria-pressed={i === j} onClick={() => set(j)}>
+          <button key={name} aria-pressed={i === j} onClick={() => change(j)}>
             {name}
           </button>
         ))}
@@ -42,7 +47,7 @@ export function Practice({ fn, buttons }: Props) {
         <small>
           第 {i + 1} / {buttons.length} 组 · 本页模拟
         </small>
-        <button onClick={() => set((i + 1) % buttons.length)}>
+        <button onClick={() => change((i + 1) % buttons.length)}>
           {i === buttons.length - 1 ? "回到第一组" : "下一组"} →
         </button>
       </div>
