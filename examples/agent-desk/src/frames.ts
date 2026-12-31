@@ -6,11 +6,16 @@ export const routes = ["fast", "quality", "balanced"] as const;
 export type Route = (typeof routes)[number];
 export type Prompt = {
   plan?: boolean;
+  tenant?: string;
   subject: string;
   manual: string;
   route: Route;
 };
-export type Frame = { model: Model; attempt: number; delta: string };
+export type Frame = {
+  model: Model | "desk-cloud";
+  attempt: number;
+  delta: string;
+};
 export type Sink = (frame: Frame, signal: AbortSignal) => Promise<void>;
 export class Fault extends Error {
   constructor(

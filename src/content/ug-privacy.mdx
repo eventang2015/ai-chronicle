@@ -1,0 +1,66 @@
+---
+id: "ug-privacy"
+name: "Inference Privacy"
+cn: "外发边界与租户治理"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 11 · 外发边界与租户治理"
+q: "只将生成放到云端，企业原文还会外发吗？"
+intro: "逐段审查哪些输入可以进入外部端点。"
+related: ["prod-rls","ug-deploy","ug-ledger"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["OpenAI 数据控制","https://developers.openai.com/api/docs/guides/your-data"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+团队把向量库放在内网，便认为所有资料都留在本地。实际上，把两段制度交给云端生成时，这两段正文已经外发。若使用云端重排，还会发送最终没被选择的候选。
+
+## 底层原理
+
+### 按数据经过的服务画边界
+
+嵌入阶段会发送建库片段或查询，重排阶段会发送问题和完整候选，生成阶段会发送提示模板、问题与入选证据。MCP 工具选择只发送业务动作与候选说明，订单编号由宿主绑定。向量数据库留在本地不代表上述内容从未离开内网。
+
+默认配置全部走本机。切换托管能力时，网关先检查服务端配置的租户允许列表，再检查即将发送的字段。教学规则覆盖部分邮件、手机号和样例业务编号。拒绝发生在预留与供应商请求之前。账本只保留模型、用量、时间和结果等元数据，业务库和图检查点仍包含原始资料。
+
+## 业务场景
+
+A 店获准使用托管生成也不代表 B 店获准。若 B 店触发已配置为外部服务的能力，当前网关直接拒绝。业务上要求不同门店走不同供给方时应分开部署或增加按租户选配的策略层。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-providers) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+列出每种部署会离开内网的输入。这里只比较知识问答，工具宿主使用的订单事实另受业务权限治理。
+
+```ts
+const fields={embed:["文档","查询"],rerank:["问题","全部候选"],generate:["问题","入选证据"]};
+function sent(keys:(keyof typeof fields)[]){
+ return [...new Set(keys.flatMap(k=>fields[k]))];
+}
+console.log([sent([]),sent(["generate"]),sent(["embed","rerank","generate"])]);
+```
+
+<ExampleOutput topic="ug-privacy" />
+
+控制外发最有效的方法是缩减字段和获得正向授权。服务商的保存选项、区域、访问协议与日志政策还需要独立确认。
+
+## 局限与取舍
+
+示例规则不是完整的敏感信息识别器。生产环境要给文档分级、按用途授权，落实删除、最短保留和审计。内部共享服务密钥也应逐步换成可轮换的工作负载身份。
+
+## 后续演进
+
+下一步读[本地、混合与托管部署](/technology/ug-deploy/)。对照三套部署的网络、凭据、成本和迁移顺序。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么要先做外发决策再考虑故障切换？</strong></summary>
+
+某台模型健康可用不代表有权接收这份数据。所有候选供应商都必须满足相同的数据约束，不能在事故期间绕过授权。
+
+</details>

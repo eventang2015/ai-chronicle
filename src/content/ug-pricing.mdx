@@ -1,0 +1,67 @@
+---
+id: "ug-pricing"
+name: "Token Pricing"
+cn: "Token 用量与整数计费"
+org: "IETF"
+date: "2017-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 09 · Token 用量与整数计费"
+q: "重排一批文档应按 Token、候选对还是搜索单位算？"
+intro: "用本地实测数据手算一张三阶段账单。"
+related: ["prod-metrics","ug-ledger","ug-quota"]
+source: "https://www.rfc-editor.org/rfc/rfc8259"
+further: ["Cohere Rerank v2","https://docs.cohere.com/v2/reference/rerank"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+财务看到一张工单有三条记录，有人把它们都按生成模型的输出单价结算。这样会混淆嵌入输入、重排输入和生成输出，也无法解释不同模型价格。
+
+## 底层原理
+
+### 先确认单位，再乘整数费率
+
+本地模型返回输入和输出 Token，计价按能力区分。网关将教学金额放大十亿倍，存成整数 nanos。生成输入每 Token 为 2000，输出为 6000，嵌入为 500，重排输入为 800。价格表标记为 training-36。所有费用都是示范值，没有货币结算含义。
+
+有些服务按搜索单位或候选对计价。接口把这类用量放到独立的 units 和 unit_kind 字段，不能把一对文档当成一个 Token。当前适配器可读取输入 Token 或显式搜索单位。候选对是预留的教学计价类型，不能根据文档条数猜测厂商账单。
+
+## 业务场景
+
+本次预览的嵌入输入 25，重排输入 220，生成输入 91、输出 20。三项依次为 12500、176000 和 302000 个最小单位，合计 490500，即 0.000490500 个教学计价单位。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-tariff) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+按原始整数计算，最后显示时再换算。把生成输出增长到 80，比较每一项的占比。
+
+```ts
+function bill(output:number){
+ const embed=25*500,rank=220*800,generate=91*2000+output*6000;
+ const total=embed+rank+generate;
+ return {embed,rank,generate,total,display:(total/1e9).toFixed(9)};
+}
+console.log([bill(20),bill(80)]);
+```
+
+<ExampleOutput topic="ug-pricing" />
+
+上面这张单总计 356 个 Token。不同模型的分词方式不同，这个总和用于教学配额，不能用统一单价直接乘总数。
+
+## 局限与取舍
+
+真实费用还可能包含缓存命中、推理 Token、批量折扣、最低计价、专属实例和税费。需要按有效时间保存版本化费率。汇总金额较大时保留数据库整数或使用 BigInt，避免超出安全整数范围。
+
+## 后续演进
+
+下一步读[用量账本与异常对账](/technology/ug-ledger/)。分开记录用量是否确定和请求是否完成。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不用回答的字数估算实际扣费？</strong></summary>
+
+分词与文字不是一一对应，输入还包含模板和证据。估算可用于预留，最终结算优先使用供应商用量与可核查账单。
+
+</details>

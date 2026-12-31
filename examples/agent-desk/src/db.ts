@@ -48,7 +48,7 @@ export function postgres(
   host: string,
   password: string,
   scopes?: readonly string[],
-  account: "desk_tool" | "desk_loader" | "desk_app" = "desk_app",
+  account: "desk_meter" | "desk_tool" | "desk_loader" | "desk_app" = "desk_app",
 ): Database {
   const pool = new Pool({
     host,

@@ -1,0 +1,66 @@
+---
+id: "ug-deploy"
+name: "Model Topologies"
+cn: "本地、混合与托管部署"
+org: "IETF"
+date: "2022-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 12 · 本地、混合与托管部署"
+q: "如何分阶段把四个本地模型迁到云端？"
+intro: "对照三套部署的网络、凭据、成本和迁移顺序。"
+related: ["lgd-tradeoffs","ug-verify","ug-privacy"]
+source: "https://www.rfc-editor.org/rfc/rfc9110"
+further: ["OpenAI 限流","https://developers.openai.com/api/docs/guides/rate-limits"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+本地练习有四个模型，企业部署却希望减少 GPU 投入并按需使用托管推理。一次替换所有服务，生成质量、索引和排序会一起变化，出现错答很难归因。
+
+## 底层原理
+
+### 按能力逐步替换
+
+第一阶段保留本地全链路建立可重复基线。第二阶段只迁生成，保留 BGE、向量数据库和重排。用相同问题与证据验证答复、工具选择、首片延迟与实际 Token。第三阶段按授权决定是否迁嵌入和重排。嵌入需要重建索引，重排需要重新校准，二者可以独立实施。
+
+模型网关保存上游凭据，API、Worker 和导入器只需要内部身份与兼容性配置。默认 Compose 没有配置外部模型名。云端私有端点可以通过新的供应商实现接入，生产网络还要限制出口、设置主备容量并给每个租户定义数据范围。
+
+## 业务场景
+
+在混合模式中，破损照片与凭证的制度摘要进入生成端点，未选中的另外几段不会发送给生成端点。若整批候选都禁止外发，就不能同时把重排切到外部服务。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-compose) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+根据变更类型生成发布清单。真实发布应把配置、凭据版本、索引版本和回退目标一起归档。
+
+```ts
+function checks(changes:string[]){
+ return ["权限核对",...(changes.includes("embed")?["重建索引"]:[]),
+ ...(changes.includes("rerank")?["校准门槛"]:[]),...(changes.includes("generate")?["流式与工具验证"]:[])];
+}
+console.log([checks(["generate"]),checks(["embed","rerank"])]);
+```
+
+<ExampleOutput topic="ug-deploy" />
+
+修改供应商配置后需要同步重建相关容器配置，不能只替换调用者。状态型图任务若仍依赖旧向量空间，应先排空或保留旧服务。
+
+## 局限与取舍
+
+本工程本地实跑了四个模型。外部接口仅经过回环协议测试，没有验证供应商账号权限、真实配额、价格和地域可用性。演练不需要购买服务。
+
+## 后续演进
+
+下一步读[用量核对与故障演练](/technology/ug-verify/)。用角色权限、账单差分和故障注入验收网关。
+
+<details className="review">
+<summary><small>面试追问</small><strong>所有模型上云后，本地系统还负责什么？</strong></summary>
+
+仍要负责身份、业务事实、知识筛选、审批、凭据与预算治理、审计和恢复。模型提供推理服务，业务承诺仍由平台作出。
+
+</details>

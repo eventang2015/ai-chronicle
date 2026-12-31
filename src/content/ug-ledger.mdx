@@ -1,0 +1,64 @@
+---
+id: "ug-ledger"
+name: "Usage Settlement"
+cn: "用量账本与异常对账"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 10 · 用量账本与异常对账"
+q: "请求断开后没有最终用量，可以直接退款吗？"
+intro: "分开记录用量是否确定和请求是否完成。"
+related: ["act-replay","ug-privacy","ug-pricing"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["Chat Completions","https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客户端在流式回答中途关闭页面。上游是否已经生成了全部答案，网关可能永远收不到最后一帧。立即把预留清零会低估费用，直接按满额扣费又缺少证据。
+
+## 底层原理
+
+### 将执行状态和计量状态分列
+
+pending 表示准入成功，账本已插入预留。拿到可信用量后标为 settled，把整数计价和输入输出写入同一行。如果调用退出但没有可用计量，标为 unknown，保留当日额度占用。如果进程直接消失，记录可能仍是 pending。outcome 另外表示调用本身的成功或失败。
+
+结算更新带上租户、行号和原状态条件，只能从 pending 完成一次。一次上游失败后换用另一个模型，会产生两行。这样能够保留最初那次调用的未知成本，不把它覆盖为备用模型的成功。
+
+## 业务场景
+
+停机演练后，A 店最小模型有一条 failed 与 unknown 组合，1.5B 的接管调用正常结算。未观测到用量不能证明已产生费用，也不能证明没有费用。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-meter) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+将已结算量和保守占用分开统计。下面不把未知量算进已确认账单。
+
+```ts
+const rows=[{state:"settled",actual:111,hold:2048},{state:"unknown",actual:0,hold:2048}];
+const used=rows.reduce((n,r)=>n+(r.state==="settled"?r.actual:r.hold),0);
+console.log({confirmed:rows[0].actual,used,unconfirmed:used-rows[0].actual});
+```
+
+<ExampleOutput topic="ug-ledger" />
+
+主管接口按门店返回结算、未决与失败统计。UTC 日切会更换准入统计窗口，历史记录仍应保留用于核对。
+
+## 局限与取舍
+
+当前工程没有自动拉取外部账单，也没有人工冲正接口。生产需要保存可匹配的供应商请求编号，建立待核对队列和有审计的补差流程。不能仅凭网络错误推断金额。
+
+## 后续演进
+
+下一步读[外发边界与租户治理](/technology/ug-privacy/)。逐段审查哪些输入可以进入外部端点。
+
+<details className="review">
+<summary><small>面试追问</small><strong>业务调用失败但供应商给出了合法用量怎么办？</strong></summary>
+
+记录失败结果与实际用量。客户是否退费属于产品账务规则，和供应商是否已经消耗算力是两个独立问题。
+
+</details>

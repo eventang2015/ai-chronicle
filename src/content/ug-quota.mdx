@@ -1,0 +1,67 @@
+---
+id: "ug-quota"
+name: "Quota Admission"
+cn: "多租户并发与额度预留"
+org: "IETF"
+date: "2012-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 08 · 多租户并发与额度预留"
+q: "只剩一次嵌入额度，六个并发请求会不会同时通过？"
+intro: "在 PostgreSQL 短事务内完成准入，拆分 RPM 和日预算。"
+related: ["prod-lock","ug-pricing","ug-fallback"]
+source: "https://www.rfc-editor.org/rfc/rfc6585"
+further: ["PostgreSQL 显式锁","https://www.postgresql.org/docs/16/explicit-locking.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+A 店只剩一次嵌入的额度，六位坐席同时点击检索。每个请求先查余额再异步调用模型，若都在结算前读到相同数字，就可能同时放行。
+
+## 底层原理
+
+### 先串行化准入，再并行调用
+
+请求速率与日预算控制的对象不同。网关统计最近 60 秒的实际尝试数，并按 UTC 自然日统计已结算输入输出与未决预留。每次实际发往供应商前，按租户取得 PostgreSQL 事务级咨询锁，检查两个条件并插入 pending 记录。提交后锁释放，模型调用在事务外执行。
+
+示例为嵌入预留 512、重排 3072、生成 2048 个 Token。它们是保守的准入参数，和最终账单不同。获得用量后改记实耗。实际超过预留时仍如实记账，下一次准入会看到新的余额。预留大小、模型上下文与输出上限要一起验证。
+
+## 业务场景
+
+实测把余量调到 512。六条检索都返回 429，但账本多了一条成功嵌入。第一条先取得预留，其他请求无法同时通过。第一条完成嵌入后，余额又不够申请重排，因此它也没有拿到完整检索结果。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-meter) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+只观察六个请求竞争同一预留的瞬间。把减余额这一步移出循环，就可以看到先查后用的风险。
+
+```ts
+let remaining=512;
+const accepted=Array.from({length:6},()=>{
+ if(remaining<512)return false;
+ remaining-=512;return true;
+});
+console.log({accepted:accepted.filter(Boolean).length,remaining});
+```
+
+<ExampleOutput topic="ug-quota" />
+
+应用内循环只表达步骤顺序。真实多副本需要共享数据库里的原子判断。准入被拒的请求不会新增调用账单。
+
+## 局限与取舍
+
+当前按阶段准入，允许部分步骤已经付出成本。若产品要求整条链路预检，需要为整单预留并管理剩余部分。高并发时逐次聚合账本会变慢，可引入独立计数器与定期核对。
+
+## 后续演进
+
+下一步读[Token 用量与整数计费](/technology/ug-pricing/)。用本地实测数据手算一张三阶段账单。
+
+<details className="review">
+<summary><small>面试追问</small><strong>RPM 和并发槽有什么区别？</strong></summary>
+
+RPM 限制一段时间内的请求次数，并发槽限制此时正在运行的数量。慢请求即使速率不高也能占满实例，两种限制需要配合。
+
+</details>

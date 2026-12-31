@@ -1,3 +1,4 @@
+import { edgeHeaders, unified } from "./edge";
 import {
   Fault,
   frames,
@@ -14,20 +15,27 @@ export class Inference {
       const r = await fetch("http://gateway:8081/generate", {
         method: "POST",
         redirect: "error",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(p),
+        headers: {
+          ...edgeHeaders(p.tenant),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...p, tenant: undefined }),
         signal,
       });
       if (!r.ok || !r.body) {
         await r.body?.cancel();
-        throw new Fault([429, 503, 504].includes(r.status) ? r.status : 502);
+        throw new Fault(
+          [403, 429, 503, 504].includes(r.status) ? r.status : 502,
+        );
       }
       let first: Frame | undefined;
       for await (const data of frames(r.body)) {
         if (data === "[DONE]" && first) return;
         const part: Frame = JSON.parse(data);
         if (
-          !models.includes(part.model) ||
+          !(part.model === "desk-cloud"
+            ? unified
+            : models.includes(part.model)) ||
           typeof part.delta !== "string" ||
           ![1, 2].includes(part.attempt) ||
           (first &&

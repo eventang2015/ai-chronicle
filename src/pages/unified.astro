@@ -1,0 +1,186 @@
+---
+import Layout from "../components/Layout.astro";
+import { UnifiedLab } from "../components/UnifiedLab";
+import "../styles/project.css";
+import "../styles/unified.css";
+import { Code } from "astro:components";
+const source = import.meta.glob<string>(
+  "../../examples/agent-desk/{src/*.ts,compose.unified.yaml,meter.sql}",
+  { query: "?raw", import: "default", eager: true },
+);
+const repo =
+  "https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/";
+const listing = [
+  ["compose.unified.yaml", "网络、配置与密钥边界"],
+  ["meter.sql", "计量角色、行级隔离与账本"],
+  ["src/setup-unified.ts", "生成本地凭据"],
+  ["src/gateway.ts", "NestJS 内部接口与准入"],
+  ["src/edge.ts", "业务侧客户端"],
+  ["src/unified.ts", "调度与首片前降级"],
+  ["src/providers.ts", "供应商接口、外发检查与协议适配"],
+  ["src/router.ts", "本地模型池与流式解析"],
+  ["src/frames.ts", "流式转发与错误处理"],
+  ["src/tariff.ts", "预留、单价与结算公式"],
+  ["src/meter.ts", "滚动窗口、租户锁与结算"],
+  ["src/db.ts", "数据库连接与租户事务"],
+  ["src/api.ts", "主管用量接口与知识预览"],
+  ["src/inference.ts", "生成服务客户端"],
+  ["src/documents.ts", "知识版本与向量空间"],
+  ["src/encoders.ts", "向量与重排输出校验"],
+  ["src/import-kb.ts", "入库与快照"],
+  ["src/retrieval.ts", "混合检索与重排阈值"],
+  ["src/check-unified.ts", "真实账单差分与并发演练"],
+  ["src/check-models.ts", "本地双模型停机核验"],
+  ["src/unified.test.ts", "回环协议与策略测试"],
+].map(([name, label]) => {
+  const body = source["../../examples/agent-desk/" + name];
+  if (!body) throw Error("Missing source " + name);
+  return {
+    name,
+    label,
+    body,
+    key:
+      name === "meter.sql"
+        ? "meter-sql"
+        : name.endsWith(".test.ts")
+          ? "unified-test"
+          : name.replace("src/", "").split(".")[0],
+    lang: name === "Dockerfile" ? "docker" : name.split(".").at(-1)!,
+  };
+});
+
+const setup =
+  'cd examples/agent-desk\nnpm ci\nnpm test\nif (!(Test-Path .env.desk31)) { npm run setup:secure }\nnpm run setup:rag\nnpm run setup:tools\nnpm run setup:graph\nnpm run setup:unified\n$dc = @("compose","--env-file",".env.desk31","--env-file",".env.rag33","--env-file",".env.tools34","--env-file",".env.graph35","--env-file",".env.unified36","-f","compose.secure.yaml","-f","compose.gateway.yaml","-f","compose.rag.yaml","-f","compose.tools.yaml","-f","compose.graph.yaml","-f","compose.unified.yaml")\nwsl -d Ubuntu-24.04 -- docker @dc config --quiet\nwsl -d Ubuntu-24.04 -- docker @dc build api\nwsl -d Ubuntu-24.04 -- docker @dc up -d --wait --no-build db redis embed rerank small large gateway\nwsl -d Ubuntu-24.04 -- docker @dc run --rm --no-deps indexer\nwsl -d Ubuntu-24.04 -- docker @dc up -d --wait --no-build --scale worker=2\nnpm run smoke:unified\nnpm run smoke:rag\nnpm run smoke:graph\nnpm run smoke:tools';
+const race =
+  '$limit = node dist/check-unified.js limit\nif ($LASTEXITCODE -ne 0 -or $limit -notmatch \'^[0-9]+$\') { throw "quota read failed" }\ntry {\n  wsl -d Ubuntu-24.04 --exec env "DESK_DAILY_TOKENS=$limit" docker @dc up -d --wait --no-build --no-deps --force-recreate gateway\n  if ($LASTEXITCODE -ne 0) { throw "gateway not ready" }\n  node dist/check-unified.js race\n  if ($LASTEXITCODE -ne 0) { throw "race failed" }\n  node dist/check-unified.js quota\n  if ($LASTEXITCODE -ne 0) { throw "quota check failed" }\n} finally {\n  wsl -d Ubuntu-24.04 -- docker @dc up -d --wait --no-build --no-deps --force-recreate gateway\n}';
+const fail =
+  'wsl -d Ubuntu-24.04 -- docker @dc stop small\ntry {\n  node dist/check-models.js down\n  if ($LASTEXITCODE -ne 0) { throw "fallback failed" }\n} finally {\n  wsl -d Ubuntu-24.04 -- docker @dc start small\n}\nStart-Sleep -Seconds 8\nnode dist/check-models.js recovered';
+---
+
+<Layout
+  title="Agent Desk · 统一模型网关实验室"
+  desc="从售后检索到流式回复，回放 Embedding、重排与生成的费用，演练额度不足、断流和本地降级。"
+  page="lab"
+>
+  <section class="wrap inner ad">
+    <div class="eyebrow">AGENT DESK　/　MODEL GATEWAY</div>
+    <h1>一张售后单，究竟花了多少 Token？</h1>
+    <p>
+      坐席问「破损退换」，后台先把问题变成向量，再对候选制度重排，最后生成回复。把额度调到仅剩
+      512，看看为什么没收到答案，账本里依然有一笔用量。
+    </p>
+    <nav class="ad-links" aria-label="实验导航">
+      <a href="/paths/#unified">18 步学习路线 ↗</a>
+      <a href="#boundary">云端接入 ↓</a>
+      <a href="#local">本地复现 ↓</a>
+      <a href="#failure">并发与故障 ↓</a>
+      <a href="#source">完整源码 ↓</a>
+      <a href="/graph-lab/">LangGraph ↗</a>
+    </nav>
+    <UnifiedLab client:load />
+    <p class="ad-note">
+      网页使用本地实测样例和网关的准入、计价函数。滑块和故障情景仅在浏览器内计算，不会调用模型。10
+      亿 nano 等于 1 个教学计价单位，与真实价格无关。
+    </p>
+    <article>
+      <h2>三笔结算，两个容易混淆的数字</h2>
+      <p>
+        这次预览合计使用 356 Token。嵌入花了 25 × 500，重排花了 220 ×
+        800，生成花了 91 × 2,000 加 20 × 6,000。合计 490,500 nano。生成每多输出
+        10 个 Token，账单就增加 60,000 nano。
+      </p>
+      <p>
+        日额度控制按阶段执行。第一次调用完成后释放多余预留，重排开始前要有 3,072
+        Token。所以这条样例至少需要 3,097
+        的初始额度才能通过。实耗低于它，原因在于发起请求时还不知道上游最终用量。
+        <a href="/technology/ug-quota/">拆解事务与并发窗口 ↗</a>
+      </p>
+      <h2 id="boundary">把哪一段交给云端？</h2>
+      <div class="ad-table">
+        <b>全本地</b>
+        <span>
+          Qwen 负责生成，BGE
+          负责嵌入与重排。先以公开样例建立质量、耗时和用量基线。
+        </span>
+        <b>混合</b>
+        <span>
+          只替换生成。留在本地的包括索引和未入选的候选，送到生成端的仍有问题与选中证据。对敏感工单先核实授权。
+        </span>
+        <b>三类托管</b>
+        <span>
+          嵌入会处理建库文段，重排会收到候选集合。逐项确认授权、驻留和保留期限，重建索引并校准排序。当前配置仍保留本地生成兜底。
+        </span>
+      </div>
+      <p>
+        API 与 Worker 从可信身份取得租户，向网关调用 /embed、/rerank 和
+        /generate。网关执行外发检查、配额预留、协议转换和结算。供应商字段止于适配器，业务只消费向量、有来源索引的分数或流式片段。
+      </p>
+      <p>
+        示例包含 OpenAI Chat Completions、Embeddings 和 Cohere Rerank v2 的
+        HTTPS 实现。云端协议用本机回环服务验收。
+        <a href={repo + "UNIFIED.md"}>配置与迁移清单 ↗</a> ·{" "}
+        <a href="#code-providers">读供应商代码 ↓</a> ·{" "}
+        <a href="/technology/ug-privacy/">外发前检查 ↗</a>
+      </p>
+      <h2 id="local">在 WSL Docker 复现</h2>
+      <p>
+        按<a href={repo + "KNOWLEDGE.md"}>知识库手册</a>准备四份 GGUF
+        权重和镜像，保留公开样例。用支持 !override 的
+        Compose，先停止占用同一端口的旧版练习。以下 PowerShell
+        命令从仓库根目录开始，默认不需要付费账号。
+      </p>
+      <Code lang="powershell" code={setup} />
+      <p>
+        统计以调用前后的差为准，建库也会消耗额度。检查 A 店三类用量增加、B
+        店没有变化、普通坐席读取主管账单返回
+        403。模型版本和提示词变化都可能影响数字。
+      </p>
+      <h2 id="failure">把额度压到一次嵌入，再停掉小模型</h2>
+      <p>
+        在独立的本地练习环境执行。第一段把日限额设为 A 店已用加
+        512。六个检索都应返回
+        429，但只有一次嵌入进入模型。再次请求时用量不再增加。
+      </p>
+      <Code lang="powershell" code={race} />
+      <p>
+        第二段停止 0.5B，验证首片前由 1.5B
+        接管，恢复后再验证首选。未拿到用量的尝试保留预留。已展示文本的中途断流由自动化测试单独覆盖。
+      </p>
+      <Code lang="powershell" code={fail} />
+      <p>停止容器并保留数据卷。</p>
+      <Code lang="powershell" code="wsl -d Ubuntu-24.04 -- docker @dc down" />
+      <h2 id="source">跟着一次调用读源码</h2>
+      <p>
+        先读 gateway.ts 和 unified.ts，再对照 providers.ts 与
+        meter.ts。以下源码直接来自<a href={repo}>可运行工程 ↗</a>。
+      </p>
+      {listing.map(({ name, key, label, body, lang }) => (
+        <details id={"code-" + key}>
+          <summary>
+            {name} · {label}
+          </summary>
+          <a href={repo + name}>在 GitHub 打开 ↗</a>
+          <Code lang={lang} code={body} />
+        </details>
+      ))}
+    </article>
+  </section>
+</Layout>
+<script>
+  function revealUnifiedSource() {
+    const key = location.hash.slice(1);
+    const target = document.getElementById(key);
+    if (target instanceof HTMLDetailsElement && key.startsWith("code-")) {
+      target.open = true;
+      target.scrollIntoView({ block: "start" });
+    }
+  }
+  window.addEventListener("hashchange", revealUnifiedSource);
+  document.addEventListener("click", (event) => {
+    const link =
+      event.target instanceof Element ? event.target.closest("a") : null;
+    if (link?.hash === location.hash && link.hash.startsWith("#code-"))
+      revealUnifiedSource();
+  });
+  revealUnifiedSource();
+</script>

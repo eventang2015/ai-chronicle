@@ -45,6 +45,7 @@ export async function callStep(f: Flow, inference: Inference) {
     if (available.length > 1) {
       stage = "model";
       const plan = await inference.draft({
+        tenant: f.tenant,
         plan: true,
         route: f.goal === "track" ? "fast" : "quality",
         subject:

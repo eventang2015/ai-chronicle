@@ -56,7 +56,12 @@ export class GraphWorker {
         }));
       },
       draft: (manual) =>
-        this.inference.draft({ subject: "破损退换", manual, route: "quality" }),
+        this.inference.draft({
+          tenant: f.tenant,
+          subject: "破损退换",
+          manual,
+          route: "quality",
+        }),
       apply: async () => {
         if (f.state !== "approved" || !f.reviewer || f.actor === f.reviewer)
           throw Error("approval required");

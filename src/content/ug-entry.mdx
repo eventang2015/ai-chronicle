@@ -1,0 +1,67 @@
+---
+id: "ug-entry"
+name: "Inference Gateway"
+cn: "三类模型的统一入口"
+org: "IETF"
+date: "2022-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 01 · 三类模型的统一入口"
+q: "一次破损售后预览，实际调用了几次模型？"
+intro: "沿请求追踪检索、重排与生成的三个费用边界。"
+related: ["gw-contract","ug-ports","ug-ops"]
+source: "https://www.rfc-editor.org/rfc/rfc9110"
+further: ["llama.cpp 服务","https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+主管要知道一张售后工单花了多少模型费用。原项目已经把两台 Qwen 放在网关后面，可坐席查资料时仍然由业务服务直连两个 BGE 容器。只统计生成请求，导入、向量化和重排都会漏掉。
+
+## 底层原理
+
+### 从业务入口追到模型边界
+
+以预览 A 店 T1 为例。坐席先通过 JWT 与成员校验，API 读取已授权的工单主题。网关的 embed 将查询转成向量，业务端按门店和快照在 PostgreSQL 召回候选。rerank 给前六条候选重新打分，业务端决定哪些证据可以入选。最后 generate 才把问题和证据转成流式草稿。
+
+三种能力使用统一的租户身份、准入与计量规则。文档导入容器也通过相同入口写入向量索引。Compose 覆盖文件移除 API、Worker 与导入器到原始推理网络的直连。订单权限、知识库筛选和人工审批仍由业务服务负责。
+
+## 业务场景
+
+实测这一次预览产生三条已结算的模型记录，分别对应查询向量、候选重排和生成。一次检索如果没有足够证据，预览会提前停止，前面的检索工作仍然发生了。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-gateway) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+先列出一条业务路径实际走过的能力。把命中证据改为假，观察少掉哪一段费用。
+
+```ts
+function path(hasEvidence:boolean){
+ const calls=["embed","rerank"];
+ if(hasEvidence)calls.push("generate");
+ return calls;
+}
+console.log({preview:path(true),abstain:path(false)});
+```
+
+<ExampleOutput topic="ug-entry" />
+
+如果连候选都没有，重排也可以跳过。批量导入则只有嵌入请求。核算成本时应比较真实调用记录，不能固定乘三。
+
+## 局限与取舍
+
+统一入口增加了一跳，也增加了故障集中点。本地环境只有一个网关实例。生产需要对网关本身做多副本、超时预算和下游容量隔离。
+
+## 后续演进
+
+下一步读[模型契约与依赖注入](/technology/ug-ports/)。区分流式文本、固定维向量和候选索引。
+
+<details className="review">
+<summary><small>面试追问</small><strong>把所有服务合成一个网关，为什么还保留业务服务？</strong></summary>
+
+网关管理模型调用的共性。客户是否有权看某份制度、工单能否登记售后，都需要业务事实，模型网关不具备这些事实。
+
+</details>

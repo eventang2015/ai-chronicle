@@ -1,0 +1,70 @@
+---
+id: "ug-ports"
+name: "Capability Contracts"
+cn: "模型契约与依赖注入"
+org: "IETF"
+date: "2017-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 02 · 模型契约与依赖注入"
+q: "三个模型都能发 HTTP 请求，为什么还要定义三份契约？"
+intro: "区分流式文本、固定维向量和候选索引。"
+related: ["act-ports","ug-adapter","ug-entry"]
+source: "https://www.rfc-editor.org/rfc/rfc8259"
+further: ["Chat Completions","https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+把生成、向量、重排都包装成输入一串字符串、返回一个对象，短期接入很快。第一次切换厂商时，业务层就要到处判断字段名、顺序和结束方式。
+
+## 底层原理
+
+### 保持能力语义稳定
+
+生成是一段有开始、增量、完成或中断的事件流，需要背压和取消。嵌入是固定表示空间里的数字向量，必须校验维度、有限性和模长。重排接收问题和有序候选，返回每条输入位置和相关分，需要防止重复、越界与漏项。三者共享调用策略，但返回语义不同。
+
+NestJS 在启动时构造 Unified 并注入 Router、Providers 和 Meter。业务端只传经过授权的门店及该能力所需数据。统一层核对模型配置、外发策略、计费和返回契约，供应商实现负责实际 HTTP 交换。
+
+## 业务场景
+
+把查询端的 BGE 换成托管嵌入时，调用者仍然要得到可以存入 vector(512) 的向量。若只换了 URL，查询端可能拿到另一种向量，SQL 仍成功，检索质量却已失真。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-unified) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+用可辨识联合类型让编译器约束不同结果的访问方式。实际项目保留三个独立方法，流式结果交给 sink 消费。
+
+```ts
+type Result={kind:"generate";delta:string}|{kind:"embed";vector:number[]}|{kind:"rerank";indices:number[]};
+function describe(r:Result){
+ switch(r.kind){
+ case "generate":return r.delta;
+ case "embed":return r.vector.length;
+ case "rerank":return r.indices[0];
+ }
+}
+console.log([describe({kind:"embed",vector:[1,2]}),describe({kind:"rerank",indices:[3,1]})]);
+```
+
+<ExampleOutput topic="ug-ports" />
+
+类型能约束内部调用者。HTTP 响应来自运行时，仍须经过实际数据校验。示例中的二维向量只用于演示类型。
+
+## 局限与取舍
+
+完整接口还要定义批量上限、响应大小、错误分类、模型版本与可取消性。当前项目逐段嵌入，未实现大规模批处理。
+
+## 后续演进
+
+下一步读[可替换云端供应商](/technology/ug-adapter/)。拆解 OpenAI 与 Cohere 的适配器及离线合同测试。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不让浏览器把模型地址直接传给接口？</strong></summary>
+
+端点、凭据和允许发送的数据由服务端共同决定。浏览器只表达业务偏好，服务端才能统一治理供应商范围与费用。
+
+</details>

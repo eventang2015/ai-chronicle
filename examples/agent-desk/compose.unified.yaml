@@ -1,0 +1,38 @@
+name: chronicle-desk36
+x-client: &client
+  DESK_UNIFIED: "1"
+  DESK_EDGE_KEY: ${DESK_EDGE_KEY:?run setup:unified}
+  DESK_EMBED_MODEL: ${DESK_EMBED_MODEL:-}
+  DESK_RANK_MODEL: ${DESK_RANK_MODEL:-}
+  DESK_RANK_FLOOR: ${DESK_RANK_FLOOR:-}
+  DESK_RANK_GAP: ${DESK_RANK_GAP:-}
+services:
+  db:
+    environment:
+      DESK_METER: ${DESK_METER:?run setup:unified}
+    volumes:
+      - ./meter.sql:/docker-entrypoint-initdb.d/006.sql:ro
+  gateway:
+    image: chronicle-desk36:local
+    networks: !override [clients, inference, retrieval, default]
+    environment:
+      <<: *client
+      DESK_METER: ${DESK_METER:?run setup:unified}
+      DESK_RPM: ${DESK_RPM:-300}
+      DESK_DAILY_TOKENS: ${DESK_DAILY_TOKENS:-1000000}
+      DESK_CHAT_MODEL: ${DESK_CHAT_MODEL:-}
+      DESK_EXTERNAL_TENANTS: ${DESK_EXTERNAL_TENANTS:-}
+      DESK_OPENAI_KEY: ${DESK_OPENAI_KEY:-}
+      DESK_COHERE_KEY: ${DESK_COHERE_KEY:-}
+  api:
+    image: chronicle-desk36:local
+    networks: !override [default,clients]
+    environment: *client
+  worker:
+    image: chronicle-desk36:local
+    networks: !override [default,clients]
+    environment: *client
+  indexer:
+    image: chronicle-desk36:local
+    networks: !override [default,clients]
+    environment: *client

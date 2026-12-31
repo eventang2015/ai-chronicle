@@ -1,0 +1,65 @@
+---
+id: "ug-fallback"
+name: "Stream Failover"
+cn: "按能力设计降级路径"
+org: "IETF"
+date: "2022-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 07 · 按能力设计降级路径"
+q: "主模型停机时，哪一刻之后必须放弃自动切换？"
+intro: "区分首片前重试、部分输出和向量语义漂移。"
+related: ["gw-failover","ug-quota","ug-rank"]
+source: "https://www.rfc-editor.org/rfc/rfc9110"
+further: ["SSE 事件流","https://html.spec.whatwg.org/multipage/server-sent-events.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+坐席已经看到“请上传照片”，随后模型连接断开。若另一台模型从头生成，界面可能拼接出重复要求，甚至出现互相矛盾的材料清单。
+
+## 底层原理
+
+### 第一个可见增量是切换边界
+
+生成请求先受总时间约束。托管生成遇到可重试网络故障或特定上游状态，并且还没有可见输出时，可转入本地双模型路由。本地路由会跳过刚失败的实例，释放并发槽后再尝试备用。每次实际尝试单独做准入和记账。鉴权、外发拒绝和本地额度不足不能靠切换绕过。
+
+输出第一段正文后，自动切换关闭。后续故障只产生中断并终止当前流。向量与重排还有额外语义约束，不能简单复制生成的备用策略。当前没有跨空间向量回退，也没有自动切到未校准的重排模型。
+
+## 业务场景
+
+在 WSL 停掉 small 后，fast 预览由 1.5B 在第二次本地尝试完成。恢复 small 并等待冷却结束后，下一次 fast 回到 0.5B。失败的第一次没有返回用量，因此留下单独的待核对记录。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-unified) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+区分短暂故障、权限拒绝和已经输出的情形。对照 router.ts 和 unified.ts 中两级切换的触发条件。
+
+```ts
+function fallback(transient:boolean,visible:boolean,hasBudget:boolean){
+ return transient&&!visible&&hasBudget?"switch":"stop";
+}
+console.log([fallback(true,false,true),fallback(true,true,true),fallback(false,false,true),fallback(true,false,false)]);
+```
+
+<ExampleOutput topic="ug-fallback" />
+
+客户端看到的 attempt 表示该路由内部的尝试编号。跨托管和本地服务核算总调用量时，应查每次网关记录。
+
+## 局限与取舍
+
+示例中的本地回退要求 Qwen 能处理当前提示和输出格式。更长上下文或不同能力的云端请求，应显式判断备用模型是否兼容，并做容量预留。
+
+## 后续演进
+
+下一步读[多租户并发与额度预留](/technology/ug-quota/)。在 PostgreSQL 短事务内完成准入，拆分 RPM 和日预算。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么首片超时和整段输出超时要分开？</strong></summary>
+
+首片前可以在总预算内重新选择服务。首片后关注流持续时间、背压与取消，此时重复生成已经无法保持原子交付。
+
+</details>

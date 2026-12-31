@@ -1,0 +1,67 @@
+---
+id: "ug-embed"
+name: "Embedding Port"
+cn: "Embedding 迁移与索引一致性"
+org: "IETF"
+date: "2017-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 05 · Embedding 迁移与索引一致性"
+q: "同样是 512 维，为何不能直接切向量服务？"
+intro: "将编码协议与文档快照绑定，避免检索空间混用。"
+related: ["kb-embed","ug-rank","ug-stream"]
+source: "https://www.rfc-editor.org/rfc/rfc8259"
+further: ["Embeddings","https://developers.openai.com/api/reference/resources/embeddings/methods/create"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+知识库原来由本地 BGE 编码。将查询切到另一款同为 512 维的模型，数据库不会发生维度异常，却可能返回完全无关的条款。
+
+## 底层原理
+
+### 空间标识必须覆盖建库和查询
+
+本项目的本地配置记录模型版本、CLS 池化、维度、权重摘要和编码约定。BGE 查询增加检索前缀，文档输入由标题与正文组成。云端适配器使用原始文本和显式输出维度，不沿用 BGE 的查询前缀。服务端和调用方都会对照空间标识。
+
+导入器把编码标识与片段序列计算成知识快照。切换模型后即使文档完全相同，也会得到另一个快照。检索端核对索引中的编码标识，网关还要检查请求声明的空间和当前配置一致。只检查向量长度无法验证这些语义。
+
+## 业务场景
+
+本次首次导入两家门店共 22 个片段，全部经过网关。重复导入相同材料可复用原快照。若迁到云端，新索引的建立会再产生文档嵌入费用，并将获准文档发往相应服务。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-encoders) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+用两条等长向量演示轴交换。原本最相关的候选在另一个坐标系下可能变成最后一名。
+
+```ts
+const docs=[[1,0],[0,1]];
+function best(q:number[]){
+ const scores=docs.map(d=>d[0]*q[0]+d[1]*q[1]);
+ return scores.indexOf(Math.max(...scores));
+}
+console.log({original:best([1,0]),changed:best([0,1])});
+```
+
+<ExampleOutput topic="ug-embed" />
+
+上线时独立构建新索引，用同一批查询对照召回、时延和拒答。发布应同时选择索引与查询模型，保留能读取旧任务的兼容路径。
+
+## 局限与取舍
+
+当前部署配置每次只有一个活动向量编码器，不能同时服务两种空间。不得在旧图任务尚需检索时直接覆盖配置。滚动迁移需要并存服务或先排空旧任务。
+
+## 后续演进
+
+下一步读[重排适配与阈值校准](/technology/ug-rank/)。从重排响应恢复原候选身份并检查计量单位。
+
+<details className="review">
+<summary><small>面试追问</small><strong>模型别名不变，服务端换了权重怎么办？</strong></summary>
+
+优先固定可追溯的模型版本。无法固定时用基准句对、召回回归和分布监测发现漂移，并主动升级编码标识。
+
+</details>

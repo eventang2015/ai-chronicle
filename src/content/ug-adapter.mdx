@@ -1,0 +1,66 @@
+---
+id: "ug-adapter"
+name: "Provider Adapters"
+cn: "可替换云端供应商"
+org: "IETF"
+date: "2022-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 03 · 可替换云端供应商"
+q: "如何切换模型服务，又不把供应商字段散进业务层？"
+intro: "拆解 OpenAI 与 Cohere 的适配器及离线合同测试。"
+related: ["act-migration","ug-stream","ug-ports"]
+source: "https://www.rfc-editor.org/rfc/rfc9110"
+further: ["OpenAI 快速入门","https://developers.openai.com/api/docs/quickstart"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一张售后单可以使用本地生成，也可以接入企业获准的云端 API。前者通过容器别名访问，后者要求独立凭据、特定字段和不同的返回格式。最容易出错的是把本地协议原封不动地转发出去。
+
+## 底层原理
+
+### 一个适配器负责一次协议翻译
+
+HttpProviders 将业务输入映射到固定端点。OpenAI Chat Completions 使用 messages、流式选项和输出上限，工具规划另外发送严格 JSON Schema。嵌入接口发送单条文本并指定 512 维。Cohere v2 重排请求携带问题和候选列表，要求返回全部候选，宿主按输入位置映射结果。
+
+模型名称由服务配置指定。OpenAI 与 Cohere 凭据分别注入网关，只发往对应的 HTTPS 端点。请求禁止自动跳转。租户标识、内部网关调用凭据和用户 JWT 不属于供应商请求体。兼容私有端点时可实现新的 Providers 并在工厂中装配。
+
+## 业务场景
+
+测试用回环 HTTP 服务接收三次请求，验证路径、不同凭据、输入字段、返回索引和计费数据。即使本地测试误用了另一家厂商的凭据，也会直接失败。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-providers) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+用显式字段映射避免把内部对象整体展开到网络。对照 providers.ts 中三个真实 HTTP 请求的构造方法。
+
+```ts
+const internal={tenant:"A",request:"r7",text:"怎样换货",route:"fast"};
+function payload(x:typeof internal){
+ return {model:"example-vector",input:x.text,dimensions:512};
+}
+console.log(Object.keys(payload(internal)));
+```
+
+<ExampleOutput topic="ug-adapter" />
+
+示例模型名是占位符。实际模型必须支持所选 API、流式用量、结构化输出或所需维度。代码提供可替换实现，没有使用付费账号验证真实云端。
+
+## 局限与取舍
+
+兼容某种 HTTP 格式仍可能在终止原因、错误码、计费口径和限流头上不同。迁移前用固定样本做契约验证，另做真实环境的小流量验收。
+
+## 后续演进
+
+下一步读[流式响应与尾帧用量](/technology/ug-stream/)。识别 SSE 事件、空候选用量帧和流结束标志。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么设置不保留生成记录后仍要审查外发？</strong></summary>
+
+输入已经离开业务环境。服务端留存、日志、地域和合同义务需要单独评估。请求字段只能控制它明确覆盖的行为。
+
+</details>

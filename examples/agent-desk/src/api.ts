@@ -1,3 +1,7 @@
+import { summary } from "./meter";
+import { unified } from "./edge";
+import { Fault } from "./frames";
+import { HttpException } from "@nestjs/common";
 import { ValidateIf } from "class-validator";
 import { Flows } from "./flows";
 import { IsInt, Min, Max } from "class-validator";
@@ -102,12 +106,32 @@ class DeskController {
   ) {
     return this.flows.decide(p, path.id, input.rev, input.decision);
   }
+  @Allow("overview")
+  @Get("model-usage")
+  async usage(@Current() p: Profile) {
+    if (!unified) throw new NotFoundException();
+    return {
+      day: "UTC",
+      currency: "training-nanos",
+      rows: await within(this.store.db, p.tenant, (q) => summary(q, p.tenant)),
+    };
+  }
+  private async lookup(tenant: string, question: string) {
+    try {
+      return await this.knowledge.search(tenant, question);
+    } catch (e) {
+      throw new HttpException(
+        "retrieval unavailable",
+        e instanceof Fault ? e.status : 502,
+      );
+    }
+  }
   @Allow("read")
   @Post("knowledge/search")
   @HttpCode(200)
   async search(@Current() p: Profile, @Body() input: SearchDto) {
     if (!this.knowledge.enabled) throw new NotFoundException();
-    const { version, evidence } = await this.knowledge.search(
+    const { version, evidence } = await this.lookup(
       p.tenant,
       input.question.trim(),
     );
@@ -130,7 +154,7 @@ class DeskController {
     });
     if (!context) throw new NotFoundException();
     if (this.knowledge.enabled) {
-      const result = await this.knowledge.search(p.tenant, context.subject);
+      const result = await this.lookup(p.tenant, context.subject);
       if (!result.context)
         throw new UnprocessableEntityException("insufficient evidence");
       context.manual = result.context;
@@ -141,7 +165,11 @@ class DeskController {
       );
     }
     await relay(response, (sink, signal) =>
-      this.inference.stream({ ...context, route: input.route }, sink, signal),
+      this.inference.stream(
+        { tenant: p.tenant, ...context, route: input.route },
+        sink,
+        signal,
+      ),
     );
   }
   @Allow("submit")

@@ -1,0 +1,66 @@
+---
+id: "ug-stream"
+name: "Streaming Usage"
+cn: "流式响应与尾帧用量"
+org: "IETF"
+date: "2022-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 04 · 流式响应与尾帧用量"
+q: "已经读到 stop，为什么账本仍可能缺少 Token？"
+intro: "识别 SSE 事件、空候选用量帧和流结束标志。"
+related: ["gw-stream","ug-embed","ug-adapter"]
+source: "https://www.rfc-editor.org/rfc/rfc9110"
+further: ["Chat Completions","https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+本地抓到一段看似完整的流。正文已经结束，后面却还有一个 choices 为空的事件。如果见到空数组就报错，用户读到完整内容后仍会收到中断，同时丢掉最有价值的用量信息。
+
+## 底层原理
+
+### 字节、事件和推理完成是三层状态
+
+网络分片可能切在中文 UTF-8 字符中间，也可能一次包含多条事件。frames.ts 先增量解码，再按行读取 data 字段，遇到空行拼出完整事件。解析层处理注释、换行、容量上限与连接关闭，业务层再读取 choices 与 usage。
+
+请求显式打开 include_usage。正常内容结束时要求 finish_reason 为 stop，随后允许一个空候选用量帧。读到结束标记才确认流完整。消费方写入过慢时等待 drain，客户端关闭则触发取消。计费回调与正文输出各走一条路径。
+
+## 业务场景
+
+本次预览的生成记录为输入 91、输出 20 个 Token。网页里显示了多少个字、收到多少段 delta，都不能用来替代这两个数。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-router) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+对比停止正文、收到计量和完整结束三个条件。在下面的序列中移除 usage，观察哪些判断会改变。
+
+```ts
+function scan(events:string[]){
+ return {stopped:events.includes("stop"),metered:events.includes("usage"),
+ complete:events.includes("stop")&&events.at(-1)==="DONE"};
+}
+console.log([scan(["delta","stop","usage","DONE"]),scan(["delta","stop","DONE"]),scan(["delta"])]);
+```
+
+<ExampleOutput topic="ug-stream" />
+
+能完成正文而缺少最终用量，也可能先收到用量再断开。账本分别保存服务结果和计量状态。缺失的用量不会按零结算。
+
+## 局限与取舍
+
+当前实现面向单候选文本流。多候选、音频增量、原生工具参数分片及其他厂商事件协议需要独立解析。浏览器已经看过的部分输出不能由服务器撤回。
+
+## 后续演进
+
+下一步读[Embedding 迁移与索引一致性](/technology/ug-embed/)。将编码协议与文档快照绑定，避免检索空间混用。
+
+<details className="review">
+<summary><small>面试追问</small><strong>流断了可以按最后一段字符位置让另一个模型续写吗？</strong></summary>
+
+不同模型没有共享生成状态，文本位置不能恢复采样上下文。应该把部分输出标记为中断，由用户或上层流程决定是否重新生成。
+
+</details>

@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Agent Desk local exercise
-  version: 3.5.0
+  version: 3.6.0
   description: Use the demo selector only on 3030 and JWT only on 3131. Both are local exercises.
 servers:
   - url: http://127.0.0.1:3030
@@ -210,13 +210,14 @@ paths:
                     items: { $ref: '#/components/schemas/Evidence' }
         "400": { description: Invalid question or extra fields }
         "401": { description: Identity required }
-        "403": { description: Read permission required }
+        "403": { description: Read permission required or external processing denied }
         "404": { description: Knowledge mode disabled }
-        "500": { description: Retrieval unavailable }
+        "429": { description: Model quota exceeded }
+        "502": { description: Retrieval unavailable }
   /v1/preview:
     post:
-      summary: Stream one internal preview using the local gateway overlay
-      description: Requires a current agent. No billing or persistence. The preview is unreviewed. A disconnected stream without [DONE] must be discarded.
+      summary: Stream one internal preview using the gateway overlay
+      description: Requires a current agent. No business points are deducted. The unified overlay records model attempts and usage. The preview is unreviewed. A disconnected stream without [DONE] must be discarded.
       servers:
         - url: http://127.0.0.1:3131
       security:
@@ -234,7 +235,7 @@ paths:
                 route: { type: string, enum: [fast, quality, balanced] }
       responses:
         "200":
-          description: SSE frames containing model, attempt and delta, followed by [DONE] on success or an interrupted error on failure
+          description: SSE frames containing model (desk-0.5b, desk-1.5b or desk-cloud), attempt and delta, followed by [DONE] on success or an interrupted error on failure
           headers:
             X-Knowledge-Snapshot:
               description: Active version in RAG mode
@@ -252,10 +253,10 @@ paths:
 
         "400": { description: Invalid route or ticket }
         "401": { description: Identity required }
-        "403": { description: Agent only }
+        "403": { description: Agent only or external processing denied }
         "404": { description: Ticket unavailable or gateway mode disabled }
         "422": { description: Insufficient evidence in RAG mode }
-        "429": { description: Waiting room full }
+        "429": { description: Waiting room full or model quota exceeded }
         "502": { description: Upstream error before content }
         "503": { description: No eligible model }
         "504": { description: Deadline exhausted before content }
@@ -334,6 +335,49 @@ paths:
         "403": { description: Reviewer only }
         "404": { description: Not in this tenant }
         "409": { description: Not reviewable }
+  /v1/model-usage:
+    get:
+      summary: Aggregate today's model attempts for the authenticated reviewer's store
+      description: Unified overlay only. UTC day of dispatch. Integer totals are decimal strings. Teaching rates only.
+      servers:
+        - url: http://127.0.0.1:3131
+      security:
+        - AccessToken: []
+      responses:
+        "200":
+          description: Pending and unknown attempts retain their Token reservation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [day, currency, rows]
+                properties:
+                  day: { const: UTC }
+                  currency: { const: training-nanos }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      required: [capability, provider, model, tariff, unit_kind, attempts, settled, pending, unknown, failed, input_tokens, output_tokens, units, nanos, reserved]
+                      properties:
+                        capability: { enum: [generate, embed, rerank] }
+                        provider: { enum: [local, openai, cohere] }
+                        model: { type: string }
+                        tariff: { type: string }
+                        unit_kind: { enum: [null, tokens, pairs, search] }
+                        attempts: { type: integer, minimum: 0 }
+                        settled: { type: integer, minimum: 0 }
+                        pending: { type: integer, minimum: 0 }
+                        unknown: { type: integer, minimum: 0 }
+                        failed: { type: integer, minimum: 0 }
+                        input_tokens: { type: string, pattern: '^[0-9]+$' }
+                        output_tokens: { type: string, pattern: '^[0-9]+$' }
+                        units: { type: string, pattern: '^[0-9]+$' }
+                        nanos: { type: string, pattern: '^[0-9]+$' }
+                        reserved: { type: string, pattern: '^[0-9]+$' }
+        "401": { description: Identity required }
+        "403": { description: Reviewer only }
+        "404": { description: Unified overlay disabled }
   /v1/overview:
     get:
       summary: Read a tenant summary as reviewer

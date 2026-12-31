@@ -1,0 +1,65 @@
+---
+id: "ug-rank"
+name: "Rerank Port"
+cn: "重排适配与阈值校准"
+org: "IETF"
+date: "2017-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 06 · 重排适配与阈值校准"
+q: "云端按相关性重排了数组，怎样把分数交还给原文？"
+intro: "从重排响应恢复原候选身份并检查计量单位。"
+related: ["kb-rank","ug-fallback","ug-embed"]
+source: "https://www.rfc-editor.org/rfc/rfc8259"
+further: ["Cohere Rerank v2","https://docs.cohere.com/v2/reference/rerank"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+重排接口通常把最相关的候选放在第一行。第一行可能对应请求里的第六个文档。如果按返回顺序写回原数组，分数很高但引用却是错的。
+
+## 底层原理
+
+### 先恢复身份，再比较数值
+
+每个结果的 index 指向原始候选位置。网关检查结果数、整数索引、越界、重复和非有限分数，只选择索引与分值字段。检索端通过映射表把分数附到原片段，按相关分降序排列。证据的租户、版本、文件名和行号始终来自原记录。
+
+本地 BGE 返回的原始分既可能小于零也可能大于一。本项目的托管重排示例要求显式配置已验证的门槛与相对差距，不能沿用本地的负数门槛。分布变化后要重新评估单证据、多证据和无答案题。
+
+## 业务场景
+
+查询破损退换时，融合阶段交给重排器最多六段正文。外部重排将看到全部候选，即使最后只有一段进入生成。这次本地返回 220 个输入 Token，并没有按六个请求结算。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-retrieval) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+下面模拟返回列表把位置 1 排到位置 0 前面。再观察如何按原始下标找回制度名称。
+
+```ts
+const docs=["运费","破损"];
+const ranked=[{index:1,score:0.93},{index:0,score:0.12}];
+const byIndex=new Map(ranked.map(x=>[x.index,x.score]));
+console.log(docs.map((name,i)=>({name,score:byIndex.get(i)})));
+```
+
+<ExampleOutput topic="ug-rank" />
+
+重排适配器可读取供应商返回的 billed_units。已知输入 Token 和搜索单位走不同分支。缺少可识别的计量字段就进入待核对。
+
+## 局限与取舍
+
+部署配置约束了分数范围，无法自动证明选定阈值适合业务。还需记录模型、数据集、候选数量和校准版本，避免上游升级悄悄改变拒答率。
+
+## 后续演进
+
+下一步读[按能力设计降级路径](/technology/ug-fallback/)。区分首片前重试、部分输出和向量语义漂移。
+
+<details className="review">
+<summary><small>面试追问</small><strong>重排超时能直接把 RRF 分数送进原门槛吗？</strong></summary>
+
+两种评分的含义不同。需要单独评估降级策略。当前版本保守地返回服务异常，防止不可靠证据进入生成。
+
+</details>

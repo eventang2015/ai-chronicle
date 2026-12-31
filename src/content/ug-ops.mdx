@@ -1,0 +1,65 @@
+---
+id: "ug-ops"
+name: "Gateway Operations"
+cn: "网关容量与生产可观测性"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 14 · 网关容量与生产可观测性"
+q: "单次价格下降，为什么每张工单的总成本却上升了？"
+intro: "从尝试次数、Token、延迟和缺失用量分析成本。"
+related: ["act-ops","ug-entry","ug-verify"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["OpenAI 限流","https://developers.openai.com/api/docs/guides/rate-limits"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+单次生成费用下降，但每张成功售后单的成本却上涨。原因可能是请求重复、重排候选过长、超时重试增多或更多任务在最后一步被拒绝。
+
+## 底层原理
+
+### 拆开吞吐、等待、用量和业务结果
+
+按租户和能力统计尝试数、已结算输入输出、未决预留及失败数。网关已有首片时间、请求耗时、并发槽和等待区记录。用量统计侧重已发生的工作，时延记录帮助定位排队、模型故障和切换。统计接口只允许主管读取本店 UTC 当日汇总。
+
+优化前先确定分母。一次生成、一张受理单、一张通过审核的售后单是三种不同口径。每张完成单成本要纳入此前的失败、重试和分摊后的建库成本。每阶段的 P95 可以诊断瓶颈，端到端 P95 必须从同一批完整请求求得。
+
+## 业务场景
+
+停机时主模型首片等待占据了大部分耗时，备用模型虽然成功，顾客还是感受到长时间等待。只看成功率会漏掉这种体验问题。另一组并发实验则展示了在中间阶段耗费预算后被拒的成本。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-api) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+比较两个版本的单次价格与每张成功单成本。所有数字都是教学假设。
+
+```ts
+function unit(price:number,attempts:number,completed:number){
+ return completed?Number((price*attempts/completed).toFixed(5)):null;
+}
+console.log([unit(0.001,100,90),unit(0.0008,150,80)]);
+```
+
+<ExampleOutput topic="ug-ops" />
+
+价格降低不代表完成成本一定下降。先看失败分布与重试放大，再决定压缩证据、优化路由还是调整预算。
+
+## 局限与取舍
+
+当前示例没有集中式链路追踪、多区域容灾、自动清理和分布式全局并发上限。单机并发槽不能限制其他网关副本。生产应根据服务能力增加有界等待、共享配额和按租户的公平调度。
+
+## 后续演进
+
+继续读[质量与成本门槛](/technology/perf-gate/)，验证变更。
+
+<details className="review">
+<summary><small>面试追问</small><strong>准备扩容时最先看哪组指标？</strong></summary>
+
+先把排队、首片、生成和检索耗时拆开。如果排队增长而实例繁忙，可以评估扩容。如果主要是授权失败或额度拒绝，增加推理副本通常无效。
+
+</details>

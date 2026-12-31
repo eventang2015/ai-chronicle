@@ -44,7 +44,8 @@ async function publish(db: Database, tenant: string) {
   );
   const vectors: number[][] = [];
   if (!found.length)
-    for (const chunk of chunks) vectors.push(await embed(material(chunk)));
+    for (const chunk of chunks)
+      vectors.push(await embed(material(chunk), false, tenant));
   // Only publication holds a database connection. Concurrent publishers serialize per store.
   await within(db, tenant, async (q) => {
     await q("SELECT pg_advisory_xact_lock(333,$1::int)", [

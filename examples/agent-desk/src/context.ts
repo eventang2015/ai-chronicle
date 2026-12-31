@@ -15,6 +15,7 @@ export function assemble<T extends { body: string; score: number }>(
   question: string,
   budget = 220,
   floor = threshold,
+  gap = 2,
 ) {
   const missing = new Set(codes(question)),
     explicit = missing.size > 0;
@@ -24,7 +25,8 @@ export function assemble<T extends { body: string; score: number }>(
   for (const h of hits) {
     if (h.score < floor || seen.has(h.body)) continue;
     const covered = codes(h.body).filter((code) => missing.has(code));
-    if (explicit ? covered.length === 0 : h.score < hits[0].score - 2) continue;
+    if (explicit ? covered.length === 0 : h.score < hits[0].score - gap)
+      continue;
     const next = context ? context + "\n" + h.body : h.body;
     if (next.length > budget) continue;
     evidence.push(h);

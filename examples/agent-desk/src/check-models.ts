@@ -58,7 +58,7 @@ async function preview(route: Route, cancel = false) {
       break;
     }
     const part: Frame = JSON.parse(data);
-    assert.ok(models.includes(part.model), data);
+    assert.ok(part.model !== "desk-cloud" && models.includes(part.model), data);
     if (!first) {
       first = part;
       firstMs = Math.round(performance.now() - began);

@@ -63,6 +63,7 @@ export class DraftAgent {
     } else if (!cached) await this.bus.remember(cacheKey, manual);
     if (this.inference.enabled) {
       const result = await this.inference.draft({
+        tenant: run.tenant,
         subject,
         manual,
         route: run.ticket === "T1" ? "fast" : "quality",

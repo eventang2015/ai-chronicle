@@ -1,0 +1,66 @@
+---
+id: "ug-verify"
+name: "Gateway Acceptance"
+cn: "用量核对与故障演练"
+org: "IETF"
+date: "2012-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "统一网关实战 13 · 用量核对与故障演练"
+q: "怎样证明预览走了真实服务且只记到正确门店？"
+intro: "用角色权限、账单差分和故障注入验收网关。"
+related: ["lgd-testing","ug-ops","ug-deploy"]
+source: "https://www.rfc-editor.org/rfc/rfc6585"
+further: ["OpenAI 限流","https://developers.openai.com/api/docs/guides/rate-limits"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一租户可能已经跑过很多次验收。直接看到一条已结算记录，无法证明刚才的预览触发了正确的服务。要看请求前后的差值，并确认另一家门店不受影响。
+
+## 底层原理
+
+### 用账单差分约束真实副作用
+
+验收脚本先用坐席访问统计端点，确认权限被拒。再用 A 店与 B 店主管分别读取今日汇总。触发一次 T1 预览，消费流到结束标记，检查实际模型与非空文本。重新读取汇总，逐类断言已结算尝试数增加一、输入量为正、生成存在输出，而 B 店记录不变。
+
+并发实验先读取当日已用量和未决占用，将日上限只增加 512，临时重建网关。六次并发查询争取同一门店的剩余额度。再次检查账本，核对上游只新增一次调用。最后在清理分支恢复原配置。
+
+## 业务场景
+
+首轮实测三类用量都正确出现，另一门店未变。降级实验关闭 0.5B 后看到第二次本地尝试成功。重新启动并等待冷却后，下一次请求由 0.5B 在第一次尝试完成。
+
+## 工程实践
+
+[对照完整实现](/unified/#code-check-unified) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/UNIFIED.md)
+
+用简单计数断言捕获漏记与重复记账。业务上允许重试的场景还需要把额外尝试逐项解释清楚。
+
+```ts
+function diff(before:number[],after:number[]){
+ return after.map((v,i)=>v-before[i]);
+}
+const delta=diff([8,5,3],[9,6,4]);
+console.log({delta,passed:delta.every(n=>n===1)});
+```
+
+<ExampleOutput topic="ug-verify" />
+
+测试必须在无其他业务流量的练习项目中执行。同店并行任务或 UTC 日切会污染汇总差分。真实线上应采用可追踪且不含隐私的请求关联标识。
+
+## 局限与取舍
+
+得到 429 只能证明某个阶段未获准入，不能证明整个业务请求没有产生成本。测试脚本还要核查被拒尝试本身没有新增账单。
+
+## 后续演进
+
+下一步读[网关容量与生产可观测性](/technology/ug-ops/)。从尝试次数、Token、延迟和缺失用量分析成本。
+
+<details className="review">
+<summary><small>面试追问</small><strong>如何判断模拟供应商和真实模型分别证明了什么？</strong></summary>
+
+回环服务可以精确构造异常响应并核对字段。本地模型证明协议接线、实际推理与账本变化。云端账号和线上计费仍要独立验收。
+
+</details>

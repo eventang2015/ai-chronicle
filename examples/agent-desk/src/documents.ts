@@ -5,7 +5,13 @@ export type Chunk = {
   line_no: number;
   body: string;
 };
-export const encoder = "bge-small-zh-v1.5-f16:cls:512:ab9b81d9:v1";
+export const vectorSpace = (model?: string) =>
+  model
+    ? "openai:" + model + ":512:plain:v1"
+    : "bge-small-zh-v1.5-f16:cls:512:ab9b81d9:v1";
+export const encoder = vectorSpace(
+  process.env.DESK_UNIFIED === "1" ? process.env.DESK_EMBED_MODEL : undefined,
+);
 export function terms(text: string) {
   const units =
     text

@@ -1,12 +1,12 @@
 {
   "name": "chronicle-agent-desk",
   "private": true,
-  "version": "3.5.0",
+  "version": "3.6.0",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "npm run build && node dist/main.js",
     "demo": "npm run build && node dist/demo.js",
-    "test": "npm run build && node --test dist/desk.test.js dist/access.test.js dist/router.test.js dist/kb.test.js dist/tool.test.js dist/graph.test.js",
+    "test": "npm run build && node --test dist/desk.test.js dist/access.test.js dist/router.test.js dist/kb.test.js dist/tool.test.js dist/graph.test.js dist/unified.test.js",
     "smoke": "npm run build && node dist/smoke.js",
     "setup:secure": "npm run build && node dist/fixture.js",
     "smoke:gateway": "npm run build && node dist/check-models.js",
@@ -16,7 +16,9 @@
     "setup:tools": "npm run build && node dist/setup-tools.js",
     "smoke:tools": "npm run build && node dist/check-tools.js",
     "setup:graph": "npm run build && node dist/setup-graph.js",
-    "smoke:graph": "npm run build && node dist/check-graph.js"
+    "smoke:graph": "npm run build && node dist/check-graph.js",
+    "setup:unified": "npm run build && node dist/setup-unified.js",
+    "smoke:unified": "npm run build && node dist/check-unified.js"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",

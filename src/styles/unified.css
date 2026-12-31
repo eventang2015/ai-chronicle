@@ -1,0 +1,136 @@
+.ug-lab {
+  border: 1px solid var(--rule);
+  padding: clamp(14px, 3vw, 32px);
+  margin: 28px 0 12px;
+  border-radius: 18px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ug-top,
+.ug-modes,
+.ug-flow li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.ug-top {
+  font: 600 12px var(--mono);
+  color: var(--blue);
+  letter-spacing: 0.06em;
+}
+.ug-modes {
+  margin: 22px 0;
+  justify-content: flex-start;
+  gap: 7px;
+}
+.ug-modes button {
+  border-radius: 24px;
+  padding: 9px 15px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.ug-modes button[aria-pressed="true"] {
+  color: white;
+  background: #2455cb;
+  border-color: #2455cb;
+}
+.ug-controls,
+.ug-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 28px;
+}
+.ug-controls label {
+  min-width: 0;
+  font-size: 13px;
+}
+.ug-controls b {
+  float: right;
+  font-family: var(--mono);
+}
+.ug-controls input {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  height: 30px;
+  accent-color: var(--blue);
+}
+.ug-summary {
+  background: var(--tint);
+  border-radius: 12px;
+  padding: 18px;
+  grid-template-columns: repeat(4, 1fr);
+  color: var(--sub);
+  font-size: 13px;
+  margin: 10px 0;
+}
+.ug-summary strong {
+  display: block;
+  font: 600 clamp(20px, 2.6vw, 30px) var(--mono);
+  color: var(--blue);
+  margin-top: 5px;
+}
+.ug-flow {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.ug-flow li {
+  border-bottom: 1px solid var(--rule);
+  padding: 15px 0;
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 1.15fr 1fr;
+}
+.ug-flow small {
+  color: var(--sub);
+  font: 12px var(--mono);
+  margin-right: 5px;
+}
+.ug-flow li span:last-child {
+  text-align: right;
+  font: 600 14px var(--mono);
+  color: var(--blue);
+}
+.ug-flow li .ug-warn:last-child {
+  color: #b76019;
+}
+.ug-results p {
+  margin: 18px 0 0;
+  font-size: 14px;
+  line-height: 1.8;
+}
+@media (max-width: 850px) {
+  .ug-summary,
+  .ug-flow li {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .ug-flow li span:nth-child(2) {
+    text-align: right;
+    font-size: 12px;
+  }
+  .ug-modes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .ug-modes button {
+    padding: 10px 3px;
+  }
+  .ug-controls {
+    grid-template-columns: 1fr;
+  }
+  .ug-flow li {
+    font-size: 12px;
+  }
+  .ug-flow small {
+    display: none;
+  }
+  .ug-summary {
+    padding: 12px;
+  }
+}

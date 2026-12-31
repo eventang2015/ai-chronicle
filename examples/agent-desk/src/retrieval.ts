@@ -23,7 +23,7 @@ export class Knowledge {
   ) {}
   async search(tenant: string, question: string, snapshot?: string) {
     if (!this.enabled) throw Error("knowledge disabled");
-    const vector = await embed(question, true),
+    const vector = await embed(question, true, tenant),
       words = terms(question).join(" | ");
     const { version, semantic, lexical } = await within(
       this.db,
@@ -51,11 +51,22 @@ export class Knowledge {
       },
     );
     const fused = fuse(semantic, lexical).slice(0, 6);
-    const scores = await rerank(question, fused);
+    const scores = await rerank(question, fused, tenant);
     const ranked = fused
       .map((hit, i) => ({ ...hit, score: scores.get(i)! }))
       .sort((a, b) => b.score - a.score || b.rrf - a.rrf);
-    const { context, evidence } = assemble(ranked, question);
+    const cloud =
+      process.env.DESK_UNIFIED === "1" && process.env.DESK_RANK_MODEL;
+    const floor = cloud ? Number(process.env.DESK_RANK_FLOOR) : -2,
+      gap = cloud ? Number(process.env.DESK_RANK_GAP) : 2;
+    if (
+      !Number.isFinite(floor) ||
+      !Number.isFinite(gap) ||
+      gap < 0 ||
+      (cloud && (!process.env.DESK_RANK_FLOOR || !process.env.DESK_RANK_GAP))
+    )
+      throw Error("calibration required");
+    const { context, evidence } = assemble(ranked, question, 220, floor, gap);
     return { version, semantic, lexical, fused, ranked, evidence, context };
   }
 }
