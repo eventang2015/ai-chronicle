@@ -1,0 +1,20 @@
+name: chronicle-desk34
+services:
+  db:
+    environment:
+      DESK_TOOL: ${DESK_TOOL:?run setup:tools}
+    volumes:
+      - ./tools.sql:/docker-entrypoint-initdb.d/004.sql:ro
+  api:
+    image: chronicle-desk34:local
+    environment:
+      DESK_TOOLS: "1"
+  worker:
+    image: chronicle-desk34:local
+    environment:
+      DESK_TOOLS: "1"
+      DESK_TOOL: ${DESK_TOOL:?run setup:tools}
+  gateway:
+    image: chronicle-desk34:local
+  indexer:
+    image: chronicle-desk34:local

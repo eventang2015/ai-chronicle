@@ -1,0 +1,69 @@
+---
+id: "act-state"
+name: "Durable Orchestration"
+cn: "可恢复的多步骤状态机"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 07 · 可恢复的多步骤状态机"
+q: "为什么先查物流和先查商品都能到达同一审批点？"
+intro: "用已保存的事实计算下一步，避免重复查询。"
+related: ["desk-worker","act-review","act-scope"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["PostgreSQL 事务与 SQL 参考","https://www.postgresql.org/docs/16/transaction-iso.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+网络延迟让物流先返回，订单稍后返回。若把流程写成“执行到第几行”，很难解释重启后该从哪一步继续。业务真正关心的是已经知道什么、还缺少什么。
+
+## 底层原理
+
+### 将事实与控制状态分开
+
+商品、物流和申请回执存入 facts，状态另存在 state。lookup 表示仍需事实，review 表示等待人，approved 允许写工具，done、blocked、rejected、failed 为不同终点。每次成功调用只补充一项事实，after 计算下一状态，allowed 列出未完成动作。主管审批是另一条显式转换。
+
+两项事实齐备后，查询任务直接完成。破损任务遇到在途状态则终止，已签收才待审。等待人时没有 Worker 占用，没有长事务，也没有靠进程内 Promise 等待点击。检查点写入包括事实、版本与轨迹，崩溃后从同一条记录继续。
+
+## 业务场景
+
+同一张破损工单，先查物流或商品都到 review。拒绝后任务不会再次进入调度。已登记的申请有业务回执，纯查询任务只有商品和物流两份事实。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-tool-state) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+将两个查询按相反顺序放入集合，观察最终状态。再打开共享的 tool-state.ts，比较在途、查询和成功登记分支。
+
+```ts
+function run(sequence:string[]){
+ const seen=new Set<string>();
+ return sequence.map(name=>{
+  seen.add(name);
+  return seen.has("order")&&seen.has("shipping")?"review":"lookup";
+ });
+}
+console.log([run(["order","shipping"]),run(["shipping","order"])]);
+```
+
+<ExampleOutput topic="act-state" />
+
+两次序列都从 lookup 进入 review。真实调度一次只领取一步，模型失败不会产生伪造的下一步事实。
+
+## 局限与取舍
+
+两个读取在不同时间完成，不能保证来自同一数据库快照。关键业务需要记录订单版本、有效期和审核时的参数，执行前重新比较，变化后重新申请审批。
+
+## 后续演进
+
+下一步读[人工审批与并发冲突](/technology/act-review/)。为主管展示待审事实，并用版本条件保护审批。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不把整个聊天记录保存下来做恢复？</strong></summary>
+
+对话内容无法可靠表示某次副作用是否已提交。恢复依据应是可验证的业务状态、已完成动作、审批决定和回执。
+
+</details>

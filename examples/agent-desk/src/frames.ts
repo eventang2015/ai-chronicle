@@ -4,7 +4,12 @@ export const models = ["desk-0.5b", "desk-1.5b"] as const;
 export type Model = (typeof models)[number];
 export const routes = ["fast", "quality", "balanced"] as const;
 export type Route = (typeof routes)[number];
-export type Prompt = { subject: string; manual: string; route: Route };
+export type Prompt = {
+  plan?: boolean;
+  subject: string;
+  manual: string;
+  route: Route;
+};
 export type Frame = { model: Model; attempt: number; delta: string };
 export type Sink = (frame: Frame, signal: AbortSignal) => Promise<void>;
 export class Fault extends Error {

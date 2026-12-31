@@ -118,6 +118,9 @@ export function Study() {
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        {route.id === "tool-flow" && (
+          <a className="sim-cta" href="/tool-lab/">打开工具实验室 · 审批与故障恢复 ↗</a>
+        )}
         {route.id === "enterprise-rag" && (
           <a className="sim-cta" href="/enterprise-rag/">打开知识库实验室 · 比较候选与最终引文 ↗</a>
         )}

@@ -1,0 +1,64 @@
+---
+id: "act-scope"
+name: "Tool Authorization"
+cn: "租户权限与执行时复核"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 06 · 租户权限与执行时复核"
+q: "审批完成后账号被停用，工具还能写入吗？"
+intro: "把 API 授权、行级约束与执行前复查串起来。"
+related: ["prod-rls","act-state","act-invoke"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["PostgreSQL 事务与 SQL 参考","https://www.postgresql.org/docs/16/explicit-locking.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一个 O100 在 A 店是音箱，在 B 店是保温杯。只用订单号查库会把两个业务对象混在一起。另一个时间差也同样关键，任务提交到实际执行之间，人员权限可能已经变化。
+
+## 底层原理
+
+### 权限校验发生在三个时间点
+
+API 从签名令牌得到身份并向成员表确认角色。创建时只接收订单号和任务目标，服务端确定租户。数据库事务用局部设置绑定租户，RLS 行级策略限制可见记录。工具进程使用独立 desk_tool 账号，按租户、任务、有效租约重新读取真实状态，并验证请求订单与绑定订单一致。
+
+执行写入前对任务、成员和订单使用共享行锁，复查发起人、独立审核员、签收状态以及已审核的商品和物流。共享锁让并发更新等待事务结束。对成员执行带锁读取需要相应列的更新权限与行策略。示例只授予必要列权限，用更新策略中的 WITH CHECK 拒绝实际变更。
+
+## 业务场景
+
+第一次联调时，普通成员查询能看到两行，增加 FOR SHARE 后却变成零行。原因是工具账号只有读取策略。补上锁定读取的行策略后查到两人，实际更新仍返回数据库错误码 42501。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-tools) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+用复合身份对照同号订单，再查看 tools.sql 中的复合主键、角色授权与行级策略。
+
+```ts
+const shop=new Map([["A/O100","音箱"],["B/O100","保温杯"]]);
+function get(tenant:string,order:string){return shop.get(tenant+"/"+order)??"不存在"}
+console.log([get("A","O100"),get("B","O100"),get("B","O101")]);
+```
+
+<ExampleOutput topic="act-scope" />
+
+不能只在提示词里告诉模型看哪家店。两次查询都在业务服务端绑定租户，跨店订单不可见。
+
+## 局限与取舍
+
+这套本地进程共享可信宿主。事务变量由应用设置，不能替代对数据库凭据的保护。若第三方工具拥有自己的服务边界，应使用短期、范围限定的授权，并针对客户和资源进一步约束。
+
+## 后续演进
+
+下一步读[可恢复的多步骤状态机](/technology/act-state/)。用已保存的事实计算下一步，避免重复查询。
+
+<details className="review">
+<summary><small>面试追问</small><strong>工具进程为什么还要读一次审核人？</strong></summary>
+
+审批记录描述过去，当前成员状态决定现在是否仍有权限。复查和写入放在同一个短事务内，避免中间被撤权却继续落库。
+
+</details>

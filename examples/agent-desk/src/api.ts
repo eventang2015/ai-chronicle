@@ -1,3 +1,5 @@
+import { Flows } from "./flows";
+import { IsInt, Min, Max } from "class-validator";
 import { Knowledge } from "./retrieval";
 import { UnprocessableEntityException } from "@nestjs/common";
 import { Length, IsString } from "class-validator";
@@ -43,8 +45,15 @@ class SearchDto {
 class RunParams {
   @Matches(pattern) id!: string;
 }
+class StartFlow {
+  @Matches(/^O[0-9]{3}$/) orderId!: string;
+  @IsIn(["track", "damage"]) goal!: "track" | "damage";
+}
 class DecisionDto {
   @IsIn(["approved", "rejected"]) decision!: "approved" | "rejected";
+}
+class ReviewFlow extends DecisionDto {
+  @IsInt() @Min(0) @Max(2147483647) rev!: number;
 }
 export const validation = () =>
   new ValidationPipe({
@@ -57,10 +66,38 @@ export const validation = () =>
 class DeskController {
   constructor(
     private readonly runs: Runs,
+    private readonly flows: Flows,
     private readonly store: Store,
     private readonly inference: Inference,
     private readonly knowledge: Knowledge,
   ) {}
+  @Allow("submit")
+  @Post("flows")
+  @HttpCode(202)
+  startFlow(
+    @Current() p: Profile,
+    @Headers("idempotency-key") id: string,
+    @Body() input: StartFlow,
+  ) {
+    if (typeof id !== "string" || !pattern.test(id))
+      throw new BadRequestException();
+    return this.flows.start(p, id, input.orderId, input.goal);
+  }
+  @Allow("read")
+  @Get("flows/:id")
+  viewFlow(@Current() p: Profile, @Param() path: RunParams) {
+    return this.flows.view(p, path.id);
+  }
+  @Allow("decide")
+  @Post("flows/:id/decision")
+  @HttpCode(200)
+  reviewFlow(
+    @Current() p: Profile,
+    @Param() path: RunParams,
+    @Body() input: ReviewFlow,
+  ) {
+    return this.flows.decide(p, path.id, input.rev, input.decision);
+  }
   @Allow("read")
   @Post("knowledge/search")
   @HttpCode(200)
@@ -155,7 +192,7 @@ class HealthController {
 }
 @Module({
   imports: [RunsModule],
-  providers: [AccessGuard],
+  providers: [AccessGuard, Flows],
   controllers: [DeskController, HealthController],
 })
 export class HttpModule {}

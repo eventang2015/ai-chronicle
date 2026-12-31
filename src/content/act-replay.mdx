@@ -1,0 +1,67 @@
+---
+id: "act-replay"
+name: "Effect Recovery"
+cn: "售后幂等与回执恢复"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 10 · 售后幂等与回执恢复"
+q: "申请写入后连接断开，还能再执行一次吗？"
+intro: "亲手复现申请已写入、流程尚未确认的窗口。"
+related: ["desk-submit","act-accept","act-lease"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["PostgreSQL 事务与 SQL 参考","https://www.postgresql.org/docs/16/sql-insert.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+最难判断的失败发生在工具已经提交、Worker 还没有保存回执的瞬间。此时看工作流像是没做过，实际售后表却已有记录。再次盲目创建会重复受理。
+
+## 底层原理
+
+### 分清三种身份
+
+客户端的幂等键识别一次流程提交。租约识别某次执行权，重试会改变。业务唯一键决定同一件事允许发生几次。本例规定每家店每张订单只登记一次破损申请，因此 return_requests 使用门店加订单号做主键，同时限制同一流程只写一次。
+
+工具在短事务内尝试插入。唯一键冲突时不覆盖旧申请，随后读取已有回执并标记 existing。宿主用这个结果完成检查点。暂时失败按 2 秒、4 秒退避，单步最多调用三次。耗尽后按流程号查找已提交的本地回执，有凭据就对账完成，否则标为 failed 交给人工核实。
+
+## 业务场景
+
+恢复脚本在 B 店先验证服务端会阻止未经审批的写请求。随后真正批准并调用工具。故意跳过第一次 finish，提前到期租约，再领取同一任务。旧提交被拒，第二次工具调用得到相同回执，数据库仍只有一行。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-recover-tools) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+先模拟不同请求标识命中同一个业务键。再打开 recover-tools.ts 阅读完整的丢确认窗口。
+
+```ts
+const receipts=new Map<string,string>();
+function register(order:string,attempt:string){
+ if(!receipts.has(order))receipts.set(order,attempt);
+ return receipts.get(order);
+}
+console.log([register("B/O100","R1"),register("B/O100","R2"),receipts.size]);
+```
+
+<ExampleOutput topic="act-replay" />
+
+示例中的 Map 用于解释唯一性。多进程环境依靠 PostgreSQL 唯一约束处理同时插入。测试人为推进租约时间，没有真的让宿主机断电。
+
+## 局限与取舍
+
+允许同一订单多次售后时，业务键应细化到订单行、申请种类和申请轮次。远程 ERP 还需支持外部业务号查单，否则超时后应进入待核实状态，不能把未知当失败再扣一次。
+
+## 后续演进
+
+下一步读[真实联调与故障验收](/technology/act-accept/)。从一次请求追到工具目录、两台模型和唯一业务回执。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不能使用 MCP 的请求 id 去重？</strong></summary>
+
+它只关联某次请求和响应。连接重建、步骤重试或新的业务请求都可能产生不同 id。需要一个能跨越这些尝试的业务身份。
+
+</details>

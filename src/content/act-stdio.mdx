@@ -1,0 +1,66 @@
+---
+id: "act-stdio"
+name: "MCP Lifecycle"
+cn: "MCP 连接与进程隔离"
+org: "MCP"
+date: "2025-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 02 · MCP 连接与进程隔离"
+q: "Worker 启动工具进程后，双方如何约定协议？"
+intro: "沿标准输入输出跟踪初始化、能力协商和关闭。"
+related: ["mcp-transport","act-catalog","act-boundary"]
+source: "https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle"
+further: ["MCP 标准传输","https://modelcontextprotocol.io/specification/2025-11-25/basic/transports"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+模型推理在网关，订单操作在工具进程。两个程序即使都能读写 JSON，也需要先确认协议版本、能力和请求对应关系，才能把它们组合起来。
+
+## 底层原理
+
+### 一次短连接的生命周期
+
+工具客户端用固定的 Node 可执行文件和编译后的 tool-server.js 启动子进程。SDK 的 connect 发送 initialize，携带支持的协议版本、客户端信息和能力。服务端返回协商结果，客户端确认后发送 notifications/initialized。之后才能列工具并发出请求。请求通过 JSON-RPC 的 id 对应响应，通知不等待结果。
+
+stdio 传输把消息写入标准输入和标准输出，每条消息占一行。stdout 混入普通日志可能破坏解析，因此工具进程把输出通道留给协议。示例关闭时调用 client.close，服务端在输入结束后释放数据库连接。
+
+## 业务场景
+
+两个 Worker 同时处理两店的 O100。每一步启动各自的子进程，绑定门店、任务和本次租约。进程退出后，下一步从 PostgreSQL 恢复事实。一个连接不会被下一笔工单复用。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-tool-client) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+先用最小的事件检查器识别提前发出的工具请求。真实握手由 SDK 完成，无须手写协议帧。
+
+```ts
+function valid(events:string[]){
+ const order=["initialize","initialized","tools/list","tools/call"];
+ return order.every((name,i)=>events[i]===name);
+}
+console.log([valid(["initialize","tools/list"]),valid(["initialize","initialized","tools/list","tools/call"])]);
+```
+
+<ExampleOutput topic="act-stdio" />
+
+检查器展示本工程采用的次序。协议允许初始化完成后执行多次工具操作，列目录不是每次调用的强制前置步骤。
+
+## 局限与取舍
+
+进程启动和数据库连接有固定开销。高并发场景可按信任边界复用实例，或换成 Streamable HTTP。远程服务还要处理服务身份、受众限制和网络授权，不能照搬子进程环境变量。
+
+## 后续演进
+
+下一步读[工具发现与契约校验](/technology/act-catalog/)。校验工具目录，并根据业务状态缩小候选。
+
+<details className="review">
+<summary><small>面试追问</small><strong>进程退出后，任务是否就失败了？</strong></summary>
+
+进程只持有一段通信。最终结果取决于数据库里是否已经产生业务副作用，以及当前步骤是否完成检查点提交。
+
+</details>

@@ -1,0 +1,65 @@
+---
+id: "act-catalog"
+name: "Tool Discovery"
+cn: "工具发现与契约校验"
+org: "MCP"
+date: "2025-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 03 · 工具发现与契约校验"
+q: "发现三个工具，模型就能调用全部工具吗？"
+intro: "校验工具目录，并根据业务状态缩小候选。"
+related: ["mcp-tools","act-planner","act-stdio"]
+source: "https://modelcontextprotocol.io/specification/2025-11-25/server/tools"
+further: ["MCP TypeScript SDK v1","https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+新版本部署后，工具名称可能不变，参数却从订单号变成内部主键。如果只按名称调用，直到客户请求到达才会发现契约漂移。
+
+## 底层原理
+
+### 能发现、能理解、能执行
+
+tools/list 返回工具描述和输入模式。客户端先把目录与本地三项契约核对，检查数量、名称唯一性、必填字段与字段类型。这个封闭目录只接受一页，出现 nextCursor 时明确失败。开放工具市场应遍历分页、限制规模，并对目录变更再验证。
+
+目录通过后，allowed 根据已持久化的事实和状态缩小可执行集合。尚未查询时只有两个只读动作，查询一项后只剩另一项。等待审批期间没有可执行动作。模型看到的是本地维护的说明，远端工具描述不能改写授权规则。
+
+## 业务场景
+
+同一份目录始终有 order_get、shipping_get 和 return_apply。A 店提交破损工单时，第三项先被剔除。即使小模型主动输出写工具名称，结果也会被本地校验拒绝。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-tool-contract) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+比较集合交集与简单按名称排序。试着从策略列表中去掉 shipping_get，观察它是否仍会出现。
+
+```ts
+const listed=["order_get","shipping_get","return_apply"];
+const policy=new Set(["order_get","shipping_get"]);
+const completed=new Set(["order_get"]);
+console.log(listed.filter(k=>policy.has(k)&&!completed.has(k)));
+```
+
+<ExampleOutput topic="act-catalog" />
+
+发现的工具有三个，当前只允许一个。此时 Worker 直接执行唯一动作，节省一次推理。
+
+## 局限与取舍
+
+这里没有实现任意 JSON Schema 的兼容性比较。生产接入还要校验版本、枚举、字段长度、输出结构和变更审批。目录缓存的键应包含服务身份与授权范围。
+
+## 后续演进
+
+下一步读[本地模型与受限规划](/technology/act-planner/)。让两台 Qwen 在合法只读工具中选择首步。
+
+<details className="review">
+<summary><small>面试追问</small><strong>服务声明一个工具只读，可以据此免审批吗？</strong></summary>
+
+工具元数据只提供提示。业务系统仍需要可信的本地动作分类、参数验证和服务端权限检查。
+
+</details>

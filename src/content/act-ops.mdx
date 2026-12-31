@@ -1,0 +1,64 @@
+---
+id: "act-ops"
+name: "Agent Operations"
+cn: "工具链可观测性与治理"
+org: "MCP"
+date: "2025-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 12 · 工具链可观测性与治理"
+q: "成功率下降后，先扩容模型还是排查授权？"
+intro: "把服务故障与拒绝、等待、业务拦截分别计量。"
+related: ["prod-metrics","act-ports","act-accept"]
+source: "https://modelcontextprotocol.io/specification/2025-11-25/server/tools"
+further: ["MCP TypeScript SDK v1","https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+顾客反馈申请没完成。可能是主管还没处理，可能是模型超时，也可能是售后已登记但轨迹没更新。单看 HTTP 202 比例无法区分。
+
+## 底层原理
+
+### 用状态变化衡量流程健康
+
+工作流的 trace 按顺序记录工具目录、动作、模型、尝试次数与结果状态，审批另记审核人和版本。失败按 connect、discovery、model、plan_validation、call、tool、result_validation 等阶段定位。阶段名称只表示失败发生在哪里，判断根因还要交叉查看网关与工具服务。
+
+分开统计审批等待、模型耗时、子进程启动、工具调用和数据库提交。等待主管的长尾不能合并进模型推理延迟。关注最老待处理任务、租约接管率、重复回执率、策略拒绝和缺失回执。指标标签仅放有限枚举，任务编号放进受控日志。
+
+## 业务场景
+
+第一次联调时网关连续完成三次推理，而带锁成员读取返回零行。增大模型容量不会解决这个错误。优先检查 tool 阶段、角色策略与 SQL 行数。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-tool-worker) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+根据有限的终态样本分开统计待审、业务终止与技术故障。
+
+```ts
+const states=["done","blocked","review","failed","rejected","review"];
+const count=(keys:string[])=>states.filter(x=>keys.includes(x)).length;
+console.log({human:count(["review"]),business:count(["blocked","rejected"]),fault:count(["failed"])});
+```
+
+<ExampleOutput topic="act-ops" />
+
+工具流程当前提供逐单轨迹。原有 metrics 接口统计草稿链，尚未自动导出上述全部工具指标。生产时可按阶段加直方图，以独立事件表保留长期审计。
+
+## 局限与取舍
+
+本例的轨迹与流程同库存储，不具备不可篡改审计能力。人员身份、订单号和运单号需按用途脱敏、授权和设置留存期。云端链路只记录必要元数据。
+
+## 后续演进
+
+下一步读[生成、向量与重排服务解耦](/technology/act-ports/)。用三个接口装配本地、混合与托管模型方案。
+
+<details className="review">
+<summary><small>面试追问</small><strong>重试率升高但最终成功率没变，还要处理吗？</strong></summary>
+
+要。每次重试都会消耗额外连接、推理配额和时间，可能掩盖持续的局部故障，并在流量峰值放大。
+
+</details>

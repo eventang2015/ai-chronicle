@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Agent Desk local exercise
-  version: 3.3.0
+  version: 3.4.0
   description: Use the demo selector only on 3030 and JWT only on 3131. Both are local exercises.
 servers:
   - url: http://127.0.0.1:3030
@@ -23,6 +23,20 @@ components:
       required: true
       schema: { type: string, pattern: '^[a-zA-Z0-9-]{1,48}$' }
   schemas:
+    Flow:
+      type: object
+      required: [id, state, rev]
+      properties:
+        id: { type: string }
+        state: { type: string, enum: [lookup, review, approved, rejected, done, blocked, failed] }
+        rev: { type: integer, minimum: 0 }
+        goal: { type: string, enum: [track, damage] }
+        actor: { type: string }
+        order_id: { type: string }
+        reviewer: { type: [string, "null"] }
+        attempts: { type: integer }
+        facts: { type: object }
+        trace: { type: array, items: { type: object } }
     Evidence:
       type: object
       required: [ref, doc, section, line_no, body, score]
@@ -64,6 +78,84 @@ components:
                   who: { type: string }
                   at: { type: string, format: date-time }
 paths:
+  /v1/flows:
+    servers: [{ url: 'http://127.0.0.1:3131' }]
+    post:
+      summary: Start or replay a store task as an agent
+      security: [{ AccessToken: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[a-zA-Z0-9-]{1,48}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [orderId, goal]
+              properties:
+                orderId: { type: string, pattern: '^O[0-9]{3}$' }
+                goal: { type: string, enum: [track, damage] }
+      responses:
+        "202":
+          description: Task receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Flow' }
+        "400": { description: Invalid request }
+        "401": { description: Identity required }
+        "403": { description: Permission denied }
+        "404": { description: Tool mode or resource unavailable }
+        "409": { description: Idempotency or approval conflict }
+  /v1/flows/{id}:
+    servers: [{ url: 'http://127.0.0.1:3131' }]
+    get:
+      summary: Read a store task and its tool trace
+      security: [{ AccessToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        "200":
+          description: Task with stored facts and trace
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Flow' }
+        "400": { description: Invalid request }
+        "401": { description: Identity required }
+        "403": { description: Permission denied }
+        "404": { description: Tool mode or resource unavailable }
+  /v1/flows/{id}/decision:
+    servers: [{ url: 'http://127.0.0.1:3131' }]
+    post:
+      summary: Decide a pending application as a separate reviewer
+      security: [{ AccessToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rev, decision]
+              properties:
+                rev: { type: integer, minimum: 0, maximum: 2147483647 }
+                decision: { type: string, enum: [approved, rejected] }
+      responses:
+        "200":
+          description: Task receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Flow' }
+        "400": { description: Invalid request }
+        "401": { description: Identity required }
+        "403": { description: Permission denied }
+        "404": { description: Tool mode or resource unavailable }
+        "409": { description: Idempotency or approval conflict }
   /v1/knowledge/search:
     post:
       summary: Search the authenticated store's active snapshot in RAG mode

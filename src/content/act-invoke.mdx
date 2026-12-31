@@ -1,0 +1,68 @@
+---
+id: "act-invoke"
+name: "MCP Invocation"
+cn: "调用、结果校验与错误分层"
+org: "MCP"
+date: "2025-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 05 · 调用、结果校验与错误分层"
+q: "MCP 请求返回成功，为什么工作流仍然不能前进？"
+intro: "核对调用参数、结构化结果与业务错误。"
+related: ["mcp-version","act-scope","act-planner"]
+source: "https://modelcontextprotocol.io/specification/2025-11-25/server/tools"
+further: ["MCP TypeScript SDK v1","https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+工具进程响应了一条消息，但包裹状态缺失。若直接把结果交给下一步，空值可能被当成允许售后的证据。需要区分传输、协议、工具执行和业务条件。
+
+## 底层原理
+
+### 逐层确认成功
+
+客户端向 tools/call 发送工具名与 arguments。调用返回后，先处理通信超时和协议异常，再看结果的 isError。服务端在业务无法完成时返回工具错误。成功结果附带文本和 structuredContent，编排器只从通过 Zod 校验的结构化数据中提取事实。
+
+order_get 只返回商品名，shipping_get 返回运单号与限定枚举，return_apply 返回 UUID 回执和是否已存在。返回无关字段或无效结构都不能写入正常检查点。一个合法的 moving 是业务事实，流程将其转换成 blocked，无需把它当成服务故障反复调用。
+
+## 业务场景
+
+A 店 O101 是运输中的键盘。即使订单查询和物流查询都成功，也不能按本例的签收后破损流程申请。系统保留两次查询结果供坐席解释。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-tool-server) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+对比通信成功但工具拒绝、缺少状态、在途以及已签收四种输入。
+
+```ts
+function inspect(error:boolean,status?:string){
+ if(error)return "tool_error";
+ if(status==="moving")return "blocked";
+ if(status==="delivered")return "can_review";
+ return "invalid_result";
+}
+console.log([inspect(true),inspect(false),inspect(false,"moving"),inspect(false,"delivered")]);
+```
+
+<ExampleOutput topic="act-invoke" />
+
+可进入审核仍不等于可以写入。当前代码对服务拒绝和暂时不可用统一返回有限信息，内部按失败阶段记录。
+
+## 局限与取舍
+
+读超时可以在剩余预算内重新尝试。写超时需先考虑远端已成功的可能。正式服务宜增加稳定的业务错误码，将永久拒绝与暂时故障分流。
+
+## 后续演进
+
+下一步读[租户权限与执行时复核](/technology/act-scope/)。把 API 授权、行级约束与执行前复查串起来。
+
+<details className="review">
+<summary><small>面试追问</small><strong>工具返回给人的说明能否直接当下一条指令？</strong></summary>
+
+说明是数据。后续动作由经过校验的结构化事实与状态机决定，避免文字改变宿主的执行规则。
+
+</details>

@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/enterprise-rag/">
-        <span className="eyebrow">V3.3　/　ENTERPRISE RAG</span>
-        <strong>两条制度都找到了，为什么只答了一条？</strong>
+      <a className="agent-promo" href="/tool-lab/">
+        <span className="eyebrow">V3.4　/　MCP TOOLS</span>
+        <strong>申请已写入，回执丢了怎么办？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

@@ -1,0 +1,65 @@
+---
+id: "act-planner"
+name: "Constrained Planning"
+cn: "本地模型与受限规划"
+org: "MCP"
+date: "2025-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 04 · 本地模型与受限规划"
+q: "如何让小模型参与决策，又不让它决定权限？"
+intro: "让两台 Qwen 在合法只读工具中选择首步。"
+related: ["gw-route","act-invoke","act-catalog"]
+source: "https://modelcontextprotocol.io/specification/2025-11-25"
+further: ["llama.cpp 语法约束","https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+对一张物流咨询，先查包裹更自然。破损售后通常先确认商品。若让模型任意生成操作序列，容易重复查询，甚至跳过人工审批。
+
+## 底层原理
+
+### 将自由选择压缩为一次有界决策
+
+宿主传入已过滤的两个只读名称与简短说明。网关使用 llama.cpp 的结构化输出约束，把 tool 限定为两个字符串中的一个。解码约束限制输出形状，但正确的 JSON 仍可能表达错误选择。宿主在完整流结束后解析 JSON，使用严格对象模式验证字段，再检查动作是否属于当前候选。
+
+推理请求复用 v3.2 的限流、路由与故障切换。track 偏好小模型，damage 偏好大模型。模型不接收订单号、角色、审批字段或工具进程凭据。动作确定后，Worker 填入绑定订单号，再由 SDK 发起 MCP 请求。
+
+## 业务场景
+
+联调中，0.5B 为物流任务选择 shipping_get，1.5B 为破损任务选择 order_get。不同模型可能选出另一种合法次序。两条路径都必须补齐缺少的事实。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-router) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+下面演示对已解析动作做二次约束。完整流程还校验未知字段和 JSON 格式。
+
+```ts
+function select(tool:string,available:string[]){
+ return available.includes(tool)?tool:"stop";
+}
+console.log(["order_get","return_apply"].map(x=>select(x,["order_get","shipping_get"])));
+```
+
+<ExampleOutput topic="act-planner" />
+
+当候选数量降为一时，后续轨迹中的 model 记录为 policy，说明是规则选择。主管批准后的写操作同样由策略驱动。
+
+## 局限与取舍
+
+当前任务目标由坐席明确选择，模型只决定首次只读查询顺序。两次读取都必需时，固定顺序也能完成任务。引入模型的学习价值在于观察选择边界与成本，实际部署需先证明业务收益。
+
+## 后续演进
+
+下一步读[调用、结果校验与错误分层](/technology/act-invoke/)。核对调用参数、结构化结果与业务错误。
+
+<details className="review">
+<summary><small>面试追问</small><strong>这是不是模型原生的函数调用接口？</strong></summary>
+
+本例通过受约束 JSON 得到工具选择，随后由宿主发起真实 MCP 调用。也可以替换成原生 tool_calls 适配器，保留同一套候选与服务端检查。
+
+</details>

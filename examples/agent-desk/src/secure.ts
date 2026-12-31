@@ -1,3 +1,5 @@
+import { startTools } from "./tool-worker";
+import { Inference } from "./inference";
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import type { INestApplicationContext } from "@nestjs/common";
@@ -61,13 +63,34 @@ async function main() {
         if (v.length !== 1) throw Error("index missing or RLS inactive");
       }
     }
+    if (process.env.DESK_TOOLS === "1") {
+      if (need("DESK_INFERENCE") !== "gateway") throw Error("gateway required");
+      if (mode === "worker") need("DESK_TOOL");
+      await within(db, "A", async (q) => {
+        if (
+          !(
+            await q(
+              "SELECT 1 WHERE row_security_active('shop_orders') AND row_security_active('tool_flows') AND row_security_active('return_requests')",
+            )
+          ).length
+        )
+          throw Error("tool scope unavailable");
+      });
+    }
     const root = DeskModule.register(db, bus, verifier);
     const opts = { logger: false as const, abortOnError: false };
     if (mode === "worker") {
       app = await NestFactory.createApplicationContext(root, opts);
       scheduler = maintenance(db, connection);
       await scheduler.start();
-      stop = pump(app, bus);
+      const stopBus = pump(app, bus);
+      const stopTools =
+        process.env.DESK_TOOLS === "1"
+          ? startTools(db, app.get(Inference))
+          : async () => {};
+      stop = async () => {
+        await Promise.all([stopBus(), stopTools()]);
+      };
     } else {
       const http = await NestFactory.create(root, opts);
       app = http;

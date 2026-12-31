@@ -1,0 +1,66 @@
+---
+id: "act-lease"
+name: "Work Leasing"
+cn: "双 Worker 领取与租约"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 09 · 双 Worker 领取与租约"
+q: "旧 Worker 迟到的结果能覆盖新结果吗？"
+intro: "用跳过锁定行、租约和版本条件隔离并发处理。"
+related: ["prod-lock","act-replay","act-review"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["PostgreSQL 事务与 SQL 参考","https://www.postgresql.org/docs/16/sql-select.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+两台 Worker 一起扫描可执行任务。若分别先查再写，它们可能领取同一张单。若全程锁着数据库等待模型，又会让慢推理耗尽连接。
+
+## 底层原理
+
+### 领取、执行、提交三段分开
+
+Worker 按门店查询 due 已到且处于 lookup 或 approved 的任务。短事务用 FOR UPDATE SKIP LOCKED 跳过另一进程正在领取的行，更新随机租约、45 秒截止时间和尝试次数后提交。长耗时的模型与 MCP 调用发生在事务外。
+
+完成时重新锁行，核对任务、租约、版本与截止时间。任一不符都丢弃迟到结果。有效提交把事实、状态和审计轨迹一起保存并清空租约。共享锁只覆盖服务端的短数据库操作。跳过锁定行适合竞争消费，但不能用来生成需要完整一致视图的报表。
+
+## 业务场景
+
+第一台机器领取 O100 后停顿，第二台在租约到期后取得新租约。第一台迟到的提交即使版本仍相同，也无法通过租约校验。恢复脚本对这个返回值做了断言。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-tool-worker) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+用两个不同租约、同一版本和三个时间点验证完成条件。
+
+```ts
+const live={lease:"b",rev:3,until:90};
+function finish(token:string,rev:number,now:number){
+ return token===live.lease&&rev===live.rev&&now<live.until;
+}
+console.log([finish("a",3,60),finish("b",3,60),finish("b",3,90)]);
+```
+
+<ExampleOutput topic="act-lease" />
+
+租约防止旧执行者覆盖当前检查点。它无法撤销先前已经写入的售后单，下一篇会处理这段间隙。
+
+## 局限与取舍
+
+工具工作流直接轮询 PostgreSQL，每个 Worker 一次处理有限步骤。旧的草稿链仍走 BullMQ。大规模场景可增加消息唤醒、租户公平队列和续租机制，数据库仍负责裁定当前执行权。
+
+## 后续演进
+
+下一步读[售后幂等与回执恢复](/technology/act-replay/)。亲手复现申请已写入、流程尚未确认的窗口。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么使用数据库时间判断到期？</strong></summary>
+
+各机器的时钟可能有偏差。让领取与提交在同一数据库时间域比较，可减少因 Worker 时钟漂移导致的提前接管。
+
+</details>

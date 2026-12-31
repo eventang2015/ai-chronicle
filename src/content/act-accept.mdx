@@ -1,0 +1,66 @@
+---
+id: "act-accept"
+name: "Tool Acceptance"
+cn: "真实联调与故障验收"
+org: "MCP"
+date: "2025-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 11 · 真实联调与故障验收"
+q: "怎样证明工具被调用、审核生效且没有多写？"
+intro: "从一次请求追到工具目录、两台模型和唯一业务回执。"
+related: ["gw-test","act-ops","act-replay"]
+source: "https://modelcontextprotocol.io/specification/2025-11-25"
+further: ["MCP TypeScript SDK v1","https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+只看模型回答无法证明数据库发生过什么。小模型完全可能猜出一个商品名，也可能先输出“已经办理”再断流。工程验收要观察请求、工具、审批和业务行。
+
+## 底层原理
+
+### 用可证伪的断言验收
+
+先使用独立 Compose 项目初始化数据库、Redis、模型、网关和知识库。两个 Worker 都会轮询工具流程。测试脚本用本地短期 JWT 请求 NestJS API，使用新幂等键避免一直读到上次成功结果。每次状态查询包含版本、事实和执行轨迹，省去从自然语言猜测模型到底选了哪个动作。
+
+正例要检查首个模型、后续规则动作、主管身份与回执。反例包括跨店不可见、额外租户字段、坐席审批、过期版本、重复审批、拒绝和未签收。故障用例单独停止轮询者，由一次性容器控制接管时间，再在 finally 中恢复 Worker。
+
+## 业务场景
+
+实测 A 店 O100 是便携音箱，主管通过后有一条申请。B 店同号为保温杯，物流查询结束时没有申请。A 店 O101 处于运输中，流程停在 blocked。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-check-tools) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+以下检查器区分三个终点。完整脚本还校验 HTTP 状态、模型标签和工具调用次数。
+
+```ts
+function valid(goal:string,state:string,receipt:boolean){
+ if(["blocked","rejected"].includes(state))return !receipt;
+ return state==="done"&&receipt===(goal==="damage");
+}
+console.log([valid("track","done",false),valid("damage","done",false),valid("damage","blocked",false)]);
+```
+
+<ExampleOutput topic="act-accept" />
+
+脚本刻意要求两台模型都健康，才能证明两个真实端点均被调用。若触发故障切换，业务可能成功，但双模型覆盖验证应当失败。
+
+## 局限与取舍
+
+本地测试证明的是指定夹具中的路径与不变量。尚未覆盖生产订单规模、恶劣网络和真实客户数据。后续按场景加入并发审批、长时间停机与回执对账演练。
+
+## 后续演进
+
+下一步读[工具链可观测性与治理](/technology/act-ops/)。把服务故障与拒绝、等待、业务拦截分别计量。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么恢复用例要单独停 Worker？</strong></summary>
+
+脚本需要精确控制哪一次领取发生在跳过确认之后。后台进程抢先接手会使实验不确定。仅在专用练习项目中暂停。
+
+</details>

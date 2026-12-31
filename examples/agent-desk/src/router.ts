@@ -23,22 +23,46 @@ export const chat: Send = (model, p, signal) =>
       temperature: 0,
       max_tokens: 96,
       stream: true,
-      messages: [
-        {
-          role: "system",
-          content:
-            "你是售后坐席。用一句中文礼貌地请顾客按指引操作。必须保留指引中的关键名词。不得声称已完成操作，不承诺结果。只输出给顾客的正文。",
-        },
-        {
-          role: "user",
-          content:
-            "工单主题：" +
-            p.subject +
-            "。顾客需要执行的下一步：" +
-            p.manual +
-            "。请以“您好，请您”开头。",
-        },
-      ],
+      ...(p.plan
+        ? {
+            response_format: {
+              type: "json_object",
+              schema: {
+                type: "object",
+                properties: {
+                  tool: { type: "string", enum: ["order_get", "shipping_get"] },
+                },
+                required: ["tool"],
+                additionalProperties: false,
+              },
+            },
+          }
+        : {}),
+      messages: p.plan
+        ? [
+            {
+              role: "system",
+              content:
+                '按任务从候选中选择第一个查询工具。只输出 JSON，例如 {"tool":"shipping_get"}。',
+            },
+            { role: "user", content: p.subject + "。候选工具：" + p.manual },
+          ]
+        : [
+            {
+              role: "system",
+              content:
+                "你是售后坐席。用一句中文礼貌地请顾客按指引操作。必须保留指引中的关键名词。不得声称已完成操作，不承诺结果。只输出给顾客的正文。",
+            },
+            {
+              role: "user",
+              content:
+                "工单主题：" +
+                p.subject +
+                "。顾客需要执行的下一步：" +
+                p.manual +
+                "。请以“您好，请您”开头。",
+            },
+          ],
     }),
   });
 async function* tokens(response: Response, expected: Model) {

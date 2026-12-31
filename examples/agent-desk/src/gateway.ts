@@ -10,11 +10,12 @@ import {
   ValidationPipe,
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { IsIn, IsString, Length } from "class-validator";
+import { IsBoolean, IsOptional, IsIn, IsString, Length } from "class-validator";
 import type { ServerResponse } from "node:http";
 import { routes, relay, type Route } from "./frames";
 import { Router, endpoints } from "./router";
 class Generate {
+  @IsOptional() @IsBoolean() plan?: boolean;
   @IsString() @Length(1, 128) subject!: string;
   @IsString() @Length(1, 256) manual!: string;
   @IsIn(routes) route!: Route;

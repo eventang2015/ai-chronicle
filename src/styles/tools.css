@@ -1,0 +1,135 @@
+.tl-demo {
+  margin: 22px 0 14px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.tl-tabs,
+.tl-actions,
+.tl-states {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tl-tabs {
+  background: var(--tint);
+  padding: 16px 22px;
+}
+.tl-demo button {
+  display: inline-flex;
+  justify-content: center;
+  padding: 8px 15px;
+  min-height: 42px;
+  border-radius: 9px;
+  border: 1px solid var(--rule);
+  font-size: 14px;
+  font-weight: 600;
+}
+.tl-demo button[aria-pressed="true"],
+.tl-actions button:first-child {
+  background: #2959bb;
+  color: white;
+}
+.tl-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+}
+.tl-panel,
+.tl-trace {
+  padding: 24px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tl-trace {
+  border-left: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+}
+.tl-panel h3 {
+  font-size: clamp(19px, 2.3vw, 25px);
+  line-height: 1.35;
+  margin: 10px 0 18px;
+}
+.tl-info strong,
+.tl-cost,
+.tl-count b {
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+}
+.tl-info {
+  min-height: 110px;
+  padding: 16px 0;
+}
+.tl-demo p {
+  margin: 6px 0 10px;
+}
+.tl-trace ol {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 24px;
+  counter-reset: step;
+}
+.tl-trace li {
+  display: flex;
+  align-items: baseline;
+  gap: 13px;
+  padding: 7px 0;
+  counter-increment: step;
+}
+.tl-trace li:before {
+  content: counter(step, decimal-leading-zero);
+  color: var(--blue);
+  font: 12px var(--mono);
+}
+.tl-count {
+  border-top: 1px solid var(--rule);
+  padding-top: 15px;
+  margin-top: auto;
+}
+.tl-states span {
+  color: var(--sub);
+  flex: 1;
+  text-align: center;
+  border-top: 3px solid var(--rule);
+  padding-top: 7px;
+}
+.tl-states span[data-active="true"] {
+  color: var(--blue);
+  border-color: currentColor;
+  font-weight: 600;
+}
+@media (max-width: 820px) {
+  .tl-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tl-trace {
+    border-left: none;
+    border-top: 1px solid var(--rule);
+  }
+}
+@media (max-width: 600px) {
+  .tl-panel,
+  .tl-trace,
+  .tl-tabs {
+    padding: 14px;
+  }
+  .tl-tabs button,
+  .tl-actions button {
+    flex: auto;
+    padding: 7px;
+    font-size: 13px;
+  }
+  .tl-demo {
+    font-size: 13px;
+  }
+  .tl-info {
+    min-height: 0;
+  }
+  .tl-cost {
+    font-size: 14px;
+  }
+}

@@ -1,0 +1,68 @@
+---
+id: "act-boundary"
+name: "Action Boundary"
+cn: "从知识问答到业务工具"
+org: "MCP"
+date: "2025-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 01 · 从知识问答到业务工具"
+q: "售后助手说“已经登记”，系统里真的有申请吗？"
+intro: "把知识证据、实时业务事实和落库回执分开。"
+related: ["kb-scope","act-stdio","act-migration"]
+source: "https://modelcontextprotocol.io/specification/2025-11-25"
+further: ["MCP TypeScript SDK v1","https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+顾客说音箱破损。知识库能说明要提供什么材料，却不知道这笔订单是否签收，更不能证明售后已经登记。若把模型的一句“处理好了”当成成功，坐席和仓库看到的就会是两种事实。
+
+## 底层原理
+
+### 谁对哪种事实负责
+
+v3.3 的 RAG 提供带版本的制度。新流程向订单表查询商品、物流和签收状态，主管对具体申请作出决定，最终从售后表读取回执。两条链共用身份、数据库和模型网关，分别提供接口。执行流程不读取模型生成的客户承诺，也不要求先运行一次知识问答。
+
+MCP 是模型上下文协议。这里的宿主是 Agent Desk Worker，它管理授权与流程，客户端负责协议消息，工具服务端负责订单读写。Qwen 看见候选动作，业务参数由宿主从已授权的流程记录提取。这样能追踪每个字段从何而来。
+
+## 业务场景
+
+A 店坐席提交 O100 的 damage 申请。API 验证成员身份、订单归属和幂等键后返回 202。此时只能说“任务已受理”。即便主管已经通过，仍要等 return_apply 的回执才能说“已登记”。本例没有退款或对外发送动作。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-flows) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+先把页面上的状态与客服能说的话对应起来，再对照 flows.ts 里的创建和读取方法。
+
+```ts
+function message(state:string,receipt?:string){
+ if(state==="done"&&receipt)return "已登记 "+receipt;
+ if(state==="review")return "等待主管审核";
+ if(state==="approved")return "审核已通过，正在登记";
+ return "请核实办理进度";
+}
+console.log([message("approved"),message("done","R17")]);
+```
+
+<ExampleOutput topic="act-boundary" />
+
+回执证明本地售后申请已经存在。它不证明退款成功。查物流任务也会到达 done，但不会产生售后回执。
+
+## 局限与取舍
+
+订单和物流来自教学数据库中的虚构记录。对接真实 ERP 时，要重新确认订单访问范围、接口幂等键、状态映射和中断后的查询能力。
+
+## 后续演进
+
+下一步读[MCP 连接与进程隔离](/technology/act-stdio/)。沿标准输入输出跟踪初始化、能力协商和关闭。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不把申请做成直接调用模型的一句话？</strong></summary>
+
+自然语言没有稳定的提交边界。把意图转换成有编号的任务，才能区分排队、审批、登记和后续履约。
+
+</details>

@@ -1,0 +1,67 @@
+---
+id: "act-review"
+name: "Human Approval"
+cn: "人工审批与并发冲突"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 08 · 人工审批与并发冲突"
+q: "两位主管同时点了通过和拒绝，谁的决定生效？"
+intro: "为主管展示待审事实，并用版本条件保护审批。"
+related: ["desk-review","act-lease","act-state"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["PostgreSQL 事务与 SQL 参考","https://www.postgresql.org/docs/16/transaction-iso.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+主管打开一张待审单，另一台电脑也打开同一版本。第一人拒绝后，第二人的通过请求晚到三秒。若直接按任务编号更新，迟到的决定就会覆盖先前结果。
+
+## 底层原理
+
+### 将审批变成一次有前提的写入
+
+坐席只允许创建和查看。审批接口需要 reviewer，服务端在事务内再次检查成员是否启用，并要求审核人与申请人不同。客户端提交决定与刚才读到的 rev。更新条件同时匹配租户、编号、review 状态和该版本。数据库在并发写冲突后重新检查条件，只有匹配的请求能进入下一状态。
+
+这种把比较与修改合成一步的做法叫 CAS，即比较并交换。成功时同时记录审核人、增加版本、追加审核轨迹并更新可领取时间。失败返回 409，让客户端重新读取。主管点击通过只产生执行许可，工具写入由 Worker 稍后完成。
+
+## 业务场景
+
+创建时版本为 0。两次成功读取后通常为 2，主管看到 O100 的音箱、A-5566 和已签收，选择通过。若查询发生过重试，版本可能不同，所以不能在客户端写死 2。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-flows) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+把同一版本的两次请求依次作用到内存记录上，观察第二次为何冲突。真实并发由 flows.ts 的数据库条件更新负责。
+
+```ts
+let row={rev:2,state:"review"};
+function decide(expected:number,next:string){
+ if(row.rev!==expected||row.state!=="review")return 409;
+ row={rev:row.rev+1,state:next};return 200;
+}
+console.log([decide(2,"rejected"),decide(2,"approved"),row]);
+```
+
+<ExampleOutput topic="act-review" />
+
+拒绝是有效业务终点。客户端未收到第一次响应时先查现状，不能把第二次的冲突直接解释为第一次失败。
+
+## 局限与取舍
+
+本版没有审批过期、转交和多级会签。金额或收件人等会改变风险的参数应进入不可变审批快照，执行前再次核对。任何变更都要重新走授权。
+
+## 后续演进
+
+下一步读[双 Worker 领取与租约](/technology/act-lease/)。用跳过锁定行、租约和版本条件隔离并发处理。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不在按钮点下后直接锁住页面？</strong></summary>
+
+客户端锁只能减少当前窗口的连点。其他终端、重发请求和并发主管仍会到达服务端，最终一致的裁决点应在存储层。
+
+</details>

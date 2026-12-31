@@ -1,0 +1,64 @@
+---
+id: "act-ports"
+name: "Model Adapters"
+cn: "生成、向量与重排服务解耦"
+org: "BAAI"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 13 · 生成、向量与重排服务解耦"
+q: "如何保留本地检索，只把生成切到云端？"
+intro: "用三个接口装配本地、混合与托管模型方案。"
+related: ["kb-embed","act-migration","act-ops"]
+source: "https://arxiv.org/abs/2309.07597"
+further: ["BGE 模型卡","https://huggingface.co/BAAI/bge-small-zh-v1.5"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+企业希望把生成迁到托管服务，又要求整份售后手册和向量索引留在内网。如果把三个模型写进同一供应商客户端，切一次生成就可能连带改变检索和外发范围。
+
+## 底层原理
+
+### 三个接口，三份数据清单
+
+Generator 接收问题和精选证据，返回回答。Embedder 区分文档与查询，返回同一表示空间中的向量。Reranker 接收问题和一批候选，返回输入位置与相关分。model-ports.ts 分别选择三个适配器，保留模型版本、向量空间与校准标识。在线业务可用 NestJS 的三个注入令牌将它们装配到服务中。
+
+全本地配置使用 Qwen 与 BGE。混合方案仅将经过审批的最少问题与证据发往生成服务。全云端若采用托管嵌入，建库时文档片段也会外发，重排还会发送可能最终淘汰的候选。云端私有端点和公共托管 API 需要分别确认接收地域、网络路径、数据留存和租户边界。
+
+## 业务场景
+
+查询破损制度时，可以只发送制度摘要与去标识后的问题。订单号、运单号、用户身份由本地 MCP 宿主绑定。本次真实工具规划请求只包含固定任务说明和可选工具，不含商品和订单明细。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-model-ports) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+试着独立替换生成接口。完整示例用 select 组装实现，用 answer 校验阶段兼容性。测试注入离线替身，观察各阶段调用顺序。
+
+```ts
+const plan={generate:"managed",embed:"local",rerank:"local"};
+const payload={generate:"去标识问题与两段证据",embed:"文档和问题",rerank:"问题和候选段落"};
+console.log((Object.keys(plan) as (keyof typeof plan)[]).filter(k=>plan[k]==="managed").map(k=>payload[k]));
+```
+
+<ExampleOutput topic="act-ports" />
+
+本地向量化仍可能有原文出境，最终生成的输入也需要检查。对无法批准外发的数据，应只走允许的本地或私有端点，故障时禁止自动转到未获批的供应商。
+
+## 局限与取舍
+
+这是供应商无关的教学接口。实际接入还需实现鉴权、批量大小、超时、流式取消、限额和返回结构映射。代码不会读取付费密钥，也没有调用云服务。
+
+## 后续演进
+
+下一步读[云端迁移、成本与质量门槛](/technology/act-migration/)。估算云端调用成本，检查新旧向量空间与重排阈值。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不把重排和向量搜索合并成一个相似度接口？</strong></summary>
+
+向量模型面向可复用的表示，重排面向问题与候选的联合判断。两者的数据量、计费方式、批次、隐私边界和迁移策略不同。
+
+</details>

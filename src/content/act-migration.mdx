@@ -1,0 +1,64 @@
+---
+id: "act-migration"
+name: "Model Migration"
+cn: "云端迁移、成本与质量门槛"
+org: "BAAI"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "工具调用实战 14 · 云端迁移、成本与质量门槛"
+q: "向量维度没变，还需要重建索引吗？"
+intro: "估算云端调用成本，检查新旧向量空间与重排阈值。"
+related: ["kb-eval","act-boundary","act-ports"]
+source: "https://arxiv.org/abs/2309.07597"
+further: ["BGE 模型卡","https://huggingface.co/BAAI/bge-reranker-base"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+换一家供应商后，新嵌入模型仍返回 512 维，SQL 全部成功，客服却频繁引用无关条款。另一次切换重排模型，原来有效的拒答门槛几乎放过所有问题。
+
+## 底层原理
+
+### 把兼容性作为发布条件
+
+维数只决定能否做数学运算。不同编码器的方向和对齐方式可能不同。将权重版本、池化、指令和归一化规则纳入空间标识。新旧空间不兼容时，在独立索引中重新编码文档，并让查询向量与该索引一起切换。保留旧索引和旧查询服务用于回退。
+
+重排模型变化通常不需要重建文档向量，却会改变分数分布。以独立正负样本重新比较召回、入选精度、拒答率与延迟，再发布模型和阈值组合。生成模型变更另测回答忠实度与结构化动作通过率。统一网关按租户限制并发、请求数和 token，故障切换只能选授权且兼容的后端。
+
+## 业务场景
+
+示例假定生成输入 500、输出 80 个 token，每百万分别按 2 和 6 个计价单位计算。查询向量 30 个 token，嵌入每百万 0.5，重排六对，每对 0.0001。全云单次 0.002095，混合仅计生成 0.00148。建库另计，本地机器也有电力和运维成本。
+
+## 工程实践
+
+[对照完整实现](/tool-lab/#code-model-ports) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/TOOLS.md)
+
+价格为教学假设。对照 estimate，分别替换调用量、价格和索引大小。再把空间与校准标识故意改错，确认测试在外发前失败。
+
+```ts
+const gen=(500*2+80*6)/1e6;
+const cloud=gen+30*0.5/1e6+6*0.0001;
+console.log({hybrid:gen.toFixed(6),cloud:cloud.toFixed(6),index:(1200*0.5/1e6).toFixed(6)});
+```
+
+<ExampleOutput topic="act-migration" />
+
+三次串行远程调用会累积网络往返和排队。端到端 P95 应从同一批请求的总耗时计算，不能简单相加各服务的 P95。按成功完成的业务量分摊失败与重试费用。
+
+## 局限与取舍
+
+estimate 只计假设的托管调用费用，未计最低计费单位、专属实例、网络和缓存折扣。实际切换前用脱敏影子流量验证质量，再按租户灰度，记录版本与回退条件。
+
+## 后续演进
+
+回到[企业知识库评测](/technology/kb-eval/)，为每个候选配置建立可对比的质量基线。
+
+<details className="review">
+<summary><small>面试追问</small><strong>预算不足时能否直接关掉重排？</strong></summary>
+
+只有通过独立评测的降级路径才可启用。融合排名没有原重排分数的含义，沿用旧门槛容易误答。也可以限制候选数或转人工。
+
+</details>

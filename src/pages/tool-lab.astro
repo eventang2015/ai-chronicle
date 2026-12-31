@@ -1,0 +1,156 @@
+---
+import ports from "../../examples/model-ports.ts?raw";
+import Layout from "../components/Layout.astro";
+import { ToolLab } from "../components/ToolLab";
+import "../styles/project.css";
+import "../styles/tools.css";
+import { Code } from "astro:components";
+const source = import.meta.glob<string>(
+  "../../examples/agent-desk/{src/*.ts,compose.tools.yaml,tools.sql}",
+  { query: "?raw", import: "default", eager: true },
+);
+const repo =
+  "https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/";
+const listing = [
+  ["compose.tools.yaml", "v3.4 服务与角色配置"],
+  ["tools.sql", "权限策略、检查点和业务唯一键"],
+  ["src/setup-tools.ts", "生成工具账号配置"],
+  ["src/api.ts", "NestJS 工作流入口"],
+  ["src/flows.ts", "申请、查看与条件审批"],
+  ["src/secure.ts", "双 Worker 生命周期"],
+  ["src/tool-contract.ts", "输入输出与动作授权"],
+  ["src/tool-client.ts", "MCP 客户端和本地模型选择"],
+  ["src/tool-server.ts", "MCP 工具、业务复核与落库"],
+  ["src/tool-state.ts", "与线上回放共用的状态转换"],
+  ["src/tool-worker.ts", "领取、重试、提交与对账"],
+  ["src/gateway.ts", "模型网关入口"],
+  ["src/router.ts", "约束生成与故障切换"],
+  ["src/tool.test.ts", "权限、目录与状态测试"],
+  ["src/check-tools.ts", "双模型端到端验收"],
+  ["src/recover-tools.ts", "故障与租约接管演练"],
+  ["model-ports.ts", "本地、混合与托管 API 的接口对照"],
+].map(([name, label]) => {
+  const body =
+    name === "model-ports.ts"
+      ? ports
+      : source["../../examples/agent-desk/" + name];
+  if (!body) throw Error("Missing source " + name);
+  return {
+    name,
+    label,
+    body,
+    key: name.endsWith(".test.ts")
+      ? "tool-test"
+      : name.replace("src/", "").split(".")[0],
+    lang: name === "Dockerfile" ? "docker" : name.split(".").at(-1)!,
+  };
+});
+const setup =
+  'cd examples/agent-desk\nnpm ci\nnpm test\nif (!(Test-Path .env.desk31)) { npm run setup:secure }\nnpm run setup:rag\nnpm run setup:tools\n$dc = @("compose","--env-file",".env.desk31","--env-file",".env.rag33","--env-file",".env.tools34","-f","compose.secure.yaml","-f","compose.gateway.yaml","-f","compose.rag.yaml","-f","compose.tools.yaml")\nwsl -d Ubuntu-24.04 -- docker @dc config --quiet\nwsl -d Ubuntu-24.04 -- docker @dc build api\nwsl -d Ubuntu-24.04 -- docker @dc up -d --wait db redis embed rerank small large\nwsl -d Ubuntu-24.04 -- docker @dc run --rm --no-deps indexer\nwsl -d Ubuntu-24.04 -- docker @dc up -d --wait --no-build --scale worker=2\nnpm run smoke:tools\nnpm run smoke:rag';
+const recovery =
+  'wsl -d Ubuntu-24.04 -- docker @dc stop worker\nif ($LASTEXITCODE -ne 0) { throw "stop failed" }\ntry {\n  wsl -d Ubuntu-24.04 -- docker @dc run --rm --no-deps worker node dist/recover-tools.js\n  if ($LASTEXITCODE -ne 0) { throw "recovery check failed" }\n} finally {\n  wsl -d Ubuntu-24.04 -- docker @dc start worker\n}';
+---
+
+<Layout
+  title="Agent Desk · MCP 工具实验室"
+  desc="跟踪订单与物流工具发现、模型决策、主管审批和售后恢复，用本地 Qwen 和 MCP SDK 完成 WSL 联调。"
+  page="lab"
+>
+  <section class="wrap inner ad">
+    <div class="eyebrow">AGENT DESK　/　MCP TOOLS</div>
+    <h1>申请已写入，回执丢了怎么办？</h1>
+    <p>
+      接手一张破损售后单。先让助手查询商品和物流，再以主管身份决定是否通过。试着丢掉一次回执，看看第二台
+      Worker 如何避免重复登记。
+    </p>
+    <nav class="ad-links" aria-label="实验导航">
+      <a href="/paths/#tool-flow">18 步学习路线 ↗</a>
+      <a href="#local">本地复现 ↓</a>
+      <a href="#recovery">故障演练 ↓</a>
+      <a href="#source">完整源码 ↓</a>
+      <a href="/enterprise-rag/">知识库实验室 ↗</a>
+    </nav>
+    <ToolLab client:load />
+    <article>
+      <h2>真实请求经过哪些边界？</h2>
+      <div class="ad-table">
+        <b>受理</b>
+        <span>
+          JWT 与成员校验 → 绑定门店和订单 → PostgreSQL 保存目标与幂等键。已有
+          RAG 工单继续走 BullMQ，工具工作流由两个 Worker 轮询领取。
+        </span>
+        <b>查询</b>
+        <span>
+          启动独立的 stdio 工具进程 → MCP 初始化 → tools/list → 过滤候选 → Qwen
+          选择第一项 → tools/call → 校验结构化结果 →
+          持久化检查点。第二项由策略补齐。
+        </span>
+        <b>审批</b>
+        <span>
+          主管核对版本与事实 → 条件更新 → 工具服务再查租约、角色和订单 →
+          申请唯一键去重 → 保存原回执。拒绝或在途时不产生新申请。
+        </span>
+      </div>
+      <h2 id="local">在 WSL Docker 复现</h2>
+      <p>
+        先按<a href={repo + "TOOLS.md"}>联调手册</a>准备四份本地权重和一个空闲的
+        3131 端口。从仓库根目录在 PowerShell
+        中逐步执行。只使用虚构的门店、订单和成员，工具直接操作本地
+        PostgreSQL，无须购买 API。
+      </p>
+      <Code lang="powershell" code={setup} />
+      <h2 id="recovery">故意跳过一次确认</h2>
+      <p>
+        仅在独立练习项目运行，确认没有其他待处理任务。脚本停掉轮询进程，使用一次性
+        Worker 对 B
+        店发起售后。第一次登记后跳过结果保存，提前到期租约，再重试同一动作。应看到未批准写入被拒、旧提交失败、原回执复用和
+        rows 1。
+      </p>
+      <Code lang="powershell" code={recovery} />
+      <p>练习后停止服务，保留数据卷。</p>
+      <Code lang="powershell" code="wsl -d Ubuntu-24.04 -- docker @dc down" />
+      <h2 id="source">从模型选择读到数据库回执</h2>
+      <p>
+        文件取自可运行工程。身份验证见
+        <a href="/production/#source">生产化工作台</a>，模型故障切换见
+        <a href="/gateway/#source">模型网关</a>
+        。最后一份文件是独立的云端接口教学示例。
+      </p>
+      {listing.map(({ name, key, label, body, lang }) => (
+        <details id={"code-" + key}>
+          <summary>
+            {name} · {label}
+          </summary>
+          <a
+            href={
+              name === "model-ports.ts"
+                ? "https://github.com/eventang2015/ai-chronicle/blob/main/examples/model-ports.ts"
+                : repo + name
+            }
+          >
+            在 GitHub 打开 ↗
+          </a>
+          <Code lang={lang} code={body} />
+        </details>
+      ))}
+    </article>
+  </section>
+</Layout>
+<script>
+  function revealToolSource() {
+    const key = location.hash.slice(1);
+    const target = document.getElementById(key);
+    if (target instanceof HTMLDetailsElement && key.startsWith("code-")) {
+      target.open = true;
+      target.scrollIntoView({ block: "start" });
+    }
+  }
+  window.addEventListener("hashchange", revealToolSource);
+  document.addEventListener("click", (event) => {
+    const link =
+      event.target instanceof Element ? event.target.closest("a") : null;
+    if (link?.hash === location.hash && link.hash.startsWith("#code-"))
+      revealToolSource();
+  });
+  revealToolSource();
+</script>
