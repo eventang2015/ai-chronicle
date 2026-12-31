@@ -1,12 +1,12 @@
 {
   "name": "chronicle-agent-desk",
   "private": true,
-  "version": "3.4.0",
+  "version": "3.5.0",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "npm run build && node dist/main.js",
     "demo": "npm run build && node dist/demo.js",
-    "test": "npm run build && node --test dist/desk.test.js dist/access.test.js dist/router.test.js dist/kb.test.js dist/tool.test.js",
+    "test": "npm run build && node --test dist/desk.test.js dist/access.test.js dist/router.test.js dist/kb.test.js dist/tool.test.js dist/graph.test.js",
     "smoke": "npm run build && node dist/smoke.js",
     "setup:secure": "npm run build && node dist/fixture.js",
     "smoke:gateway": "npm run build && node dist/check-models.js",
@@ -14,10 +14,16 @@
     "setup:rag": "npm run build && node dist/setup-rag.js",
     "smoke:rag": "npm run build && node dist/check-rag.js",
     "setup:tools": "npm run build && node dist/setup-tools.js",
-    "smoke:tools": "npm run build && node dist/check-tools.js"
+    "smoke:tools": "npm run build && node dist/check-tools.js",
+    "setup:graph": "npm run build && node dist/setup-graph.js",
+    "smoke:graph": "npm run build && node dist/check-graph.js"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",
+    "@langchain/core": "1.5.7",
+    "@langchain/langgraph": "1.8.2",
+    "@langchain/langgraph-checkpoint": "1.2.3",
+    "@langchain/langgraph-checkpoint-postgres": "1.2.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",

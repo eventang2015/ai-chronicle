@@ -1,0 +1,64 @@
+---
+id: "lgd-checkpoint"
+name: "Postgres Checkpoints"
+cn: "检查点与持久化"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 06 · 检查点与持久化"
+q: "为什么保存最后一条消息仍然无法恢复？"
+intro: "理解超级步、待执行节点和 PostgreSQL 检查点。"
+related: ["prod-pg","lgd-interrupt","lgd-rag"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["持久化与线程 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/persistence"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+只把最后一条客服回复存进 Redis，虽然能重新展示文字，却不知道还有哪个节点要执行、哪个人工问题等待回答，以及哪些上游步骤已经完成。
+
+## 底层原理
+
+### 线程、超级步与检查点
+
+线程标识一段可恢复的执行历史。本项目按图版本、租户与任务编号在服务端构造 thread_id。一次运行可产生多个 checkpoint_id。LangGraph 按超级步调度，一个超级步中可以有多个独立节点。节点提交更新后，框架在步边界合并状态并确定下一批任务。本图主要串行，仍需区分节点函数内部和步边界。
+
+PostgresSaver 使用独立数据库 desk_checkpoints。两个 Worker 启动时用会话锁串行执行 setup。运行采用 sync 持久化策略，等待检查点写入再开始下一步。getState 可读取 values、next、tasks 和检查点配置，恢复器据此判断是等审批、继续未完成节点还是只同步结果。
+
+## 业务场景
+
+A、B 两店共用同一个客户端任务编号做测试。服务端生成不同线程，A 店得到音箱和售后证据，B 店只得到保温杯与物流。客户端不能直接指定 thread_id。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-graph-worker) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+比较同一任务的不同检查点与同号不同店的线程。使用稳定的版本前缀能隔离不同图定义，但旧任务仍需要正确的读取路径。
+
+```ts
+function thread(tenant:string,id:string){return ["desk","v35",tenant,id].join(":")}
+const t=thread("A","task7");
+console.log({same:t===thread("A","task7"),isolated:t!==thread("B","task7"),checkpoints:["c1","c2"].map(id=>[t,id])});
+```
+
+<ExampleOutput topic="lgd-checkpoint" />
+
+检查点数据库不向浏览器开放。线程名只负责命名隔离，授权仍由业务服务执行。两个数据库没有分布式原子提交。
+
+## 局限与取舍
+
+同步持久化增加数据库往返。真实部署需评估峰值写入量、数据保留、备份恢复、加密和敏感字段删除。本地检查点角色可访问所有练习线程，不具备独立租户数据库的硬隔离。
+
+## 后续演进
+
+下一步读[人工中断与安全恢复](/technology/lgd-interrupt/)。用 interrupt 与 Command 恢复特定审批点。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么每次重试不能生成新的线程号？</strong></summary>
+
+新的线程缺少原始中断与节点历史，只能从入口重跑。业务请求号和线程身份应跨重试稳定，租约才是每次领取都会改变的值。
+
+</details>

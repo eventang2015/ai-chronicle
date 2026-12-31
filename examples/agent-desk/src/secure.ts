@@ -1,3 +1,5 @@
+import { GraphWorker } from "./graph-worker";
+import { Knowledge } from "./retrieval";
 import { startTools } from "./tool-worker";
 import { Inference } from "./inference";
 import "reflect-metadata";
@@ -77,10 +79,31 @@ async function main() {
           throw Error("tool scope unavailable");
       });
     }
+    if (
+      process.env.DESK_GRAPH === "1" &&
+      (need("DESK_TOOLS") !== "1" || need("DESK_RAG") !== "1")
+    )
+      throw Error("graph dependencies disabled");
     const root = DeskModule.register(db, bus, verifier);
     const opts = { logger: false as const, abortOnError: false };
     if (mode === "worker") {
       app = await NestFactory.createApplicationContext(root, opts);
+      let stopGraph = async () => {};
+      if (process.env.DESK_GRAPH === "1") {
+        const runner = new GraphWorker(
+          db,
+          app.get(Inference),
+          app.get(Knowledge),
+          need("DESK_GRAPH_PASSWORD"),
+        );
+        try {
+          await runner.setup();
+        } catch (e) {
+          await runner.close();
+          throw e;
+        }
+        stopGraph = runner.start();
+      }
       scheduler = maintenance(db, connection);
       await scheduler.start();
       const stopBus = pump(app, bus);
@@ -89,7 +112,7 @@ async function main() {
           ? startTools(db, app.get(Inference))
           : async () => {};
       stop = async () => {
-        await Promise.all([stopBus(), stopTools()]);
+        await Promise.all([stopBus(), stopTools(), stopGraph()]);
       };
     } else {
       const http = await NestFactory.create(root, opts);

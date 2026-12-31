@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/tool-lab/">
-        <span className="eyebrow">V3.4　/　MCP TOOLS</span>
-        <strong>申请已写入，回执丢了怎么办？</strong>
+      <a className="agent-promo" href="/graph-lab/">
+        <span className="eyebrow">V3.5　/　LANGGRAPH</span>
+        <strong>审批到一半，Worker 重启了怎么办？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

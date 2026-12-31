@@ -1,0 +1,67 @@
+---
+id: "lgd-mcp"
+name: "Graph Tool Nodes"
+cn: "让图节点调用 MCP"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 04 · 让图节点调用 MCP"
+q: "怎样让模型挑选首个动作，又防止图越过审批？"
+intro: "在图内复用网关、工具白名单与服务端绑定。"
+related: ["act-scope","lgd-rag","lgd-edges"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["思考工作流 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/thinking-in-langgraph"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+Agent 可能知道订单号和商品名，却没有资格提交售后。工具目录中出现了写工具，也不表示它在图的所有节点都可用。
+
+## 底层原理
+
+### 在图和工具之间设置窄接口
+
+compileDesk 依赖 GraphPorts 的 read、retrieve、draft 和 apply。Worker 按每次领取的租户、任务和租约创建适配器。读节点把已完成的 facts 交给 callStep，客户端与独立 MCP 子进程协商协议、列目录并核对契约。已完成的查询不再参与选择。
+
+两个候选都可用时，模型网关按目标偏好路由。Qwen 从只读名称里输出一个受约束的 JSON 选择，宿主绑定订单参数。第二次只剩一个合法动作，由规则执行。节点还会拒绝重复读和意外写。登记只发生在 apply，工具进程重新读取业务审批状态、租约和角色。
+
+## 业务场景
+
+实测 A 店破损流程先由 1.5B 选择 order_get，第二项由策略补齐。B 店物流任务由 0.5B 选择 shipping_get。图中写入的是经过校验的业务结果，工具连接本身随本次调用关闭。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-tool-client) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+用候选集演示模型的作用范围。首轮、第二轮和待审批时，模型可做的事逐次减少。
+
+```ts
+const reads=["order_get","shipping_get"];
+function choose(done:string[],waiting=false){
+ const left=waiting?[]:reads.filter(t=>!done.includes(t));
+ return left.length===2?"model":left[0]??"stop";
+}
+console.log([choose([]),choose(["order_get"]),choose([],true)]);
+```
+
+<ExampleOutput topic="lgd-mcp" />
+
+真实代码还在服务端检查独立的审批人，不能仅靠过滤模型可选工具保护业务写入。
+
+## 局限与取舍
+
+每次启动 stdio 进程有额外延迟。改用远程 MCP 时，要单独设计服务身份、数据访问范围、幂等契约和失败分类。切换云端生成模型也不应该把业务租约或数据库口令发给供应商。
+
+## 后续演进
+
+下一步读[知识快照与草稿生成](/technology/lgd-rag/)。把 RAG 证据、生成结果与知识版本绑定。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不直接把所有工具交给通用 Agent 自动循环？</strong></summary>
+
+这里有明确的读写分界和固定审批点。把合法动作缩到当前阶段能降低错误动作和重复推理的成本，也能让审计记录解释动作由谁决定。
+
+</details>

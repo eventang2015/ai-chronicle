@@ -1,0 +1,66 @@
+---
+id: "lgd-testing"
+name: "Graph Verification"
+cn: "图测试与上线观测"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 11 · 图测试与上线观测"
+q: "怎么证明恢复没有偷偷重做前面所有步骤？"
+intro: "为拒绝、无证据、重放与跨租户建立断言。"
+related: ["act-ops","lgd-tradeoffs","lgd-restart"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["容错机制 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/fault-tolerance"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+最后有一条回执，既可能代表恢复正确，也可能代表重放了整条链后碰巧触发去重。只看结果无法判断多消耗了多少模型调用。
+
+## 底层原理
+
+### 将验证拆成四层
+
+纯函数测试覆盖条件边和恢复模式。MemorySaver 配合可计数的端口替身，验证图重新编译后是否只跑缺失节点。真实 Docker 联调验证协议、权限、向量服务、生成和 PostgreSQL 跨进程恢复。最后直接查询业务表，核对每个业务键的副作用数量。
+
+建议把业务状态、图节点、模型、恢复方式和故障阶段分开统计。模型调用次数要从网关计量，图事件只展示已提交的节点输出。将等待主管、排队、推理和工具时间分开，才能判断延迟来自人、资源还是依赖服务。
+
+## 业务场景
+
+这次数据库有六条图线程。批准路径各八个检查点，拒绝路径七个，在途拦截和纯查询各五个。A、B 店的 O100 各自仅有一条售后记录。数字用于复盘本次版本，不作为所有框架版本的固定断言。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-graph-test) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+用成功轨迹计算节点分布，再试着插入第二次 compose。对外回复相同也不能掩盖重复生成。
+
+```ts
+const steps=["read","read","retrieve","compose","human","apply"];
+function audit(xs:string[]){
+ return Object.fromEntries([...new Set(xs)].map(n=>[n,xs.filter(k=>k===n).length]));
+}
+console.log([audit(steps),audit([...steps,"compose"])]);
+```
+
+<ExampleOutput topic="lgd-testing" />
+
+测试应独立检查拒绝后没有 apply、空证据时没有 compose、同号跨店没有交叉，以及已有回执不被覆盖。只通过一条正常路径远远不够。
+
+## 局限与取舍
+
+事件数组不是不可篡改的审计日志。生产环境要对关键变更建立独立审计与保留策略。不要把客户资料、完整模型输入或高基数线程号直接作为指标标签。
+
+## 后续演进
+
+下一步读[手写状态机与 LangGraph 选型](/technology/lgd-tradeoffs/)。按恢复粒度、事务、运维与迁移成本选择方案。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么测试替身还有价值，已经有真实模型了？</strong></summary>
+
+替身可以精确控制空证据、重复动作和故障位置，并统计调用次数。真实模型负责验证实际协议、输出分布和部署依赖。两层覆盖的风险不同。
+
+</details>

@@ -1,0 +1,65 @@
+---
+id: "lgd-channels"
+name: "State Channels"
+cn: "状态通道与合并规则"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 02 · 状态通道与合并规则"
+q: "第二次工具调用会覆盖第一次查询结果吗？"
+intro: "区分覆盖字段、累积事件和短期执行参数。"
+related: ["act-invoke","lgd-edges","lgd-scope"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["Graph API · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/graph-api"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+第一次工具调用得到商品，第二次得到物流。若第二个节点只返回一个新的 facts 对象，先前的商品就可能被整个覆盖，图又会回头查订单。
+
+## 底层原理
+
+### 状态字段各自决定怎么写
+
+Annotation.Root 声明图中可跨节点保存的字段。节点只返回增量，没写的字段保持原值。普通字段更新时用新值替换整个字段，嵌套对象不会自动深合并。read 节点先复制现有 facts，再只填入本次工具的结果。结果通过工具端结构校验后才进入状态。
+
+events 使用 reducer，也就是一个把旧值和更新值合成新值的函数。默认值是空数组，每一步只交出一个新事件，由合并函数追加。门店和流程号用于构造线程身份，当前租约与数据库连接放进运行时适配器，不进入持久化状态。
+
+## 业务场景
+
+同一张单的两次读取次序可以互换。先查物流时，第一次写入 shipping_get，再复制并加入 order_get。此时 model 字段记录首次决策的模型名，第二次记 policy，后续可以区分推理调用与规则动作。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-desk-graph) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+比较覆盖、浅合并和错误地重复拼接全量事件。把完整事件数组重新当作增量提交，会重复计数。
+
+```ts
+const old={order_get:"音箱"},delta={shipping_get:"已签收"};
+const events=["read"];
+console.log({replace:delta,merge:{...old,...delta},
+ correct:events.concat(["retrieve"]),duplicate:events.concat([...events,"retrieve"])});
+```
+
+<ExampleOutput topic="lgd-channels" />
+
+Reducer 是字段写入约定。并行分支若都写入同一个普通字段，可能产生并发更新冲突。需要改成分离字段，或设计能处理并发顺序的合并函数。
+
+## 局限与取舍
+
+本例按顺序执行两次读取，并用短事件列表教学。长期运行时应把大文档、原始响应和历史审计放到受控存储，检查点保留必要引用、摘要和版本。
+
+## 后续演进
+
+下一步读[条件边与有界循环](/technology/lgd-edges/)。用物流和签收状态推导分支与终止条件。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不要把旧租约保存在图里？</strong></summary>
+
+重启后，执行权可能已经换给另一台 Worker。读取旧检查点可以恢复已知事实，当前执行权必须来自新领取的业务行。
+
+</details>

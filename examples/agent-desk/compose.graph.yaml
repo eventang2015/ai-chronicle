@@ -1,0 +1,20 @@
+name: chronicle-desk35
+services:
+  db:
+    environment:
+      DESK_GRAPH_PASSWORD: ${DESK_GRAPH_PASSWORD:?run setup:graph}
+    volumes:
+      - ./graph.sql:/docker-entrypoint-initdb.d/005.sql:ro
+  api:
+    image: chronicle-desk35:local
+    environment:
+      DESK_GRAPH: "1"
+  worker:
+    image: chronicle-desk35:local
+    environment:
+      DESK_GRAPH: "1"
+      DESK_GRAPH_PASSWORD: ${DESK_GRAPH_PASSWORD:?run setup:graph}
+  gateway:
+    image: chronicle-desk35:local
+  indexer:
+    image: chronicle-desk35:local

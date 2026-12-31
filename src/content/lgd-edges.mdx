@@ -1,0 +1,68 @@
+---
+id: "lgd-edges"
+name: "Conditional Routing"
+cn: "条件边与有界循环"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 03 · 条件边与有界循环"
+q: "何时补查，何时进入知识库，何时直接结束？"
+intro: "用物流和签收状态推导分支与终止条件。"
+related: ["act-planner","lgd-mcp","lgd-channels"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["Graph API · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/graph-api"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+图上画一条回边很容易。难的是证明回边最终会退出，而且不该写入的任务无论工具次序怎样都不会进入写入分支。
+
+## 底层原理
+
+### 用缺失事实控制循环
+
+read 每轮执行一个尚未完成的只读工具。路由函数先检查商品和物流是否齐备，缺一项就回到 read。两项齐全后，track 直接完成，damage 只有在已签收时才能进入 retrieve，运输中直接 blocked。retrieve 后如果证据为空，同样去 stop。路由函数不访问模型或数据库。
+
+证明终止可以观察一个递减量，即缺少的必需事实数。初始为二，每次合法读取减少一。重复工具或写工具进入读取节点会触发异常。除此之外，还给整次调用设置 12 个超级步的递归限制，防止未来改图引入无界回路。
+
+## 业务场景
+
+B 店 O100 查询物流的实测路径为查物流、查商品、结束。A 店 O101 运输中，查完后拦截。二者都没有生成制度草稿，避免了额外的模型费用。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-graph-route) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+对四组输入运行纯函数。比较查询和申请的判断先后，查询在途包裹也应该正常结束。
+
+```ts
+function route(goal:string,item:boolean,status?:string){
+ if(!item||!status)return "read";
+ if(goal==="track")return "done";
+ return status==="delivered"?"retrieve":"blocked";
+}
+console.log([route("damage",false),route("track",true,"moving"),
+ route("damage",true,"moving"),route("damage",true,"delivered")]);
+```
+
+<ExampleOutput topic="lgd-edges" />
+
+实际图将 done 和 blocked 都映射到 stop，再计算对外状态。能到达 END 只表示图没有剩余节点。
+
+## 局限与取舍
+
+不要同时给同一节点设置无条件下一步和另外一条条件分支来表达互斥。某些图形下两个目标都会被调度。还要把框架步数、外层重试次数和模型 token 预算分开约束。
+
+## 后续演进
+
+下一步读[让图节点调用 MCP](/technology/lgd-mcp/)。在图内复用网关、工具白名单与服务端绑定。
+
+<details className="review">
+<summary><small>面试追问</small><strong>如果接口一直返回空物流怎么办？</strong></summary>
+
+无效响应应被契约层拦截，进入有限重试或人工核查。不能把空值当作成功写入，然后寄希望于下一轮模型自动纠正。
+
+</details>

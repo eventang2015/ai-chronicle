@@ -8,7 +8,7 @@
 
 ## 从哪里开始
 
-- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 343 个技术节点。支持左右方向键和触屏滑动。
+- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 355 个技术节点。支持左右方向键和触屏滑动。
 - **学习路线**　28 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
 - **技术索引和图谱**　按 Ctrl + K 全文搜索，或围绕某个节点查看关联技术。图谱连线只表示关联阅读。
 - **专题**　每篇包含背景、原理、业务场景、TypeScript 示例和输出、取舍、演进、思考题与原始资料。时间指所引用的代表事件，早期研究和首次产品发布分开标注。
@@ -36,6 +36,8 @@ npm run dev
 | `npm run preview` | 在本机预览构建结果 |
 
 ## Agent Desk 双模型网关
+
+[v3.5 LangGraph 实验室](https://ai-chronicle-3tl.pages.dev/graph-lab/)通过[16 步路线](https://ai-chronicle-3tl.pages.dev/paths/#desk-graph)比较手写状态机和图编排。按[本地复现手册](examples/agent-desk/GRAPH.md)运行 PostgreSQL 检查点、MCP、RAG、模型网关、审批中断与回执恢复。
 
 [v3.4 工具实验室](https://ai-chronicle-3tl.pages.dev/tool-lab/)提供可操作的审批与恢复回放。按[18 步路线](https://ai-chronicle-3tl.pages.dev/paths/#tool-flow)和[本地联调手册](examples/agent-desk/TOOLS.md)运行真实 MCP 工具、双模型选路和故障演练。[模型接口对照](examples/model-ports.ts)与测试在离线环境比较三种模型布局。
 

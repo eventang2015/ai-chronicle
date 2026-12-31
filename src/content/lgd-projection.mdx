@@ -1,0 +1,67 @@
+---
+id: "lgd-projection"
+name: "Workflow Projection"
+cn: "图与业务库如何对齐"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 08 · 图与业务库如何对齐"
+q: "图已暂停，页面还在查询中，怎样修复？"
+intro: "分清图状态、业务视图与回执三种事实。"
+related: ["act-lease","lgd-recovery","lgd-interrupt"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["持久化与线程 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/persistence"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+PostgresSaver 已经保存了待审中断，Worker 却在把结果写回 tool_flows 之前退出。前端还显示查询中。此时重新跑一遍模型不仅浪费资源，还可能改变审核文本。
+
+## 底层原理
+
+### 分辨哪些地方领先了一步
+
+图数据库负责节点进度，业务表负责可见状态、审批与执行资格，售后表负责实际申请。业务视图是从图结果抽取的投影。进入待审或终态时，Worker 将 facts、草稿、引用、事件和检查点编号写到业务行，检查租约、版本和截止时间后才清除 graph_pending。
+
+下次领取先检查图。没有检查点且没有决定时启动。已暂停、没有决定就把待审材料重新发布。已暂停且收到决定才发 Command。仍有未完成任务但没有中断时传 null 继续。若图已结束，只重新发布结果。审批记录已存在却找不到检查点时禁止从头执行。
+
+## 业务场景
+
+另一种顺序是主管的批准已经落库，Worker 还没拿到恢复请求。这时业务状态 approved，graph_pending 为真。前端可以显示“已批准，登记中”，不能直接展示售后成功。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-graph-worker) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+把检查点、下一步和人工决定视为独立条件。生产实现还拒绝带审批结果却没有历史记录的情况。
+
+```ts
+function mode(next:boolean,paused:boolean,answer?:string){
+ if(!next)return "publish";
+ if(!paused)return "continue";
+ return answer?"resume":"wait";
+}
+console.log([mode(true,true),mode(true,true,"approved"),mode(true,false),mode(false,false)]);
+```
+
+<ExampleOutput topic="lgd-projection" />
+
+调度器把等待和终态的再次同步做成幂等动作。图结束后的 publish 不调用工具。发生新一轮业务申请时要使用新任务号。
+
+## 局限与取舍
+
+本例以会话级咨询锁串行化同一线程的执行，另用 120 秒业务租约与版本校验保护结果发布。连接断开会释放会话锁，锁和租约都不能替代下游幂等。网络分区下还应验证执行器失联、强制终止和检查点冲突。
+
+## 后续演进
+
+下一步读[故障重放与业务幂等](/technology/lgd-recovery/)。复现写入成功但节点输出尚未持久化的窗口。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不把两个数据库的写入放进同一个事务？</strong></summary>
+
+运行器和业务仓库使用分离连接，工具还可能属于远端系统。把每个阶段的事实单独持久化，再做可重复的核对和投影，能明确每个失败窗口的恢复责任。
+
+</details>

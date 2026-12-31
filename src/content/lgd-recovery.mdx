@@ -1,0 +1,70 @@
+---
+id: "lgd-recovery"
+name: "Replay Semantics"
+cn: "故障重放与业务幂等"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 09 · 故障重放与业务幂等"
+q: "售后单已创建，节点却报错，还能接着跑吗？"
+intro: "复现写入成功但节点输出尚未持久化的窗口。"
+related: ["act-replay","lgd-restart","lgd-projection"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["容错机制 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/fault-tolerance"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+return_apply 已经提交。就在工具回传回执之后、图节点返回之前，Worker 出错。数据库能看见售后单，检查点中却没有这次节点的输出。
+
+## 底层原理
+
+### 恢复节点和恢复业务不是同一件事
+
+图恢复到最近可用的执行边界。若 apply 仍在待执行列表，恢复器以 null 继续。此时 human 已经给出了批准，不应再发送一次审批值。失败节点重新执行，工具仍按门店与订单的业务唯一键申请写入，冲突时读取已有回执。
+
+在 graph-worker.ts 中，失败后记录阶段并等待下一次领取。退避为两秒、四秒，每轮最多三次执行机会。耗尽后若当前流程号下有已提交回执，按凭据对账，否则转失败核查。这里的核查只覆盖本地表，不能推断外部服务一定没写入。
+
+## 业务场景
+
+一次性脚本使用 B 店 O100。让写工具成功后抛错，关闭检查点适配器，等待退避后创建新执行器。第二次 mode 为 continue，回执标记 existing。脚本比较两次查询到的回执并断言申请总数仍为一。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-recover-graph) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+下面让第一次调用成功写入却没有返回。第二次用相同业务键读取结果，比较调用次数和实际写入数。
+
+```ts
+const rows=new Map<string,string>();let calls=0;
+function apply(key:string){
+ calls++;
+ if(!rows.has(key))rows.set(key,"R-17");
+ if(calls===1)throw Error("lost acknowledgement");
+ return rows.get(key);
+}
+try{apply("B/O100")}catch{}
+console.log({receipt:apply("B/O100"),calls,writes:rows.size});
+```
+
+<ExampleOutput topic="lgd-recovery" />
+
+图事件列表中只会保留成功提交的 apply 输出。这不说明写工具只调用了一次。排查重复请求时必须同时查看尝试轨迹和实际业务行。
+
+## 局限与取舍
+
+练习限制每店每订单仅有一次破损申请。正式售后可能需要把订单行、售后种类和轮次纳入业务键。外部接口没有查单或幂等契约时，应保留结果未知状态并人工核对。
+
+## 后续演进
+
+下一步读[跨进程恢复实战](/technology/lgd-restart/)。从真实容器替换追踪版本、审批和节点执行顺序。
+
+<details className="review">
+<summary><small>面试追问</small><strong>打开同步检查点后还会出现这个故障吗？</strong></summary>
+
+会。同步持久化保护步与步之间的进度，工具事务提交与节点返回之间仍有时间窗口。需要下游幂等或可查证的业务凭据。
+
+</details>

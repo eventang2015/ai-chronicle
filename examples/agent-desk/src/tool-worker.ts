@@ -7,7 +7,7 @@ export async function claim(db: Database, tenant: string) {
   return within(db, tenant, async (q) => {
     const [row] = await q<Flow>(
       `WITH candidate AS (
-   SELECT id FROM tool_flows WHERE tenant=$1 AND state IN ('lookup','approved') AND due<=clock_timestamp()
+   SELECT id FROM tool_flows WHERE tenant=$1 ${process.env.DESK_GRAPH === "1" ? "AND engine='manual'" : ""} AND state IN ('lookup','approved') AND due<=clock_timestamp()
    ORDER BY due,id LIMIT 1 FOR UPDATE SKIP LOCKED
   ) UPDATE tool_flows f SET lease=gen_random_uuid(),due=clock_timestamp()+interval '45 seconds',attempts=attempts+1
     FROM candidate c WHERE f.tenant=$1 AND f.id=c.id RETURNING f.*`,

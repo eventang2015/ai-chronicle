@@ -1,3 +1,4 @@
+import { ValidateIf } from "class-validator";
 import { Flows } from "./flows";
 import { IsInt, Min, Max } from "class-validator";
 import { Knowledge } from "./retrieval";
@@ -46,6 +47,9 @@ class RunParams {
   @Matches(pattern) id!: string;
 }
 class StartFlow {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(["manual", "graph"])
+  engine?: "manual" | "graph";
   @Matches(/^O[0-9]{3}$/) orderId!: string;
   @IsIn(["track", "damage"]) goal!: "track" | "damage";
 }
@@ -81,7 +85,7 @@ class DeskController {
   ) {
     if (typeof id !== "string" || !pattern.test(id))
       throw new BadRequestException();
-    return this.flows.start(p, id, input.orderId, input.goal);
+    return this.flows.start(p, id, input.orderId, input.goal, input.engine);
   }
   @Allow("read")
   @Get("flows/:id")

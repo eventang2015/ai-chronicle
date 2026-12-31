@@ -1,0 +1,67 @@
+---
+id: "lgd-restart"
+name: "Restart Drill"
+cn: "跨进程恢复实战"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 10 · 跨进程恢复实战"
+q: "替换两个 Worker 后，审批还能找到原任务吗？"
+intro: "从真实容器替换追踪版本、审批和节点执行顺序。"
+related: ["act-accept","lgd-testing","lgd-recovery"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["中断与恢复 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/interrupts"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+在一个 Node.js 进程里暂停再继续，只能说明当前进程记得任务。要证明重启可恢复，需要替换所有可能持有内存状态的 Worker，并保留两个数据库。
+
+## 底层原理
+
+### 用一次受控重建区分存储和内存
+
+在独立 Compose 项目先创建图流程，确认业务状态为 review，graph_pending 为假，检查点非空。记录图事件、知识快照与草稿。保留 API、PostgreSQL、Redis、网关与四份权重，只强制重建两台 Worker。它们启动后各自重新连接 PostgresSaver。
+
+第二次运行检查脚本使用同一任务编号，重新签发测试身份，不复用原进程的变量或模型响应。主管提交最新版本。检查批准后的 mode 为 resume，检查点编号前进，知识绑定与草稿仍一致，最终存在回执。
+
+## 业务场景
+
+本机除了重建进程，还把 A 店活动库从 17 段临时换成 1 段，再完成审批。旧任务保留 returns.md 的原文和第 5 行引用。随后重导公开夹具，原快照复用已有向量。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-check-graph) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+把重建前后的观测值组成核验函数。真实命令和检查脚本见下方联调手册与实验室。
+
+```ts
+type View={checkpoint:string;snapshot:string;draft:string};
+function valid(before:View,after:View){
+ return before.checkpoint!==after.checkpoint&&before.snapshot===after.snapshot&&before.draft===after.draft;
+}
+const before={checkpoint:"c1",snapshot:"v7",draft:"请提供照片"};
+console.log([valid(before,{...before,checkpoint:"c2"}),valid(before,{...before,snapshot:"v8",checkpoint:"c2"})]);
+```
+
+<ExampleOutput topic="lgd-restart" />
+
+本次完整的已批准线程记录了八个检查点。输入步骤和框架状态也可能产生记录，检查点条数不能直接解释为工具次数。
+
+## 局限与取舍
+
+替换 Worker 只验证进程丢失。数据库主备切换、跨区域恢复和真实外部订单系统的对账需要另一组演练。执行前要确认项目与数据卷，不能把练习重建命令用到生产服务。
+
+## 后续演进
+
+下一步读[图测试与上线观测](/technology/lgd-testing/)。为拒绝、无证据、重放与跨租户建立断言。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么测试使用同一任务号，却不能复用上次已经完成的样本？</strong></summary>
+
+同一轮暂停和恢复必须共享任务号。下一轮验证要使用新任务号，否则 API 可能直接读到终态，掩盖 Worker 没有真正运行的问题。
+
+</details>

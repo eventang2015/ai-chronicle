@@ -1,0 +1,67 @@
+---
+id: "lgd-tradeoffs"
+name: "Graph Tradeoffs"
+cn: "手写状态机与 LangGraph 选型"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 12 · 手写状态机与 LangGraph 选型"
+q: "换成图编排，值得增加一套检查点存储吗？"
+intro: "按恢复粒度、事务、运维与迁移成本选择方案。"
+related: ["act-ports","lgd-scope","lgd-testing"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["思考工作流 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/thinking-in-langgraph"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+团队已经有能跑的手写状态机，引入另一套状态存储意味着迁移、备份和新的故障边界。如何判断为一张售后单付出这些成本是否合理？
+
+## 底层原理
+
+### 先比较相同的职责
+
+手写版本每次领取一步，业务表存事实、状态、版本和退避时间。当前流程只有两项读取和一次登记，工程师可以直接用 SQL 解释进度。图版本把节点、条件边、中断和恢复封装进运行器，业务层仍要保留身份、审批、领取与最终回执，还要处理图检查点和业务视图不同步的情况。
+
+图的价值在于更细的恢复边界和可组合的执行路径。代价是检查点写入、序列化和版本兼容。v3.5 还额外执行了检索与草稿生成，因此两条线上路径的耗时差不能直接归因于 LangGraph。公平基准必须让两者执行同一组端口和相同负载。
+
+## 业务场景
+
+固定物流查询可继续用手写路径。需要检索例外条款、等待多人审批、分步补材料的任务可以先灰度到图引擎。按流程创建时确定引擎，回退时只修改新请求的默认选择，原有中断继续由兼容版本排空。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-tool-worker) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+用任务分组展示渐进迁移。流量切换后保留已有任务的引擎，避免正在等待审批的线程找不到原节点。
+
+```ts
+const choices=new Map<string,string>();
+function assign(id:string,preferred:string){
+ if(!choices.has(id))choices.set(id,preferred);
+ return choices.get(id);
+}
+console.log([assign("old","manual"),assign("new","graph"),assign("new","manual")]);
+```
+
+<ExampleOutput topic="lgd-tradeoffs" />
+
+迁移时应同时观察每单模型成本、重复执行次数、恢复成功率和人工修改率。切换托管模型只需替换对应端口，但仍须审查问题和制度证据的外发范围。
+
+## 局限与取舍
+
+修改节点名、状态字段或中断顺序可能影响旧检查点。当前工程用 v35 前缀标记线程，尚未实现跨版本自动迁移。保留旧运行器并验证读旧写新，比直接覆盖线上定义更可控。
+
+## 后续演进
+
+对照[模型接口与部署边界](/technology/act-ports/)，为不同步骤单独设计服务、数据范围和成本预算。
+
+<details className="review">
+<summary><small>面试追问</small><strong>业务已经用了 BullMQ，是否还要用 LangGraph？</strong></summary>
+
+队列负责投递和调度，图负责单个任务内部的状态与恢复。现有草稿仍由 BullMQ 消费，图任务采用数据库轮询。规模增大时能增加消息唤醒，但仍要用稳定身份和执行权约束重复消费。
+
+</details>

@@ -1,0 +1,68 @@
+---
+id: "lgd-interrupt"
+name: "Review Interrupt"
+cn: "人工中断与安全恢复"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 07 · 人工中断与安全恢复"
+q: "主管点击通过后，程序从哪一行重新运行？"
+intro: "用 interrupt 与 Command 恢复特定审批点。"
+related: ["act-review","lgd-projection","lgd-checkpoint"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["中断与恢复 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/interrupts"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+主管可能等半小时才打开待审单。保持 HTTP 连接、挂起一个 Promise 或一直占用数据库事务，都无法可靠地跨越发布和进程重启。
+
+## 底层原理
+
+### 暂停的是图，恢复时重新进入节点
+
+human 节点把已保存的商品、物流、制度引用与草稿交给 interrupt。运行器记录中断并把控制权还给调用方，Worker 释放当前执行资源，业务状态变为 review。管理端读取当前版本，由有权限的主管提交决定。业务事务同时记录审核人与决定并标记图需要继续。
+
+Worker 重新读取同一线程，确认存在未回答的中断，再调用带 resume 值的 Command。节点函数从开头重新执行，匹配的 interrupt 返回该值。批准沿条件边进入 apply，拒绝则直接结束。中断前的代码可能再次运行，因此模型生成被放在前面的独立节点。
+
+## 业务场景
+
+主管 ann 对 A 店待审单使用实际返回的 rev 提交批准。过期版本、重复点击或坐席代批都会被拒绝。手写路径常在第二次查询后到 rev 2，图路径这次到待审时为 rev 1，前端不能写死版本。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-desk-graph) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+下面演示一次节点函数进入两次。真实 interrupt 会通过框架信号暂停调用，示例用返回值展示重入的影响。
+
+```ts
+let entries=0;
+function human(value:boolean|null=null){
+ entries++;
+ if(value===null)return "pause";
+ return value?"apply":"end";
+}
+console.log({first:human(),again:human(false),entries});
+```
+
+<ExampleOutput topic="lgd-interrupt" />
+
+第一次停在中断处，第二次接收拒绝。把发送邮件、调用支付或创建订单放在中断之前，都可能执行两遍。
+
+## 局限与取舍
+
+一个节点中存在多处中断时，应保持调用顺序稳定，避免随意捕获框架的中断信号。本例只有一个审批点。恢复参数也只由服务端根据持久化的审批记录生成。
+
+## 后续演进
+
+下一步读[图与业务库如何对齐](/technology/lgd-projection/)。分清图状态、业务视图与回执三种事实。
+
+<details className="review">
+<summary><small>面试追问</small><strong>能把用户提交的整段 JSON 直接交给 Command 吗？</strong></summary>
+
+这会混淆业务决定和运行器的控制面。接口只接受明确的决定和版本，服务端验证角色与当前状态后构造恢复命令。
+
+</details>

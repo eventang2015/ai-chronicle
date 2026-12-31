@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Agent Desk local exercise
-  version: 3.4.0
+  version: 3.5.0
   description: Use the demo selector only on 3030 and JWT only on 3131. Both are local exercises.
 servers:
   - url: http://127.0.0.1:3030
@@ -35,6 +35,25 @@ components:
         order_id: { type: string }
         reviewer: { type: [string, "null"] }
         attempts: { type: integer }
+        engine: { type: string, enum: [manual, graph] }
+        graph_pending: { type: boolean, description: Wait for false before interpreting the final graph projection }
+        graph_snapshot: { type: [string, "null"] }
+        graph_detail:
+          type: object
+          properties:
+            checkpoint: { type: string }
+            paused: { type: boolean }
+            mode: { type: string, enum: [start, wait, resume, continue, publish] }
+            draft: { type: string }
+            evidence:
+              type: array
+              items:
+                type: object
+                properties:
+                  ref: { type: string }
+                  line: { type: integer }
+                  body: { type: string }
+            events: { type: array, items: { type: object } }
         facts: { type: object }
         trace: { type: array, items: { type: object } }
     Evidence:
@@ -97,6 +116,7 @@ paths:
               additionalProperties: false
               required: [orderId, goal]
               properties:
+                engine: { type: string, enum: [manual, graph], default: manual, description: The graph engine needs the graph overlay }
                 orderId: { type: string, pattern: '^O[0-9]{3}$' }
                 goal: { type: string, enum: [track, damage] }
       responses:

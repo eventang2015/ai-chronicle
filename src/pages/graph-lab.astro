@@ -1,0 +1,168 @@
+---
+import Layout from "../components/Layout.astro";
+import { GraphLab } from "../components/GraphLab";
+import "../styles/project.css";
+import "../styles/graph-lab.css";
+import { Code } from "astro:components";
+const source = import.meta.glob<string>(
+  "../../examples/agent-desk/{src/*.ts,compose.graph.yaml,graph.sql}",
+  { query: "?raw", import: "default", eager: true },
+);
+const repo =
+  "https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/";
+const listing = [
+  ["compose.graph.yaml", "增加检查点数据库配置"],
+  ["graph.sql", "执行引擎、待办标志与知识快照"],
+  ["src/setup-graph.ts", "本地检查点角色配置"],
+  ["src/api.ts", "流程入口与参数校验"],
+  ["src/flows.ts", "身份、幂等受理与版本审批"],
+  ["src/graph-route.ts", "回放共用的路由与恢复判定"],
+  ["src/desk-graph.ts", "状态、条件边、interrupt 与 Command"],
+  ["src/graph-worker.ts", "PostgresSaver、节点适配、执行锁与业务投影"],
+  ["src/secure.ts", "两种轮询器的启动与关闭"],
+  ["src/tool-worker.ts", "原手写状态机"],
+  ["src/tool-client.ts", "真实 MCP 协议与选择动作"],
+  ["src/tool-server.ts", "工具授权和幂等落库"],
+  ["src/retrieval.ts", "指定知识版本的混合检索"],
+  ["src/inference.ts", "模型网关调用"],
+  ["src/graph.test.ts", "内存检查点与端口替身"],
+  ["src/check-graph.ts", "跨容器审批验收"],
+  ["src/recover-graph.ts", "写入后丢确认与继续执行"],
+].map(([name, label]) => {
+  const body = source["../../examples/agent-desk/" + name];
+  if (!body) throw Error("Missing source " + name);
+  return {
+    name,
+    label,
+    body,
+    key: name.endsWith(".test.ts")
+      ? "graph-test"
+      : name.replace("src/", "").split(".")[0],
+    lang: name === "Dockerfile" ? "docker" : name.split(".").at(-1)!,
+  };
+});
+const setup =
+  'cd examples/agent-desk\nnpm ci\nnpm test\nif (!(Test-Path .env.desk31)) { npm run setup:secure }\nnpm run setup:rag\nnpm run setup:tools\nnpm run setup:graph\n$dc = @("compose","--env-file",".env.desk31","--env-file",".env.rag33","--env-file",".env.tools34","--env-file",".env.graph35","-f","compose.secure.yaml","-f","compose.gateway.yaml","-f","compose.rag.yaml","-f","compose.tools.yaml","-f","compose.graph.yaml")\nwsl -d Ubuntu-24.04 -- docker @dc config --quiet\nwsl -d Ubuntu-24.04 -- docker @dc build api\nwsl -d Ubuntu-24.04 -- docker @dc up -d --wait db redis embed rerank small large\nwsl -d Ubuntu-24.04 -- docker @dc run --rm --no-deps indexer\nwsl -d Ubuntu-24.04 -- docker @dc up -d --wait --no-build --scale worker=2\nnpm run smoke:graph';
+const restart =
+  '$job = "lg-" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()\nnode dist/check-graph.js pause $job\nif ($LASTEXITCODE -ne 0) { throw "pause failed" }\nwsl -d Ubuntu-24.04 -- docker @dc up -d --no-deps --force-recreate --no-build --scale worker=2 --wait worker\nif ($LASTEXITCODE -ne 0) { throw "worker restart failed" }\nnode dist/check-graph.js resume $job';
+const recovery =
+  'wsl -d Ubuntu-24.04 -- docker @dc stop worker\nif ($LASTEXITCODE -ne 0) { throw "stop failed" }\ntry {\n  wsl -d Ubuntu-24.04 -- docker @dc run --rm --no-deps worker node dist/recover-graph.js\n  if ($LASTEXITCODE -ne 0) { throw "recovery check failed" }\n} finally {\n  wsl -d Ubuntu-24.04 -- docker @dc start worker\n}';
+---
+
+<Layout
+  title="Agent Desk · LangGraph 工作流实验室"
+  desc="对照手写状态机与 LangGraph，在 MCP 订单、RAG、模型网关和人工审批之间追踪检查点，重建 Worker 后继续售后。"
+  page="lab"
+>
+  <section class="wrap inner ad">
+    <div class="eyebrow">AGENT DESK　/　LANGGRAPH</div>
+    <h1>审批到一半，Worker 重启了怎么办？</h1>
+    <p>
+      一张音箱破损申请已经查完订单、取回制度并生成草稿。先重建
+      Worker，再以主管身份通过审批。试着丢掉写入确认，观察工具调用与实际申请的数量。
+    </p>
+    <nav class="ad-links" aria-label="实验导航">
+      <a href="/paths/#desk-graph">16 步学习路线 ↗</a>
+      <a href="#compare">引擎对照 ↓</a>
+      <a href="#local">本地复现 ↓</a>
+      <a href="#recovery">故障演练 ↓</a>
+      <a href="#source">完整源码 ↓</a>
+      <a href="/tool-lab/">MCP 实验室 ↗</a>
+    </nav>
+    <GraphLab client:load />
+    <p class="ad-note">
+      网页根据本地联调的公开样例回放，两种引擎可从头执行。图分支和恢复模式复用工程里的纯函数。缺少证据和交互故障为教学模拟，页面不会访问数据库、模型或真实订单。
+    </p>
+    <article>
+      <h2 id="compare">同一张单，两种执行方式</h2>
+      <div class="ad-table">
+        <b>手写 · manual</b>
+        <span>
+          默认路径。两项只读工具完成后直接审核，进度和事实存入业务行。每次领取一步，恢复时依靠状态、版本和租约。适合规则固定的短流程。
+        </span>
+        <b>图 · graph</b>
+        <span>
+          已签收的破损单还会按固定版本检索证据并生成草稿。LangGraph 在 human
+          节点中断，主管决定落库后沿原线程恢复。多出独立检查点存储与结果同步。两条路径承担的工作量不同，不能据此比较推理速度。
+        </span>
+        <b>共用边界</b>
+        <span>
+          JWT 身份 → 租户与角色校验 → MCP 工具 → 主管审批 →
+          申请唯一键。图的成功终态可能只是查询完成，实际登记要核实业务回执。
+        </span>
+      </div>
+      <h2>这次联调留下了多少检查点？</h2>
+      <div class="ad-table">
+        <b>8 个 · 通过</b>
+        <span>
+          A 店 O100 查到便携音箱。先用 1.5B 选择订单工具，再查物流，检索
+          returns.md 第 5 行，生成草稿。重建两台 Worker
+          并临时更换活动制度，原任务仍保留同一份草稿与证据。
+        </span>
+        <b>7 个 · 拒绝</b>
+        <span>
+          主管拒绝后直接结束。不要把检查点条数理解成工具次数，框架也会保存输入和中间状态。
+        </span>
+        <b>5 个 · 短路径</b>
+        <span>
+          B 店同号订单为保温杯，0.5B 先选物流。纯查询与 A
+          店未签收的订单各记录五个检查点。二者都跳过检索、生成和审批。
+        </span>
+      </div>
+      <h2 id="local">在 WSL Docker 运行</h2>
+      <p>
+        按<a href={repo + "GRAPH.md"}>联调手册</a>准备两台 Qwen 和两份 BGE
+        权重，空出 3131 端口。在仓库根目录打开
+        PowerShell，逐步运行。使用专用练习数据卷和虚构订单。
+      </p>
+      <Code lang="powershell" code={setup} />
+      <h2 id="recovery">演练一 · 审批时重建 Worker</h2>
+      <p>
+        脚本创建新任务并停在待审状态。只替换当前项目的两个
+        Worker，保留业务库和检查点库。随后使用相同编号审批，检查 mode 为
+        resume，草稿与引用没有被重写。
+      </p>
+      <Code lang="powershell" code={restart} />
+      <h2>演练二 · 工具成功后丢失确认</h2>
+      <p>
+        只在无其他待处理任务的练习项目执行。脚本停止轮询，单独控制每一次领取，在工具写入后抛错，再用新执行器以
+        null 继续。验证 mode 为 continue，回执相同，申请只有一条。
+      </p>
+      <Code lang="powershell" code={recovery} />
+      <p>结束后停止服务，保留数据卷。</p>
+      <Code lang="powershell" code="wsl -d Ubuntu-24.04 -- docker @dc down" />
+      <h2 id="source">从图定义读到业务回执</h2>
+      <p>
+        阅读顺序建议从 desk-graph.ts 开始，再看 graph-worker.ts
+        如何连接检查点和真实服务。以下文件直接来自可运行工程。
+      </p>
+      {listing.map(({ name, key, label, body, lang }) => (
+        <details id={"code-" + key}>
+          <summary>
+            {name} · {label}
+          </summary>
+          <a href={repo + name}>在 GitHub 打开 ↗</a>
+          <Code lang={lang} code={body} />
+        </details>
+      ))}
+    </article>
+  </section>
+</Layout>
+<script>
+  function revealGraphSource() {
+    const key = location.hash.slice(1);
+    const target = document.getElementById(key);
+    if (target instanceof HTMLDetailsElement && key.startsWith("code-")) {
+      target.open = true;
+      target.scrollIntoView({ block: "start" });
+    }
+  }
+  window.addEventListener("hashchange", revealGraphSource);
+  document.addEventListener("click", (event) => {
+    const link =
+      event.target instanceof Element ? event.target.closest("a") : null;
+    if (link?.hash === location.hash && link.hash.startsWith("#code-"))
+      revealGraphSource();
+  });
+  revealGraphSource();
+</script>

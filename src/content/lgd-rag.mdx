@@ -1,0 +1,66 @@
+---
+id: "lgd-rag"
+name: "Evidence Nodes"
+cn: "知识快照与草稿生成"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 05 · 知识快照与草稿生成"
+q: "等主管回复时，制度更新了怎么办？"
+intro: "把 RAG 证据、生成结果与知识版本绑定。"
+related: ["kb-version","lgd-checkpoint","lgd-mcp"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["状态与记忆 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/add-memory"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+破损申请在旧制度下提交，主管等待期间制度切换到新版本。若恢复时直接查活动版本，主管批准的证据可能已经和最后落库的事实不一致。
+
+## 底层原理
+
+### 在提交时确定版本，在图中保存选中的证据
+
+graph.sql 的触发器在任务插入时读取该店激活的知识快照，禁止后续改绑。已签收的破损订单进入 retrieve，适配器按固定版本调用 v3.3 的混合检索和 BGE 重排。选中的正文、引用编号与段落首行写入 evidence。没有足够证据就停止，不让模型凭记忆补制度。
+
+compose 只取入选正文并通过模型网关生成内部草稿。检查点记录草稿和证据。审批节点只展示已生成的材料，恢复时不重新查询或生成。知识库解释制度，实时订单和物流仍由 MCP 读取，草稿不能授权售后。
+
+## 业务场景
+
+本机先让 A 店 O100 进入待审，此时引用 returns.md 第 5 行。重建 Worker 后临时切换活动语料，再同意申请。执行结束仍保留原引用、原版本和相同草稿。随后将活动库恢复为公开夹具。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-graph-worker) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+把可变的活动指针和任务固定值分开。把下面的固定读取换成活动指针，观察审批材料在恢复前后发生的变化。
+
+```ts
+const docs=new Map([["v7","凭证与照片"],["v8","窗口复核"]]);
+let active="v7";
+const job={snapshot:active};
+active="v8";
+console.log({review:docs.get(job.snapshot),newTask:docs.get(active)});
+```
+
+<ExampleOutput topic="lgd-rag" />
+
+任务固定版本只解决可复现性。引用能否支持生成内容还要逐项核实，主管可拒绝。当前图没有把草稿直接发给客户。
+
+## 局限与取舍
+
+产品召回、授权撤销等强制失效需要优先于历史重放。上线前应加入撤回检查、审批有效期和强制重新评估。当前示例仍会使用已固定的旧证据。
+
+## 后续演进
+
+下一步读[检查点与持久化](/technology/lgd-checkpoint/)。理解超级步、待执行节点和 PostgreSQL 检查点。
+
+<details className="review">
+<summary><small>面试追问</small><strong>换了 Embedding 模型还能直接恢复旧流程吗？</strong></summary>
+
+已经停在审批点的任务持有证据，不必重新嵌入。尚未到检索节点的旧任务仍需兼容原向量空间，否则要明确中止或迁移。
+
+</details>

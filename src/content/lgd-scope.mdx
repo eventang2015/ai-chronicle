@@ -1,0 +1,66 @@
+---
+id: "lgd-scope"
+name: "Graph Boundary"
+cn: "图编排与业务边界"
+org: "LangChain"
+date: "2025-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "LangGraph 实战 01 · 图编排与业务边界"
+q: "加了 LangGraph，哪些业务代码仍然要保留？"
+intro: "比较手写状态机与图引擎的责任边界。"
+related: ["act-state","lgd-channels","lgd-tradeoffs"]
+source: "https://www.langchain.com/blog/langchain-langgraph-1dot0"
+further: ["思考工作流 · LangGraph JS","https://docs.langchain.com/oss/javascript/langgraph/thinking-in-langgraph"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+A 店客户说音箱到货破损。坐席要核对订单与签收、找制度、拟一份材料清单，再请主管批准登记。主管可能第二天才处理。在一次 HTTP 请求里串联这些动作，会把业务进度绑在一个容易消失的调用栈上。
+
+## 底层原理
+
+### 两种进度，两个所有者
+
+LangGraph 的 StateGraph 描述节点、共享状态和转移关系。compile 得到可执行的图，运行器按边安排下一步，检查点保存节点间的进度。Agent Desk 仍然通过 NestJS 接收请求，账务和订单的事实留在业务表。图不能凭一个内部字段授予退款权限。
+
+v3.5 给原 POST /v1/flows 增加可选 engine。省略仍走 manual。传 graph 时数据库把当前知识版本和流程绑定。旧轮询器只领手写流程，新轮询器只领 graph_pending 的任务。对于新流程，202 表示已受理，之后由 GET 接口查询实际状态。
+
+## 业务场景
+
+给两条请求分别使用不同幂等键。手写路径查完两项事实就等待审批，图路径还要检索售后制度并生成有出处的草稿。两者都走同一套 MCP 工具与成员授权，也共享每店每单只有一张申请的约束。
+
+## 工程实践
+
+[对照完整实现](/graph-lab/#code-flows) · [联调手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/GRAPH.md)
+
+先区分同一操作的重试和改变执行语义的新请求。下面只取一个幂等键的已存参数，数据库版本还会核对租户、发起人和订单。
+
+```ts
+const saved={goal:"damage",engine:"graph"};
+function replay(goal:string,engine="manual"){
+ return saved.goal===goal&&saved.engine===engine?202:409;
+}
+console.log([replay("damage","graph"),replay("damage"),replay("track","graph")]);
+```
+
+<ExampleOutput topic="lgd-scope" />
+
+同一个键换引擎会改变执行路径，必须拒绝。若想比较两个方案，应换新流程编号，并留意业务回执可能复用。
+
+## 局限与取舍
+
+图引擎提供执行结构与恢复机制。业务权限、工具去重、审核人身份和对外承诺仍然要独立设计。纯查询且没有长等待的路径可以保留简单实现。
+
+## 后续演进
+
+下一步读[状态通道与合并规则](/technology/lgd-channels/)。区分覆盖字段、累积事件和短期执行参数。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不能用图执行成功代替申请成功？</strong></summary>
+
+图可以成功地完成拒绝或在途拦截。业务要同时看目标、终态和回执，区分查询完成、审核拒绝和登记成功。
+
+</details>
