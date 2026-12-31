@@ -1,0 +1,67 @@
+---
+id: "structured"
+name: "Structured Outputs"
+cn: "结构化输出"
+org: "OpenAI"
+date: "2024-08"
+kind: "接口发布"
+category: "工程系统"
+headline: "给回答规定结构。"
+q: "模型输出了 JSON，但少了业务必填字段怎么办？"
+intro: "把可接受的形状写成 Schema，让生成结果更容易接入已有系统。"
+related: ["function","mcp"]
+source: "https://openai.com/index/introducing-structured-outputs-in-the-api/"
+further: ["OpenAI 结构化输出指南","https://platform.openai.com/docs/guides/structured-outputs"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+让模型「只返回 JSON」可以减少解释性文字，却不能保证字段齐全。工单服务期望 priority 取固定枚举，偶尔得到「有点急」就无法分派。团队需要区分能解析、符合结构以及业务有效这三道检查。
+
+## 底层原理
+
+受约束解码随已生成前缀更新合法 token 集合，把不可能满足结构的候选屏蔽。结构通过仍然可能金额错误，还要单独处理拒答与截断。
+
+把支持的 Schema 约束编译成可执行的生成规则。每一步根据已生成的前缀判断哪些 token 仍可能通向合法结果，屏蔽其他候选再采样。假如正在填写只接受三个枚举值的字段，许多看似合理的同义词也不允许出现。
+
+消费端仍应先检查是否正常结束。拒绝、输出截断与网络中断都不应被包装成完整的业务对象。
+
+## 业务场景
+
+### 把售后邮件转成工单
+
+定义类型、订单号、金额和证据片段。邮件没有金额时允许明确的空值，交给人工补齐；否则系统可能被迫猜一个数字。对提取结果再核验币种、订单归属和可退余额。
+
+## 工程实践
+
+从退款申请提取金额后继续验证业务上限，单位统一为分。
+
+```ts
+const valid = (v: unknown) =>
+  typeof v === "number" &&
+  Number.isInteger(v) &&
+  v > 0 &&
+  v <= 5000;
+console.log([30, 5001, "30"].map(valid));
+```
+
+<ExampleOutput topic="structured" />
+
+程序分别检查数字 30、5001 和字符串「30」。只有第一项通过。字符串虽然能转成数字，也要先约定其单位和格式，避免让 30 元变成 30 分。
+
+## 局限与取舍
+
+模式太宽挡不住异常，太窄又可能强迫错误归类。保留「未知」和原文定位。新增枚举前先让老客户端能处理未知值，避免升级一侧就导致整个消费链失败。
+
+## 后续演进
+
+想得到可解析数据时用结构化响应，想让系统执行动作时结合 [Function Calling](/technology/function/)。用 [Agent Evals](/technology/evals/) 分别测解析、字段证据和最终业务结果。
+
+<details className="review">
+<summary><small>想一想</small><strong>所有输出都符合 Schema，为什么自动入库准确率仍然很低？</strong></summary>
+
+检查原始邮件有没有足够信息，再逐字段核对来源。尤其看缺失值是否被补成了默认金额或虚构订单号。
+
+</details>

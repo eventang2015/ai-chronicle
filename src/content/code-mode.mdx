@@ -1,0 +1,70 @@
+---
+id: "code-mode"
+name: "Code Mode"
+cn: "用代码编排工具"
+org: "Cloudflare"
+date: "2025-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "让程序完成循环。"
+q: "查一百张工单、筛选并汇总，为什么需要模型逐条读回来？"
+intro: "把可用工具表达成有类型的函数，模型生成调用它们的小程序。隔离环境负责循环、筛选和聚合，再把精简结果交还模型。"
+related: ["function","mcp","harness"]
+source: "https://blog.cloudflare.com/code-mode/"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+工具调用常按「模型请求一次，应用返回一次」往复执行。前一步产生的大列表要进入模型上下文，再由模型挑出下一步需要的几个字段。对于分页、排序和分组这类确定性操作，反复生成参数与搬运中间数据会拉长等待时间。
+
+## 底层原理
+
+Cloudflare 的案例把 MCP 服务声明的工具转换成带说明的 TypeScript 接口，模型可以据此写出一个组合程序。代码在隔离环境中运行，只能通过获准的接口与外界交互。模型决定处理方法，程序负责重复执行。
+
+类型描述帮助生成正确的参数形状。真正执行前，宿主仍要检查调用者身份、资源范围、参数和预算。即便模型只提交了一段程序，底层也可能产生一百次远程调用，因此应按实际调用记账并限制并发。
+
+## 业务场景
+
+### 统计未解决工单
+
+客服主管想知道两个队列里有多少条未解决工单。让只读接口分页返回必要字段，程序按工单编号去重，再返回各队列的数量。若中途有一页超时，应标注结果不完整，避免主管把部分结果当成全部积压。
+
+## 工程实践
+
+用两个有重叠的静态分页代替外部工具，假定快照内工单状态不变。
+
+```ts
+const pages = [
+  [{ id: 1, queue: "A" }, { id: 2, queue: "B" }],
+  [{ id: 2, queue: "B" }, { id: 3, queue: "B" }],
+];
+const seen = new Set<number>();
+const counts: Record<string, number> = {};
+for (const item of pages.flat()) {
+  if (seen.has(item.id)) continue;
+  seen.add(item.id);
+  counts[item.queue] = (counts[item.queue] ?? 0) + 1;
+}
+console.log(counts);
+```
+
+<ExampleOutput topic="code-mode" />
+
+A 有 1 条，B 有 2 条。两页之间重复的工单 2 只算一次。模型可以只读汇总结果，原始列表留在执行环境里。
+
+## 局限与取舍
+
+生成的程序可能写错过滤条件，甚至反复调用昂贵的工具。固定报表更适合直接提供经过测试的统计接口。处理可变任务时，应使用受限执行环境、资源上限和可审计的工具代理，避免在业务进程中直接运行生成代码。
+
+## 后续演进
+
+[MCP](/technology/mcp/) 描述如何发现和调用工具。[Agent Harness](/technology/harness/) 负责管理程序执行、检查结果和处理失败。[托管智能体](/technology/managed-agents/) 进一步拆分执行环境和会话状态。
+
+<details className="review">
+<summary><small>想一想</small><strong>由模型发起的交互从十轮降到一轮，后端请求也会减少吗？</strong></summary>
+
+未必。程序仍可能调用相同数量的分页接口，甚至因为并行化而提高峰值负载。需要分别记录模型轮次、工具请求量、峰值并发和完整任务耗时。
+
+</details>

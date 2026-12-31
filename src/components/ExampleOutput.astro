@@ -1,0 +1,10 @@
+---
+import samples from "../samples.json";
+const { topic } = Astro.props;
+const value = (samples as Record<string, string>)[topic];
+---
+
+<div class="result">
+  <small>TypeScript · 本地示例输出</small>
+  <pre>{value}</pre>
+</div>

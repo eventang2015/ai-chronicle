@@ -1,0 +1,64 @@
+---
+id: "autogen"
+name: "AutoGen"
+cn: "多智能体协作"
+org: "Microsoft Research 等"
+date: "2023-08"
+kind: "研究论文"
+category: "智能体"
+headline: "把任务交给团队。"
+q: "生成代码、运行检查和评审，怎样让不同角色协作？"
+intro: "把角色拆为多个能互发消息的代理，各自拥有说明、工具和终止条件。一个负责草拟，另一个负责验证。"
+related: ["agent","a2a","super-agent"]
+source: "https://arxiv.org/abs/2308.08155"
+further: ["AutoGen 的团队与停止条件","https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/teams.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+让同一个会话同时承担需求分析、实现、审查和验收，容易混淆职责。多智能体框架将参与者建模成能交换消息的对象，便于给每个角色配置不同工具、上下文和检查方式。
+
+## 底层原理
+
+调度器决定下一位发言者，消息传递共享中间成果。角色分离可以缩小单个上下文，但也会引入沟通开销和相同模型犯相同错误的风险。
+
+常见协作方式有固定轮换与按内容选择下一位发言者。前者可预测，后者适合任务路径多变的情形。每轮由调度器选择角色、收集结果、更新上下文，再判断是否应该结束。
+
+共享全部历史能减少遗漏，也会逐轮增加通信量。将大文件留在工作区，消息里只传任务号、文件位置、版本和结论，能让接收者明确要检查哪份结果。
+
+## 业务场景
+
+### 一份迁移脚本如何被审查
+
+作者起草迁移方案，测试角色在临时数据上验证行数与回退，评审角色核对独立的业务不变量。失败时只把最小反例交回作者。若连续两次命中同一缺陷，暂停并保留失败环境。
+
+## 工程实践
+
+让验证器最多退回两次。任何一次通过即可结束，反复失败时交给人工。
+
+```ts
+const next = (ok: boolean, n: number) =>
+  ok ? "完成" : n < 2 ? "退回作者" : "转人工";
+console.log(next(false, 2));
+```
+
+<ExampleOutput topic="autogen" />
+
+结果为「转人工」。把 n 改为 1 可以观察最后一次允许退回的节点。实际还应给整组角色设置总预算，否则每个角色都在限额内，系统仍可能超支。
+
+## 局限与取舍
+
+三个相同模型如果共享错误前提，投票很难纠正问题。把外部测试、不同数据源或独立复核引入流程，比不断增加角色更可靠。衡量总耗时要计入串行交接和重试。
+
+## 后续演进
+
+[LangGraph](/technology/langgraph/) 适合把角色交接固化成显式路径。跨团队不共享内部状态时看 [A2A](/technology/a2a/)，跨多个任务验收交付时看 [Super Agent](/technology/super-agent/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>评审角色总同意作者，怎样判断它是否有价值？</strong></summary>
+
+混入带已知缺陷的补丁，隐藏作者结论，测评审对缺陷的召回和对正确结果的误拒率。再与只用测试脚本的基线比较。
+
+</details>

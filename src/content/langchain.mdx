@@ -1,0 +1,70 @@
+---
+id: "langchain"
+name: "LangChain"
+cn: "大模型应用框架"
+org: "Harrison Chase · LangChain"
+date: "2022-10"
+kind: "开源项目"
+category: "工程系统"
+headline: "把调用连成应用。"
+q: "检索、拼提示词、调用模型、解析输出，如何拆开测试？"
+intro: "一套知识库问答服务包含许多环节。LangChain 提供模型和工具的统一接口，让各个组件可以组合和替换。"
+related: ["rag","langgraph","agent"]
+source: "https://blog.langchain.com/langchain-second-birthday/"
+further: ["LangChain JavaScript 开发指南","https://docs.langchain.com/oss/javascript/langchain/overview"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一个问答接口最初往往只有一次模型请求。后来加入知识库、模板、流式传输和多个供应商，提示词拼接、消息格式与错误处理散落在各个路由里。改一个接口就要重测整条链。LangChain 早期吸引开发者的原因之一，是把这些重复的连接工作抽成组件。
+
+## 底层原理
+
+用明确的输入输出协议串联组件，逐步传递文档、消息和解析结果。统一抽象无法消除各模型在工具调用和输出格式上的差异。这里记录项目起点，来源为团队两周年回顾。
+
+### 从链到图的分界
+
+如果问题总是经过检索、生成、格式化这三步，顺序组合已经足够。若检索质量不足时要重写问题，或者需要人审批后再继续，就要把条件、尝试次数与暂停位置提升为显式状态。可以继续阅读 LangGraph。
+
+从 TypeScript 类型看，查询是字符串，检索器产生带来源的文档，提示模板将文档与问题变成消息，模型适配器返回消息，解析器再把消息缩成业务对象。哪一步丢掉了文档编号，后面就难以恢复可核验引用。
+
+可以给每步设单独的超时与重试策略。检索暂时不可用可以改走关键词搜索；结构解析失败可以要求修正格式。重复执行整条链会再次支付前面成功步骤的成本。
+
+## 业务场景
+
+### 做一个可替换的工单助手
+
+先写三个固定输入，覆盖有答案、没有资料和两个版本冲突。用内存数组替代检索服务、用预制消息替代模型。逐步断言过滤后的文档、提示中携带的编号与返回给前端的引用，便能分清问题出在编排还是模型。
+
+## 工程实践
+
+用普通函数复现最小管道。替换检索函数后，检查格式化步骤是否仍能处理空文档。
+
+```ts
+const retrieve = (q: string) =>
+  q.includes("退货") ? ["十四天内"] : [];
+const format = (docs: string[]) =>
+  docs.length ? docs.join(" ") : "缺少依据";
+console.log(format(retrieve("能退货吗")));
+```
+
+<ExampleOutput topic="langchain" />
+
+例子把「退货」映射为「十四天内」。将问题改成「如何换货」，就会落到空结果分支。这里用普通函数复现组合方式，未导入任何需要连接服务的 SDK。
+
+## 局限与取舍
+
+统一接口能降低切换成本，但不同提供方对多工具并行、取消和流式分片的支持不同。将这些行为写成适配器契约测试。若只有一条稳定请求，直接封装一个小函数会更易维护。
+
+## 后续演进
+
+[LangGraph](/technology/langgraph/) 解决循环与暂停恢复，[MCP](/technology/mcp/) 使工具可在多个宿主之间发现和复用，[DSPy](/technology/dspy/) 关注怎样用评测来选择更好的提示程序。三者分别改变控制流、连接方式和优化方法。
+
+<details className="review">
+<summary><small>想一想</small><strong>检索准确率不变，替换解析器后引用全没了，应先查哪里？</strong></summary>
+
+分别检查模型返回的原始消息和解析后的业务对象。如果原始消息有编号，而解析器只提取了 text 字段，检索器无需改动，应修订输出契约。
+
+</details>

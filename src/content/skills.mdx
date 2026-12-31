@@ -1,0 +1,66 @@
+---
+id: "skills"
+name: "Agent Skills"
+cn: "智能体技能"
+org: "Anthropic"
+date: "2025-10"
+kind: "工程实践"
+category: "智能体"
+headline: "按需装载经验。"
+q: "所有工具的操作手册都塞进提示词，会发生什么？"
+intro: "把一项工作的说明、示例和必要资源放在同一目录。智能体先看摘要，命中任务后再加载详细流程。"
+related: ["context","mcp","harness"]
+source: "https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills"
+further: ["Agent Skills 规范","https://agentskills.io/specification"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+工具能提供「读表」「画图」这样的动作，团队却还要反复解释对账时先核对哪个口径、差异到什么程度要停下。把全部部门手册塞入系统提示，会让简单任务也背负大量无关说明。技能把可复用的做法与它需要的材料放到一起。
+
+## 底层原理
+
+渐进披露把元数据、主说明和附加材料分层。描述过宽会误加载，过窄会漏选。执行附带脚本前仍需检查来源和环境权限。
+
+一个技能目录以 SKILL.md 给出名称、描述和主体说明，可再带参考文件、模板和脚本。先根据简短描述判断是否相关，再读完整流程，最后按需加载某张表或某个脚本。三次加载对应三个不同的成本。
+
+描述里应同时说明适用任务和排除条件。「处理财务」会覆盖大量无关请求；「按订单编号对齐两份结算明细，列出金额差异」更容易区分对账和写财务摘要。
+
+## 业务场景
+
+### 把月末对账流程交给新人复用
+
+准备两份带币种与结算日的样表。说明里规定如何处理同笔多次退款，脚本负责精确求和，模板规定异常必须列出订单号和差额。拿上月已人工处理的样本做回归，再加入不应触发的「写经营简报」作为反例。
+
+## 工程实践
+
+对账任务只读取财务技能的说明。记录误选率和加载后的上下文增长量。
+
+```ts
+const catalog = [
+  { tag: "对账", file: "finance/SKILL.md" },
+  { tag: "写作", file: "editor/SKILL.md" },
+];
+console.log(catalog.find((x) => x.tag === "对账")?.file);
+```
+
+<ExampleOutput topic="skills" />
+
+只匹配到 finance/SKILL.md，说明当前路由选择了财务说明。这里用标签模拟发现，真实系统还要测近义表达、多个技能同时满足和没有命中时的行为。
+
+## 局限与取舍
+
+技能会随着业务规则变化而过期。固定版本、维护者和验收样例，流程变化时连同脚本一起审查。包含脚本的外部技能需要检查访问范围，不能把文档里的动作都当成已获许可。
+
+## 后续演进
+
+[Context Engineering](/technology/context/) 解释延迟加载节省了哪些预算，[MCP](/technology/mcp/) 连接真正执行操作的工具，[DeerFlow 2.0](/technology/deerflow/) 展示如何让任务组合多种技能。评估时要分别统计选错技能和技能执行错误。
+
+<details className="review">
+<summary><small>想一想</small><strong>给对账技能增加详细说明后，选择准确率为什么没有改善？</strong></summary>
+
+如果首次选择只看到名称与描述，正文再完整也无法影响那一步。先看候选摘要，修改触发描述，再固定一组正负样本复测。
+
+</details>

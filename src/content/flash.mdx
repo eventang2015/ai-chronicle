@@ -1,0 +1,82 @@
+---
+id: "flash"
+name: "FlashAttention"
+cn: "分块注意力"
+org: "Tri Dao 等"
+date: "2022-05"
+kind: "研究论文"
+category: "模型基础"
+headline: "少搬数据，算得快。"
+q: "注意力计算为何会受制于显存读写速度？"
+intro: "把计算拆成小块，尽量在芯片附近完成，省去把整个注意力矩阵写回显存的开销。"
+related: ["transformer","paged"]
+source: "https://arxiv.org/abs/2205.14135"
+further: ["FlashAttention 参考实现","https://github.com/Dao-AILab/flash-attention"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+长序列训练里，算术量并非唯一成本。常规实现先把查询和键相乘，写出整张分数表，归一化后再读取它与值相乘。分数表远大于片上快速存储时，来回搬运就会占掉大量时间。
+
+## 底层原理
+
+分块维护行最大值、指数和及加权和。遇到更大最大值时重标旧累积量，保证归一化一致。精确注意力仍有二次计算量，节省的是中间存储和数据搬运。
+
+以一行分数为例，前一块已经按最大值 3 计算指数和，新块最大值变成 5。要把旧的指数和与加权值之和同时乘上 exp(3−5)，再加入按 5 计算的新块。所有块处理完，用累计加权和除以累计指数和，就得到同一套归一化下的结果。
+
+反向传播时可以保存必要的统计量，再重算局部中间值，换取更少的显存读写。浮点舍入顺序会变化，但算法目标仍是完整注意力。
+
+## 业务场景
+
+### 查找长文档服务的吞吐瓶颈
+
+固定硬件、精度、批量和输入内容，分别测短查询与长文档。记录预填充耗时、显存峰值和输出误差，再看吞吐。若接口主要等待远程检索或只生成单个新位置，端到端收益会小于单算子加速比。
+
+## 工程实践
+
+估算单头半精度分数矩阵的体积。把上下文长度翻倍，观察需要的空间增长。
+
+```ts
+// 一行注意力，值向量简化为标量
+const blocks = [
+  { score: 3, value: 10 },
+  { score: 5, value: 90 },
+];
+let max = -Infinity,
+  sum = 0,
+  weighted = 0;
+for (const { score, value } of blocks) {
+  const next = Math.max(max, score);
+  const scale = Math.exp(max - next);
+  const weight = Math.exp(score - next);
+  sum = sum * scale + weight;
+  weighted = weighted * scale + value * weight;
+  max = next;
+}
+const mib = (n: number) => (n * n * 2) / 1024 ** 2;
+console.log({
+  output: Number((weighted / sum).toFixed(2)),
+  fullMatrixMiB: [4096, 8192].map(mib),
+});
+```
+
+<ExampleOutput topic="flash" />
+
+分数 5 相对分数 3 的权重更高，结果约为 80.46。拿两项一起做 softmax 再加权会得到同一结果。长度从 4096 到 8192，单头半精度分数表从 32 MiB 增至 128 MiB，未计入其他层和训练状态。
+
+## 局限与取舍
+
+尺寸较小时，分块调度的开销可能抵消收益。还要检查目标设备、头维度与掩码形式是否能使用对应内核。减少分数表读写不能让所有位置对的计算都消失。
+
+## 后续演进
+
+[Transformer](/technology/transformer/) 说明完整注意力算什么。[PagedAttention](/technology/paged/) 解决在线生成时不同请求如何分配缓存。两个优化针对的资源不同，生产系统可同时使用。
+
+<details className="review">
+<summary><small>想一想</small><strong>显存降下来了，为什么把长度翻倍后耗时仍可能接近四倍？</strong></summary>
+
+分块避免物化整张中间表，但全注意力仍需处理成对位置。计算占主导时，长度带来的二次增长仍在。
+
+</details>

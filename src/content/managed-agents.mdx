@@ -1,0 +1,66 @@
+---
+id: "managed-agents"
+name: "Managed Agents"
+cn: "托管智能体架构"
+org: "Anthropic"
+date: "2026-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "任务可以换机器。"
+q: "智能体运行了两小时，执行环境突然消失，接下来从哪里恢复？"
+intro: "把发生过的事件、驱动模型的循环和运行工具的环境拆开。这里以 Claude Managed Agents 的工程文章为例，讨论长任务如何跨越单个进程的生命周期。"
+related: ["harness","langgraph","deerflow","evals"]
+source: "https://www.anthropic.com/research/managed-agents"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+原型通常把模型调用、工具执行、历史消息和工作目录放在一个容器里。一次构建耗尽内存，负责观察构建的程序也可能被终止。新的实例知道用户最初的目标，却不知道上一次已经生成了哪些文件、哪些动作可能已经生效。
+
+## 底层原理
+
+Anthropic 将职责拆成三部分。Session 通过追加事件保存已经发生的事情。Harness 从会话中选择当前要交给模型的信息，驱动下一轮决策。Sandbox 提供运行代码和访问工作文件的执行环境。完整会话可以长于本轮上下文，替换运行循环也不用改写事件历史。
+
+恢复时应区分三类证据。日志能证明发出过什么请求，持久化产物能证明哪些文件还在，外部系统才能确认某次写入是否成功。下面是把这种分离应用到业务服务的一种设计，具体恢复协议由业务方定义。
+
+## 业务场景
+
+### 发布周报时连接中断
+
+周报已经存入对象存储，发布请求刚发出连接就断了。接管任务的进程先核对产物版本，再拿原发布编号查询平台。若已发布就补记回执，若仍在处理中就等待。平台不提供查询或幂等能力时，把不确定的动作留给人工核查。
+
+## 工程实践
+
+只处理一次发布操作，事件按会话顺序持久化。
+
+```ts
+type Step = "saved" | "requested" | "confirmed";
+function resume(events: Step[]) {
+  if (events.includes("confirmed")) return "完成";
+  if (events.includes("requested")) return "查询原发布编号";
+  if (events.includes("saved")) return "验证产物再发布";
+  return "生成周报";
+}
+console.log(resume(["saved", "requested"]));
+```
+
+<ExampleOutput topic="managed-agents" />
+
+事件中缺少回执，恢复动作是查询原请求。实际系统需在调用之前持久化操作编号，并处理记录后尚未发出请求就中断的情况。查询暂时无结果也可能是状态同步滞后。
+
+## 局限与取舍
+
+拆分后会增加服务调用和状态同步成本。多个进程同时恢复时，还要防止旧进程继续提交结果，可以给每次接管分配递增版本并在写入端校验。短小、只读、可直接重试的任务未必需要整套设施。
+
+## 后续演进
+
+沿着 [LangGraph](/technology/langgraph/) 的检查点和 [Harness](/technology/harness/) 的验收条件，可以进一步设计故障演练。一个值得跟踪的方向是把恢复成功率纳入[智能体评测](/technology/evals/)，在每个外部动作前后分别中断任务，检查产物和副作用。
+
+<details className="review">
+<summary><small>想一想</small><strong>保存了完整对话，能保证在新沙箱中继续执行吗？</strong></summary>
+
+对话里可能只有文件路径和成功提示。新环境还需要可取得的文件版本、有效权限以及外部动作的回执。先检查这三项，才能判断哪些步骤可以跳过。
+
+</details>

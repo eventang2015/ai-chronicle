@@ -1,0 +1,80 @@
+---
+id: "langgraph"
+name: "LangGraph"
+cn: "有状态的图编排"
+org: "LangChain"
+date: "2024-01"
+kind: "开源项目"
+category: "工程系统"
+headline: "让工作流能回头。"
+q: "资料不够时要重新检索，直线式流程怎么表达循环？"
+intro: "用图表示业务流程，节点执行工作，边决定下一步，共享状态记录做到了哪里。"
+related: ["langchain","agent","deerflow"]
+source: "https://blog.langchain.com/langgraph/"
+further: ["LangGraph JavaScript 持久化指南","https://docs.langchain.com/oss/javascript/langgraph/persistence"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+退款审核可能先查订单，再补资料，然后等人工确认。用一串异步函数容易完成第一次执行；进程重启后却不知道哪些步骤该跳过，或者补资料之后应从哪里继续。把控制路径与状态显式存下来，才能可靠地暂停和恢复。
+
+## 底层原理
+
+节点读取状态并返回局部更新，条件边选择后继。并发写同一字段要定义合并规则，检查点允许在暂停后继续。恢复执行时外部写入仍需业务幂等。
+
+### 暂停和重试
+
+在退款工作流里，把计算金额、请求复核、实际退款分成三个节点。人工确认后沿原线程继续，不能另起一条不带审批记录的线程。检查点保存图的状态，并不自动保存外部支付系统的事务；执行节点仍要用稳定业务编号查询已有结果。
+
+将状态拆成订单快照、证据列表、审批结果和已尝试次数。节点只返回变更，归并函数决定怎样合入旧状态。两个节点同时提供证据时，按证据编号合并可以避免最后一次写入覆盖前一个分支。
+
+检查点通常以线程标识关联一系列状态快照。它能恢复的是已保存的边界。节点在内部暂停后恢复，部分逻辑可能重新执行，因此在暂停点之前就发出不可重复的外部请求会很危险。
+
+## 业务场景
+
+### 资料过期后重新审核
+
+订单金额从 120 元改为 80 元，但旧审批刚好通过。恢复前比较审批凭据中的订单版本与当前版本，发现不同就退回计算节点。只有版本一致、余额仍满足要求时才进入执行节点。用同一线程回放正常、驳回和超时三条路径。
+
+## 工程实践
+
+定义知识库路由。两次检索都不够就转人工，防止在检索和重写之间无限循环。
+
+```ts
+type State = { hits: number; tries: number };
+function route(s: State) {
+  if (s.hits > 0) return "生成";
+  return s.tries < 2 ? "重写查询" : "人工";
+}
+function replay(counts: number[]) {
+  const trace: string[] = [];
+  for (const [i, hits] of counts.entries()) {
+    const next = route({ hits, tries: i + 1 });
+    trace.push(next);
+    if (next !== "重写查询") break;
+  }
+  return trace;
+}
+console.log([replay([0, 0]), replay([0, 3])]);
+```
+
+<ExampleOutput topic="langgraph" />
+
+两次回放都是首次未召回、进入重写。第一组重试后仍为空，因此转人工。第二组重试后得到 3 条证据，因此进入生成。若先判断次数再判断命中，就会错过最后一次成功。这里模拟图的条件边，不需要启动编排框架。
+
+## 局限与取舍
+
+图能显示允许的路径，却不会替你证明业务必定终止。每条回边都需要可观察的退出依据。状态中堆入大文件也会让检查点膨胀，保留文件版本与定位信息通常更合适。
+
+## 后续演进
+
+[LangChain](/technology/langchain/) 提供模型与工具组件，图负责决定何时调用。[Agent Harness](/technology/harness/) 把视野扩展到工作区、会话交接和独立验收，[DeerFlow 2.0](/technology/deerflow/) 提供一个具体组合案例。
+
+<details className="review">
+<summary><small>想一想</small><strong>两个并行检索分支都返回同一份政策，列表直接拼接行吗？</strong></summary>
+
+拼接会重复消耗上下文，还可能让同一证据因重复出现显得更可信。可按文档、版本和片段编号去重，同时保留两路命中的来源信息。
+
+</details>

@@ -1,0 +1,80 @@
+---
+id: "embedding"
+name: "Embedding"
+cn: "句向量与语义检索"
+org: "Reimers 与 Gurevych"
+date: "2019-08"
+kind: "研究论文"
+category: "知识增强"
+headline: "把句子放进空间。"
+q: "「包裹何时送到」和「预计到货日期」如何互相匹配？"
+intro: "为整句话生成数值向量，意思接近的问题就有机会落在相邻区域。这里选取 Sentence-BERT 作为句向量的代表节点。"
+related: ["word2vec","hnsw","rag"]
+source: "https://arxiv.org/abs/1908.10084"
+further: ["Sentence Transformers 语义检索指南","https://www.sbert.net/examples/sentence_transformer/applications/semantic-search/README.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+早期关键词搜索擅长订单号、产品型号和精确术语，遇到「包裹丢了」与「物流遗失申诉」就容易漏掉。逐个把查询和文档拼起来交给深层模型精读又很贵。句向量希望把大部分计算提前做到文档入库阶段。
+
+## 底层原理
+
+共享参数的编码器分别处理查询和文档，再将 token 表示汇聚成句向量。文档可离线预计算，查询时做相似度检索。更换模型通常需要重建索引，维度相同也未必共享坐标系。
+
+以查询向量 q 和文档向量 d 为例，余弦相似度等于二者点积除以两个长度的乘积。归一化后直接点积即可。模型训练时拉近相关句对、区分不相关句对。像「已退款」与「未退款」这样词面相似却结论相反的难例尤其重要。
+
+分别编码节约计算，却失去查询和文档逐词互动的机会。常用做法是先取几十条高召回候选，再用能够同时读取两句话的模型重排少量候选。
+
+## 业务场景
+
+### 给技术文档做中文搜索
+
+为每个片段记录文档编号、标题、版本和编码模型。问题「接口突然变慢」应找到延迟排查文档，问题「错误 E1042」则优先按精确代码匹配。用同一批标注查询分别测语义类与标识符类的前五条命中率。
+
+## 工程实践
+
+给物流和售后条目提供单位向量，查询方向取第一维。对短订单号则优先用精确匹配。
+
+```ts
+type Vec = number[];
+function cosine(a: Vec, b: Vec) {
+  const length = Math.hypot(...a) * Math.hypot(...b);
+  if (a.length !== b.length || length === 0) {
+    throw Error("请检查向量维度和长度");
+  }
+  return (
+    a.reduce((sum, x, i) => sum + x * b[i], 0) / length
+  );
+}
+const docs = [
+  { id: "物流", v: [1, 0] },
+  { id: "售后", v: [0, 1] },
+];
+const search = (q: Vec) =>
+  docs
+    .map((d) => ({ id: d.id, score: cosine(q, d.v) }))
+    .sort((a, b) => b.score - a.score)[0].id;
+console.log([search([1, 0]), search([0, 1])]);
+```
+
+<ExampleOutput topic="embedding" />
+
+把同一批文档分别与两个查询比较，结果依次为物流与售后。将第二个查询改成 [0, 5]，方向没有变化，归一化后仍命中售后。零向量没有可用方向，示例会主动报错。
+
+## 局限与取舍
+
+相似度没有跨模型通用的阈值。升级时建立并行索引，用同一版本编码查询与文档，对照召回、排序和拒答表现，再切换流量。不要混用两个版本的向量，即便它们长度相同。
+
+## 后续演进
+
+[HNSW](/technology/hnsw/) 解决海量向量搜索的速度问题。[RAG](/technology/rag/) 再使用证据生成答案。想让文字搜索图片，可以比较 [CLIP](/technology/clip/) 如何对齐不同模态的表示。
+
+<details className="review">
+<summary><small>想一想</small><strong>召回结果很像问题，为什么无法回答？</strong></summary>
+
+主题相似不等于包含答案。应标注文档有没有必要字段和限制条件，用含答案的片段做评测，不能只看主题标签一致。
+
+</details>

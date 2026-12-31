@@ -1,0 +1,173 @@
+---
+import Layout from "../../components/Layout.astro";
+import { Save } from "../../components/Nav";
+import { ContinueReading } from "../../components/Study";
+import { Lab } from "../../components/Lab";
+import { all, url, at, date } from "../../data";
+
+export function getStaticPaths() {
+  const files = import.meta.glob("../../content/*.mdx", { eager: true });
+  return all.map((t, i) => ({
+    params: { id: t.id },
+    props: {
+      t,
+      i,
+      doc: files["../../content/" + t.id + ".mdx"] as { Content: any },
+    },
+  }));
+}
+const { t, i, doc } = Astro.props;
+const Content = doc.Content;
+const sections = [
+  "背景与问题",
+  "底层原理",
+  "业务场景",
+  "工程实践",
+  "局限与取舍",
+  "后续演进",
+];
+---
+
+<Layout title={t.name + " · " + t.cn} desc={t.q} page="index">
+  <div class="wrap article">
+    <div class="bar crumb">
+      <a href={"/#" + t.id}>← 返回时间线</a>
+      <Save client:load id={t.id} />
+    </div>
+    <div class="story">
+      <article>
+        <div class="eyebrow">
+          {date(t)} <i>/</i> {t.kind}
+        </div>
+        <h1>
+          {t.name}
+          <span>{t.cn}</span>
+        </h1>
+        <div class="by">
+          {t.org}　·　{t.category}
+        </div>
+        <blockquote>{t.q}</blockquote>
+        <h2 id="plain">通俗理解</h2>
+        <p>{t.intro}</p>
+        <Lab id={t.id} client:load />
+        <Content />
+
+        <section class="sources" id="source">
+          <h2>追溯来源</h2>
+          <a href={t.source} target="_blank" rel="noreferrer">
+            {t.org} · {t.kind} ↗
+          </a>
+          {t.further && (
+            <a href={t.further[1]} target="_blank" rel="noreferrer">
+              {t.further[0]} ↗
+            </a>
+          )}
+          {t.id === "super-agent" && (
+            <a
+              href="https://github.com/bytedance/deer-flow"
+              target="_blank"
+              rel="noreferrer"
+            >
+              对照阅读 · ByteDance / DeerFlow 源码 ↗
+            </a>
+          )}
+          <p>
+            日期对应这条资料记录的事件，相关概念可能更早出现。示例只演示局部机制。
+          </p>
+        </section>
+      </article>
+      <aside>
+        <div class="sticky">
+          <h3>本篇目录</h3>
+          <div class="toc">
+            <a href="#plain">通俗理解</a>
+            {sections.map((title) => (
+              <a href={"#" + title}>{title}</a>
+            ))}
+            <a href="#source">追溯来源</a>
+          </div>
+          <div class="neighbors">
+            <h3>关联技术</h3>
+            {t.related.map(at).map((x) => (
+              <a href={url(x.id)}>{x.name} ↗</a>
+            ))}
+            <a class="blue" href={"/graph/#" + t.id}>
+              在图谱中探索 →
+            </a>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <div class="mobile-links">
+      {t.related.map(at).map((x) => (
+        <a href={url(x.id)}>{x.name} ↗</a>
+      ))}
+    </div>
+    <ContinueReading id={t.id} client:load />
+    <div class="bar adjacent">
+      {i > 0 ? (
+        <a href={url(all[i - 1].id)}>← {all[i - 1].name}</a>
+      ) : (
+        <a href="/">时间线</a>
+      )}
+      {i < all.length - 1 ? (
+        <a href={url(all[i + 1].id)}>{all[i + 1].name} →</a>
+      ) : (
+        <a href="/future/">未来观察 →</a>
+      )}
+    </div>
+  </div>
+  <script>
+    const toc = Array.from(
+      document.querySelectorAll<HTMLAnchorElement>(".toc a"),
+    );
+    const heads = toc.map((el) =>
+      document.getElementById(decodeURIComponent(el.hash.slice(1))),
+    );
+    let prev = -1;
+    const update = () => {
+      let active = 0;
+      heads.forEach((h, i) => {
+        if (h && h.getBoundingClientRect().top < 120) active = i;
+      });
+      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) {
+        // A short last section may share the same scroll position as its predecessor.
+        const selected = toc.findIndex((el) => el.hash === location.hash);
+        const top = heads[selected]?.getBoundingClientRect().top ?? -1;
+        active = top >= 0 && top < innerHeight ? selected : toc.length - 1;
+      }
+      if (active === prev) return;
+      prev = active;
+      toc.forEach((el, i) =>
+        i === active
+          ? el.setAttribute("aria-current", "location")
+          : el.removeAttribute("aria-current"),
+      );
+      const nav = toc[active]?.parentElement;
+      if (nav && nav.scrollWidth > nav.clientWidth)
+        nav.scrollLeft = toc[active].offsetLeft - nav.clientWidth / 3;
+    };
+    update();
+    addEventListener("scroll", update, { passive: true });
+    addEventListener("resize", update);
+    addEventListener("hashchange", update);
+    const block = document.querySelector("article .astro-code");
+    if (block) {
+      const btn = document.createElement("button");
+      btn.textContent = "复制";
+      btn.className = "copycode";
+      btn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(
+            block.querySelector("code")!.textContent!,
+          );
+          btn.textContent = "已复制";
+        } catch {
+          btn.textContent = "请手动选择";
+        }
+        setTimeout(() => (btn.textContent = "复制"), 1800);
+      };
+      block.before(btn);
+    }
+  </script>
+</Layout>

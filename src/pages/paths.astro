@@ -1,0 +1,22 @@
+---
+import Layout from "../components/Layout.astro";
+import { Study } from "../components/Study";
+import paths from "../paths.json";
+import { all } from "../data";
+---
+
+<Layout
+  title="学习路线"
+  page="paths"
+  desc="沿着业务问题学习知识检索、模型推理与智能体工程。每一步都有专题，每条路线都有场景自测。"
+>
+  <section class="wrap inner study">
+    <div class="eyebrow">03 / LEARNING PATHS</div>
+    <h1>学习路线</h1>
+    <p class="study-lead">
+      {paths.length} 条路线，{all.length}{" "}
+      篇专题。按问题选一条，读完后做一道场景题。进度仅保存在当前浏览器。
+    </p>
+    <Study client:load />
+  </section>
+</Layout>

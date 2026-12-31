@@ -1,0 +1,275 @@
+import { useRef, useEffect } from "react";
+import type { Entry } from "../data";
+type Point = [number, number];
+const { sin, cos, PI, pow } = Math;
+const captions: Record<string, string[]> = {
+  chatgpt: ["用户输入", "上下文", "生成回复"],
+  eliza: ["关键词", "规则匹配", "重组"],
+  transformer: ["序列", "注意力", "聚合"],
+  rag: ["检索", "筛选", "生成"],
+  cot: ["提问", "拆解", "推导"],
+  function: ["意图", "工具", "结果"],
+  mcp: ["宿主", "协议", "工具"],
+  langgraph: ["状态", "决策", "循环"],
+  harness: ["规划", "执行", "验收"],
+  deerflow: ["主任务", "分工", "交付"],
+  "super-agent": ["规划", "协作", "交付"],
+  bert: ["左语境", "掩码", "右语境"],
+  word2vec: ["语料", "共现", "向量"],
+  dpr: ["问题", "双编码器", "相关段落"],
+  rerank: ["候选", "联合打分", "重排"],
+  dpo: ["偏好对", "概率差", "更新"],
+  "prompt-cache": ["前缀", "复用", "续写"],
+  "self-rag": ["检索", "生成", "评判"],
+  "code-mode": ["接口", "程序", "汇总"],
+  "managed-agents": ["会话", "调度", "沙箱"],
+  m: ["输入", "编码", "输出"],
+  k: ["文档", "索引", "匹配"],
+  v: ["视觉", "特征", "语义"],
+  e: ["输入", "处理", "输出"],
+  a: ["目标", "行动", "反馈"],
+  r: ["问题", "推理", "回答"],
+};
+const families: Record<string, string> = {
+  知识增强: "k",
+  多模态: "v",
+  工程系统: "e",
+  智能体: "a",
+  模型基础: "m",
+  对齐与推理: "r",
+};
+export function Figure({ item }: { item: Entry }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const { id } = item,
+    family = families[item.category],
+    labels = captions[id] ?? captions[family];
+  useEffect(() => {
+    const canvas = ref.current!,
+      ctx = canvas.getContext("2d")!;
+    const size = 2;
+    canvas.width = 760 * size;
+    canvas.height = 496 * size;
+    ctx.scale(size, size);
+    let frame = 0;
+    function draw() {
+      cancelAnimationFrame(frame);
+      const dark = document.documentElement.dataset.theme === "dark";
+      const blue = dark ? "127,164,255" : "20,51,246";
+      const ink = dark ? "186,204,255" : "34,44,90";
+      let seed = 8;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647;
+      };
+      const jitter = () => rand() + rand() + rand() - 1.5;
+      function dot(x: number, y: number, r: number, c: string) {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, PI * 2);
+        ctx.fill();
+      }
+      function line(
+        x: number,
+        y: number,
+        X: number,
+        Y: number,
+        c: string,
+        w: number,
+      ) {
+        ctx.strokeStyle = c;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(X, Y);
+        ctx.stroke();
+      }
+      const color = (a: number, c = blue) => "rgba(" + c + "," + a + ")";
+      ctx.clearRect(0, 0, 760, 496);
+      // Registration marks and drafting guides
+      for (const x of [52, 380, 708])
+        for (const y of [54, 440]) {
+          line(x - 5, y, x + 5, y, color(0.54, ink), 1);
+          line(x, y - 5, x, y + 5, color(0.54, ink), 1);
+        }
+      ctx.setLineDash([2, 6]);
+      for (const x of [52, 380, 708])
+        line(x, 64, x, 430, color(0.23, ink), 0.8);
+      for (const y of [54, 247, 440])
+        line(62, y, 698, y, color(0.23, ink), 0.8);
+      ctx.setLineDash([]);
+      const mode =
+        id === "chatgpt"
+          ? "loop"
+          : id === "rag"
+            ? "rag"
+            : id === "transformer"
+              ? "attention"
+              : id === "mcp"
+                ? "bus"
+                : id === "super-agent"
+                  ? "star"
+                  : id === "harness"
+                    ? "torus"
+                    : id === "deerflow"
+                      ? "star"
+                      : family;
+      const shift = [...id].reduce((v, s) => v + s.charCodeAt(0), 0) % 13;
+      // A bundle of projected parametric curves. Each strand also serves as a particle path.
+      function point(t: number, u: number): Point {
+        const a = t * PI * 2,
+          b = u * PI * 2,
+          d = u - 0.5;
+        let x = 0,
+          y = 0;
+        if (mode === "loop") {
+          const width = 1 + 0.12 * cos(b + a * 2.0) + 0.055 * sin(3 * a + b);
+          x = 263 * cos(a) * width + 26 * sin(b + 2 * a);
+          y =
+            121 * sin(2 * a) +
+            48 * sin(b + 3 * a) +
+            17 * cos(b - a * 2) -
+            0.208 * x;
+        } else if (mode === "rag" || mode === "k") {
+          x =
+            t * 665 -
+            335 +
+            (mode === "rag" ? 75 * sin(b * 7) * (1 - t) ** 5 : 0);
+          const group = Math.floor(u * 3) - 1;
+          y =
+            (group * 132 + 25 * cos(a * 1.5 + b)) * pow(1 - t, 1.45) +
+            sin(a * 1.45 + b * 2) * pow(1 - t, 3) * 86;
+          if (mode === "k") y += 60 * sin(t * PI) * sin(shift + b * 2);
+        } else if (mode === "attention" || mode === "bus" || mode === "e") {
+          x = 600 * t - 300;
+          const i = Math.floor(u * 6) - 2.5;
+          y =
+            i * 57 * cos(PI * t) +
+            (mode === "bus"
+              ? 100 * sin(b * 3) * t
+              : 75 * sin(6 * b) * sin(PI * t)) +
+            (mode === "e" ? 46 * sin(PI * t * 2 + d * shift) : 0);
+        } else if (mode === "torus" || mode === "a" || mode === "star") {
+          const f = mode === "star" ? 5 : mode === "a" ? 3 : 2;
+          const r =
+            151 + (65 + 14 * sin(b * 3)) * cos(f * a + b * 0.46) + 20 * cos(b);
+          x = r * cos(a) * 1.32;
+          y = r * sin(a) * 0.82 + 34 * sin(b + 2 * a) - 0.15 * x;
+        } else if (mode === "m") {
+          x = 617 * t - 309;
+          y =
+            sin(a * (1.1 + shift * 0.034) + b * 0.75) * 134 * sin(PI * t) +
+            95 * d +
+            28 * cos(a * 3 + b);
+        } else {
+          const r = 154 + 72 * sin(a * 3 + b) + 18 * sin(a * shift);
+          x = 1.28 * r * cos(a);
+          y = 0.87 * r * sin(a) + 31 * sin(a * 2 - b);
+        }
+        return [x + 380, y + 248];
+      }
+      for (let i = 0; i < 3200; i++) {
+        const [x, y] = point(rand(), rand()),
+          v = rand();
+        const X = x + jitter() * 150 * v,
+          Y = y + jitter() * 154 * v;
+        if (Y > 22 && Y < 471 && X > 13 && X < 745)
+          dot(
+            X,
+            Y,
+            rand() ** 4 * 1.5 + 0.32,
+            color(0.12 + rand() * 0.58, rand() > 0.2 ? blue : ink),
+          );
+      }
+      const N = 188;
+      for (let i = 0; i < N; i++) {
+        const u = (i + 0.25) / N;
+        ctx.beginPath();
+        for (let k = 0; k <= 360; k++) {
+          const [x, y] = point(k / 360, u);
+          if (!k) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = color(i % 8 === 0 ? 0.87 : 0.21 + rand() * 0.39);
+        ctx.lineWidth = i % 13 === 0 ? 1.3 : 0.32 + rand() * 0.58;
+        ctx.stroke();
+      }
+      for (let i = 0; i < 5200; i++) {
+        const [x, y] = point(rand(), rand());
+        dot(
+          x + jitter() * 9,
+          y + jitter() * 9,
+          rand() ** 4 * 1.22 + 0.28,
+          color(rand() * 0.74),
+        );
+      }
+      if (mode === "rag") {
+        for (let i = 0; i < 24; i++) {
+          const x = 19 + rand() * 134,
+            y = 95 + rand() * 296;
+          ctx.strokeStyle = color(0.3, ink);
+          ctx.lineWidth = 0.9;
+          ctx.strokeRect(x, y, 13, 18);
+          for (let j = 1; j <= 3; j++)
+            line(x + 3, y + j * 4, x + 10, y + j * 4, color(0.4, ink), 0.8);
+        }
+        dot(710, 248, 5, "#ff5829");
+        for (const y of [151, 248, 344]) {
+          ctx.fillStyle = dark ? "#0a1020" : "#fafaf7";
+          ctx.fillRect(174, y - 20, 32, 40);
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = color(0.98);
+          ctx.strokeRect(174, y - 20, 32, 40);
+          for (let j = -1; j < 2; j++)
+            line(180, y + 7 * j, 200, y + 7 * j, color(0.98), 1.6);
+        }
+      }
+      const staticLayer = document.createElement("canvas");
+      staticLayer.width = canvas.width;
+      staticLayer.height = canvas.height;
+      staticLayer.getContext("2d")!.drawImage(canvas, 0, 0);
+      let then = 0;
+      function animate(now: number) {
+        if (
+          !document.hidden &&
+          now - then > 48 &&
+          canvas.getBoundingClientRect().bottom > 0
+        ) {
+          then = now;
+          ctx.clearRect(0, 0, 760, 496);
+          ctx.drawImage(staticLayer, 0, 0, 760, 496);
+          for (let i = 0; i < 28; i++) {
+            const t = (now / 12000 + i * 0.173) % 1,
+              u = (i * 0.29) % 1;
+            const [x, y] = point(t, u);
+            dot(x, y, i % 7 ? 1.9 : 3.6, i % 7 ? color(0.92) : "#ff5829");
+            if (i % 7 === 0) dot(x, y, 8, "#ff582925");
+          }
+        }
+        frame = requestAnimationFrame(animate);
+      }
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        frame = requestAnimationFrame(animate);
+    }
+    draw();
+    window.addEventListener("palette", draw);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("palette", draw);
+    };
+  }, [id, family]);
+  return (
+    <div
+      className={"art " + id}
+      key={id}
+      role="img"
+      aria-label={item.name + " 示意，" + labels.join("、")}
+    >
+      <canvas ref={ref} />
+      {labels.map((s, i) => (
+        <span className={"tag tag" + i} key={i}>
+          <b>0{i + 1}</b> {s}
+        </span>
+      ))}
+    </div>
+  );
+}

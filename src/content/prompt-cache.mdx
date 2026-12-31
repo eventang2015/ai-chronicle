@@ -1,0 +1,68 @@
+---
+id: "prompt-cache"
+name: "Prompt Caching"
+cn: "提示前缀缓存"
+org: "OpenAI"
+date: "2024-10"
+kind: "产品发布"
+category: "工程系统"
+headline: "让相同前缀只读一次。"
+q: "每次对话都要带上同一本手册，如何减少反复读取的开销？"
+intro: "对于同一个模型和满足缓存条件的输入，服务可以复用先前计算过的连续前缀，减少生成第一个字之前的计算。这里选取 OpenAI API 的发布记录。"
+related: ["transformer","paged","context"]
+source: "https://openai.com/index/api-prompt-caching/"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一个客服应用每轮都会发送系统要求、工具描述、商品手册和当前问题。如果手册占了大部分输入，用户只改一句话，推理服务仍可能花大量时间重新处理相同的开头。
+
+## 底层原理
+
+自回归模型在预填充阶段并行处理输入，为各层计算注意力所用的键和值，常称 KV。因果掩码使前面位置看不到后文，所以追加新问题时，已有前缀的这些状态仍然适用。相反，开头的一个改动可能影响之后的所有位置。
+
+一次请求内部可以用 KV 缓存逐步解码。跨请求复用还要定位可共享的前缀、确认模型和隔离范围一致，并找到尚未被回收的缓存块。命中后仍得读取后缀、生成答案。缓存的前缀依然占用上下文窗口。
+
+## 业务场景
+
+### 每轮都变的请求编号
+
+若系统提示第一行写入请求时间，后面即使是完全相同的上万字手册也很难共享前缀。把追踪编号留给应用日志，固定工具说明和文档的序列化顺序，把会变化的问题留在末尾。权限检查仍应在组装手册之前完成。
+
+## 工程实践
+
+把一整段内容简化成一个符号，求两个请求可以复用的最长连续开头。
+
+```ts
+function common(a: string[], b: string[]) {
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return i;
+}
+const base = ["规则", "工具", "手册"];
+console.log({
+  first: common(["A", ...base], ["B", ...base]),
+  last: common([...base, "A"], [...base, "B"]),
+});
+```
+
+<ExampleOutput topic="prompt-cache" />
+
+动态字段在前时匹配 0 段，移到末尾后匹配 3 段。真实服务按 token 和缓存块计算，还有最小长度、路由和有效期等条件。演算结果不能直接换算成账单。
+
+## 局限与取舍
+
+低频请求可能在下次访问前就被淘汰。为了提高命中率塞入大量无关材料还会降低答案质量。分别测量冷启动和热缓存的首字延时、命中 token 数、总费用与回答正确率。
+
+## 后续演进
+
+[PagedAttention](/technology/paged/) 解释如何管理有限的 KV 存储。[上下文工程](/technology/context/) 进一步处理哪些材料值得留在输入中。
+
+<details className="review">
+<summary><small>想一想</small><strong>两篇文档语义相似，向量距离很近，能共享整段 KV 吗？</strong></summary>
+
+语义接近不保证每个位置的 token 与前置条件相同。精确前缀复用只能到首个分歧处，语义缓存则需要额外判断旧答案能否安全用于新问题。
+
+</details>

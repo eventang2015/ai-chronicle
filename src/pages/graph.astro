@@ -1,0 +1,12 @@
+---
+import Layout from "../components/Layout.astro";
+import { MapView } from "../components/Map";
+---
+
+<Layout title="技术图谱" page="graph">
+  <section class="wrap inner">
+    <div class="eyebrow">02 / CONNECTIONS</div>
+    <h1>技术图谱</h1>
+    <MapView client:load />
+  </section>
+</Layout>

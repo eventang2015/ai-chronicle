@@ -1,0 +1,81 @@
+---
+id: "swebench"
+name: "SWE-bench"
+cn: "真实软件任务评测"
+org: "Jimenez 等"
+date: "2023-10"
+kind: "研究论文"
+category: "工程系统"
+headline: "修复要经得起测试。"
+q: "生成的补丁看起来合理，如何证明它修好了问题？"
+intro: "从真实仓库提取问题描述和代码快照，让系统提交补丁，再在相同环境下运行测试。"
+related: ["sweagent","evals"]
+source: "https://arxiv.org/abs/2310.06770"
+further: ["SWE-bench 评测指南","https://www.swebench.com/SWE-bench/guides/evaluation/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+写对一个孤立函数和修复一个真实仓库的问题差别很大。工单只写症状，改动位置未知，还要照顾已经工作的行为。SWE-bench 将历史问题放回相应的仓库版本，让候选补丁接受行为测试。
+
+## 底层原理
+
+原先失败的用例需要转绿，原先通过的相关用例也要保持通过。锁定版本与运行环境减少不可重复因素，测试没有覆盖的行为仍可能出错。
+
+实例需要固定基线提交、问题说明和测试环境。首先确认原始版本确实暴露目标失败，再应用候选补丁和评测所需的测试修改，在一致环境中检查结果。目标测试从失败到通过，相关旧测试仍然通过，才有资格计为解决。
+
+环境无法构建、测试超时、补丁不能应用和断言失败应分开归档。它们都可能拖低总通过率，改进方法却完全不同。
+
+## 业务场景
+
+### 给日期库修复闰日问题
+
+原始测试中 2 月 29 日跨年失败，普通日期一直正确。修复后同时跑闰年、平年和月末。一个把所有 29 日强制改成 28 日的补丁可能通过单一目标用例，却会破坏正常日期。
+
+## 工程实践
+
+把修复与回归拆成独立结果。修好了目标但破坏旧功能，同样不能合并。
+
+```ts
+function passGroup(
+  expected: string[],
+  passed: string[],
+) {
+  const ok = new Set(passed);
+  return (
+    expected.length > 0 &&
+    expected.every((name) => ok.has(name))
+  );
+}
+const fixed = passGroup(
+  ["闰日", "月末"],
+  ["闰日", "月末"],
+);
+const stable = passGroup(["平年", "时区"], ["平年"]);
+console.log({
+  fixed,
+  stable,
+  resolved: fixed && stable,
+});
+```
+
+<ExampleOutput topic="swebench" />
+
+两条目标测试都通过，却缺少应当通过的时区测试，因此最终未解决。未运行和已运行但失败都不能记为通过，排查时必须区分。这里还主动拒绝空清单，避免空数组的 every 返回真。
+
+## 局限与取舍
+
+覆盖不到的行为仍可能错误，公开历史题还可能出现在训练材料中。比较不同系统前写清评测子集、预算、可见信息和运行次数，避免把环境差异当能力差距。
+
+## 后续演进
+
+[SWE-agent](/technology/sweagent/) 用这类任务研究工具设计。[Agent Evals](/technology/evals/) 进一步讨论同一道题重复运行时，至少一次成功与稳定成功的区别。
+
+<details className="review">
+<summary><small>想一想</small><strong>怎么防止代理通过删除失败测试来得分？</strong></summary>
+
+让独立评测环境控制用例和运行入口，核对测试收集数量、跳过项及结果。仅凭进程退出码无法判断哪些断言真正执行过。
+
+</details>

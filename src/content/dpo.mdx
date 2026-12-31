@@ -1,0 +1,65 @@
+---
+id: "dpo"
+name: "DPO"
+cn: "直接偏好优化"
+org: "Rafailov 等"
+date: "2023-05"
+kind: "研究论文"
+category: "对齐与推理"
+headline: "从偏好中学习。"
+q: "已有同一问题的两份答案和人工选择，能直接用来训练模型吗？"
+intro: "Direct Preference Optimization 把偏好学习写成一对回答之间的分类问题。它比较训练中模型与参考模型对这两份回答的相对偏好。"
+related: ["rlhf","lora","r1"]
+source: "https://arxiv.org/abs/2305.18290"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+在常见的 RLHF 流程中，先收集人对答案的排序，用它训练奖励模型，再通过强化学习提高策略的预期奖励。工程上要处理在线采样、奖励打分、参考策略和更新稳定性。已有大量离线偏好对时，能否简化训练？
+
+## 底层原理
+
+DPO 从带 KL 散度约束的奖励优化目标出发。KL 项惩罚策略偏离参考模型过远。把最优策略关系代回成对偏好模型，同一提示下的归一化项会在相减时消掉，得到可直接计算的损失。
+
+对每份回答，累加回答 token 在给定提示和已有前缀下的对数概率，减去冻结参考模型给出的对应值。再用胜出回答的结果减去落选回答的结果，乘以系数 β 后送入 sigmoid。优化目标是提高这个偏好概率，具体做法是最小化其负对数。
+
+## 业务场景
+
+### 让客服懂得保留不确定性
+
+订单状态为「退款处理中」时，标注员更喜欢「已受理，请在进度页查看」而非「今天必定到账」。采集偏好对时要固定相同订单快照，平衡语气和长度。否则模型可能只学会写更长的客套话。
+
+## 工程实践
+
+下面用整段回答的对数概率计算单个样本的损失。
+
+```ts
+const ref = { chosen: -6, rejected: -5 };
+const policy = { chosen: -5, rejected: -6 };
+const beta = 0.5;
+const margin = (policy.chosen - ref.chosen)
+  - (policy.rejected - ref.rejected);
+const loss = Math.log1p(Math.exp(-beta * margin));
+console.log({ margin, loss: Number(loss.toFixed(3)) });
+```
+
+<ExampleOutput topic="dpo" />
+
+胜出回答比参考模型提高 1，落选回答降低 1，差值为 2，损失约为 0.313。若策略与参考模型完全一致，差值为 0，损失约为 0.693。
+
+## 局限与取舍
+
+这个目标允许两份回答的绝对概率都下降，只要落选回答降得更多。因此要在独立提示上检查真实生成行为。标注偏差、任务分布变化、参考模型选择都会影响结果。今天的退款状态仍要查询业务系统。
+
+## 后续演进
+
+与 [RLHF](/technology/rlhf/) 的奖励模型路线对照，再读 [DeepSeek-R1](/technology/r1/) 如何将可验证反馈用于推理训练。偏好与可自动验算的正确性提供不同的学习信号。
+
+<details className="review">
+<summary><small>想一想</small><strong>偏好对全部来自模型自己，是否还能学到新的行为？</strong></summary>
+
+选择过程决定信号。独立标注员或可靠的验证器可能从已有采样中选出更好的答案。如果两份候选都缺少正确行为，偏好排序本身很难补出缺失的示范。
+
+</details>

@@ -1,0 +1,66 @@
+---
+id: "function"
+name: "Function Calling"
+cn: "函数调用"
+org: "OpenAI"
+date: "2023-06"
+kind: "接口发布"
+category: "工程系统"
+headline: "让模型调用工具。"
+q: "怎样让对话助手查到真实的订单状态？"
+intro: "把业务能够执行的操作及参数告诉模型。模型可以提出「查询订单 42」的请求，应用负责审核、执行并返回结果。"
+related: ["toolformer","structured","mcp"]
+source: "https://openai.com/index/function-calling-and-other-api-updates/"
+further: ["OpenAI 工具调用指南","https://platform.openai.com/docs/guides/function-calling"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+早期应用常让模型输出一句「查一下订单 42」，再靠正则表达式提取参数。只要模型换成「四十二号」或一口气提到两张订单，后端就容易误读。函数调用让一次候选动作拥有明确名称与参数，也让业务代码知道应把结果交回哪次请求。
+
+## 底层原理
+
+工具定义描述名称、用途和参数结构。模型生成结构化调用意图，宿主校验类型和权限，执行后把结果关联回原请求。多次调用需要关联 ID，写操作还要幂等。
+
+先提供参数类型、必填项和工具用途。模型可选择直接回答或请求一个或多个工具。应用检查每次调用，执行获准操作，把实际结果和调用编号配对送回。若查订单后才能拿到运单号，两次调用有依赖，必须顺序执行。
+
+协议层的调用编号用于消息配对，业务层的幂等键用于识别重复写入。代理重试时可能产生新的调用编号，所以两个编号不宜混用。
+
+## 业务场景
+
+### 为客服增加改约配送能力
+
+先查可选时段，展示候选与费用。客户确认后，用预约版本与时段编号提交。如果这期间库存被占用，服务端拒绝旧版本并返回新候选。模型只能解释结果，不能凭上一轮的可用名额承诺成功。
+
+## 工程实践
+
+订单工具先按当前账号过滤，再查订单号。模型只决定要查哪张订单，账号来自服务端会话。
+
+```ts
+const orders = [{ id: 42, owner: "A", status: "已发货" }];
+const lookup = (user: string, id: number) =>
+  orders.find((x) => x.owner === user && x.id === id)?.status ??
+  "不可见";
+console.log(lookup("B", 42));
+```
+
+<ExampleOutput topic="function" />
+
+用户 B 请求用户 A 的订单，结果为「不可见」。再用 A 查询才返回物流状态。若直接用模型给出的 owner 做查询条件，相当于让请求内容决定访问范围。
+
+## 局限与取舍
+
+格式正确仍可能选错工具、填错单位或遗漏多步操作的前置条件。分开统计工具选择准确率、参数正确率与执行成功率。高代价动作保留确认和服务端校验。
+
+## 后续演进
+
+[Structured Outputs](/technology/structured/) 进一步约束字段形状。[MCP](/technology/mcp/) 让多个宿主共享工具描述和调用方式。[AI Agent](/technology/agent/) 决定观察结果后是否还需要下一次调用。
+
+<details className="review">
+<summary><small>想一想</small><strong>工具超时，为什么不能直接回复「预约失败」？</strong></summary>
+
+超时只代表还没有拿到可信回执。可能提交已生效，先查询业务操作状态，无法核实时说明仍待确认。
+
+</details>

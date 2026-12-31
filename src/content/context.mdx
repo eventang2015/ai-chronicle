@@ -1,0 +1,69 @@
+---
+id: "context"
+name: "Context Engineering"
+cn: "上下文工程"
+org: "Anthropic"
+date: "2025-09"
+kind: "工程实践"
+category: "知识增强"
+headline: "决定模型看到什么。"
+q: "窗口越来越长，为什么任务仍会偏离最初目标？"
+intro: "把上下文当作有限的工作台。保留目标、约束、近期反馈和最相关证据，把暂时无关的材料留到需要时再加载。"
+related: ["middle","memory","skills"]
+source: "https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+提示词优化常围绕怎样问得更好。接入工具后，系统同时收到长日志、检索片段、历史消息和任务状态。最关键的要求可能只占一行，却被大量相似内容包围。上下文工程开始关心每一步究竟应该给模型看哪些材料。
+
+## 底层原理
+
+系统指令、工具描述、历史和检索片段共同消耗预算。固定核心约束，按需读取外部状态，压缩旧轨迹并保留原始引用。摘要可能遗漏边界条件。
+
+把一次输入划分为稳定约束、当前目标、近期观察、外部证据和输出预留。先决定哪些不能删，再按相关性、时效和重复度安排证据。长结果保留文件位置与关键摘要，等确实需要时再取局部内容。
+
+压缩会造成信息损失。把「不超过两万元」缩成「控制成本」就失去了可验证条件。数字、否定、审批状态和未完成事项适合存成显式字段，摘要只承担叙述性衔接。
+
+## 业务场景
+
+### 处理一万行构建日志
+
+先提取失败测试名、首个异常前后各二十行和本次提交信息。模型需要细查时，再按文件名取调用处。拿同一批故障比较全量截断、只看末尾、按异常提取三种策略，记录定位正确率及输入量。
+
+## 工程实践
+
+从总预算扣除系统信息和输出预留，按优先级放入完整片段。超预算时跳过，避免截断引用。
+
+```ts
+let left = 4096 - 900 - 800;
+const picked: number[] = [];
+for (const n of [900, 1800, 500]) {
+  if (n <= left) {
+    left -= n;
+    picked.push(n);
+  }
+}
+console.log(picked);
+```
+
+<ExampleOutput topic="context" />
+
+总预算 4096，扣掉 900 与 800 后还剩 2396。选入 900 后放不下 1800，仍可以放进 500。这个策略按给定次序贪心选择，若第二段是唯一的权威证据就应先保留它。
+
+## 局限与取舍
+
+切得过碎会丢掉前提，摘要反复压缩会放大第一次的错误。保留可回到原文的引用链，并检查重开会话后目标、范围和例外条款是否仍在。
+
+## 后续演进
+
+[Lost in the Middle](/technology/middle/) 说明信息位置也影响利用率。[Agent Skills](/technology/skills/) 把说明按需加载，[Agent Memory](/technology/memory/) 解决跨任务取回什么，[Agent Harness](/technology/harness/) 再决定哪一步需要恢复哪部分状态。
+
+<details className="review">
+<summary><small>想一想</small><strong>输入缩短了 60%，如何证明优化有效？</strong></summary>
+
+用同一批任务比较成功率、证据覆盖、费用与延时。若失败集中在约束遗漏，先还原被删的内容，找到真正必要的片段。
+
+</details>

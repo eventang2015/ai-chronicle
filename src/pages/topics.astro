@@ -1,0 +1,12 @@
+---
+import Layout from "../components/Layout.astro";
+import { Index } from "../components/Nav";
+---
+
+<Layout title="技术索引" page="index">
+  <section class="wrap inner">
+    <div class="eyebrow">01 / INDEX</div>
+    <h1>技术索引</h1>
+    <Index client:load />
+  </section>
+</Layout>

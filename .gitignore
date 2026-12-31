@@ -1,0 +1,8 @@
+node_modules/
+.astro/
+dist/
+.env*
+*.log
+.DS_Store
+src/records.json
+src/samples.json

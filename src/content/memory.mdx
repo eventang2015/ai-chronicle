@@ -1,0 +1,94 @@
+---
+id: "memory"
+name: "Agent Memory"
+cn: "智能体记忆"
+org: "Park 等 · Generative Agents"
+date: "2023-04"
+kind: "研究论文"
+category: "智能体"
+headline: "记住有用的过去。"
+q: "历史记录有几千条，哪些值得在当前任务中想起？"
+intro: "把经历放在独立的记忆库里，按任务选回重要片段。这里选取 Generative Agents 论文来解释长期记忆的一个实现。"
+related: ["embedding","context","harness"]
+source: "https://arxiv.org/abs/2304.03442"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+对话历史按时间堆积，用户下周回来时却希望系统记住长期偏好，同时忘掉上周临时要求。「这次用英文」和「今后都用英文」看似接近，保存范围完全不同。持久记忆首先要决定哪些信息值得写入。
+
+## 底层原理
+
+记录观察，按近期性、重要性、相关性打分，并从多条观察中提炼反思，再用于规划。主观推断应与原始事实分开存储，防止错误不断强化。
+
+写入时记录来源、作用域、时间、有效期和确定程度。检索时先按用户与项目过滤，再按相似度与时效排序。两条记忆冲突时，明确更正应使旧记录失效，不能让新旧事实单纯按词义相似度竞争。
+
+事实、经历和做法也要区分。用户明确选择了 PostgreSQL 是事实，曾经修复过一次慢查询是经历，如何排查慢查询是可复用流程。三种材料适合不同的写入规则。
+
+## 业务场景
+
+### 个人学习助手怎样记住学习进度
+
+把「已读完 RAG」作为带专题编号的行为事件，把「希望多看 TypeScript」留作经确认的偏好。用户临时问一次 Python 例子时，只调整本轮。下一次生成复习路径先读取已学清单，再检索与当前主题相关的笔记。
+
+## 工程实践
+
+先按用户隔离，再给候选片段排序。示例权重是工程假设，需要用真实召回评估校准。
+
+```ts
+const facts = [
+  {
+    owner: "甲",
+    topic: "物流",
+    valid: false,
+    rel: 1,
+    imp: 1,
+    fresh: 0.9,
+  },
+  {
+    owner: "甲",
+    topic: "检索",
+    valid: true,
+    rel: 0.9,
+    imp: 0.5,
+    fresh: 0.6,
+  },
+  {
+    owner: "乙",
+    topic: "部署",
+    valid: true,
+    rel: 1,
+    imp: 1,
+    fresh: 1,
+  },
+];
+const selected = facts
+  .filter((f) => f.owner === "甲" && f.valid)
+  .map((f) => ({
+    topic: f.topic,
+    score: 0.6 * f.rel + 0.2 * f.imp + 0.2 * f.fresh,
+  }))
+  .sort((a, b) => b.score - a.score);
+console.log(selected);
+```
+
+<ExampleOutput topic="memory" />
+
+已失效的物流记录和属于另一位用户的部署记录，即使相似度更高，也在评分前被排除。剩下的检索记录得到 0.76 分。把过滤移到取第一名之后，可能导致本来可用的结果完全消失。
+
+## 局限与取舍
+
+错误的长期记忆会在每轮被当成事实重新引用。提供可见的更正和删除入口，同时处理向量索引、缓存与衍生摘要中的副本。评测既要问能否想起，也要问该忘时能否停止引用。
+
+## 后续演进
+
+[Embedding](/technology/embedding/) 负责按语义找回，[Reflexion](/technology/reflexion/) 把经过验证的教训带入下一次尝试，[Context Engineering](/technology/context/) 决定这些材料应占用多少当前窗口。
+
+<details className="review">
+<summary><small>想一想</small><strong>把全部对话存进向量库就等于有可靠记忆了吗？</strong></summary>
+
+向量只帮助查找相近文本。没有写入边界、冲突裁决和失效策略时，旧地址和新地址很可能一起被取回。
+
+</details>

@@ -1,0 +1,38 @@
+---
+import "../styles/site.css";
+import { Header } from "./Nav";
+const {
+  title,
+  desc = "从早期对话系统到超级智能体，沿着时间线探索 AI 技术背后的问题、原理与工程实践。",
+  page,
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>{title?title+" · AI演进志":"AI演进志 · AI Chronicle"}</title>
+    <meta name="description" content={desc} />
+    <link rel="icon" href="/mark.svg" />
+    <script is:inline>
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem("chronicle-theme") || "light";
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <Header page={page} client:load />
+    <main>
+      <slot />
+    </main>
+    <footer class="wrap">
+      <span>
+        AI演进志 <i>/</i> AI CHRONICLE
+      </span>
+      <a href="/about/">编写说明与更新记录 ↗</a>
+    </footer>
+  </body>
+</html>
