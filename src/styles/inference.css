@@ -1,0 +1,341 @@
+.lab-page .sim-title h2 {
+  margin: 0;
+  font-size: clamp(24px, 2.5vw, 36px);
+  letter-spacing: -0.035em;
+  line-height: 1.35;
+}
+.lab-page h1 {
+  margin-bottom: 12px;
+}
+.lab-page > p,
+.sim p,
+.sim small {
+  color: var(--sub);
+  line-height: 1.8;
+}
+.sim-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 34px 0 30px;
+  border-bottom: 1px solid var(--rule);
+}
+.sim-tabs a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 18px;
+  padding: 16px 0;
+  font-weight: 700;
+  border-bottom: 3px solid transparent;
+}
+.sim-tabs a[aria-current] {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.sim-tabs small {
+  font: 14px var(--mono);
+  color: inherit;
+}
+.sim-title,
+.sim-title button,
+.sim-links,
+.sim-links a,
+.sim-controls .equal,
+.dial span,
+.lane-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sim-title,
+.dial span,
+.lane-title {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.sim-title button {
+  flex: none;
+  min-height: 42px;
+  font-size: 14px;
+  color: var(--blue);
+}
+.sim-grid {
+  display: grid;
+  grid-template-columns: 31% 1fr;
+  margin: 25px 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.sim-controls {
+  background: var(--surface);
+  padding: 32px;
+}
+.dial {
+  display: block;
+  margin-bottom: 26px;
+  font-weight: 600;
+}
+.dial b {
+  color: var(--blue);
+  font: 700 17px var(--mono);
+}
+.sim-controls input {
+  width: 100%;
+  accent-color: var(--solid);
+  cursor: pointer;
+  height: 24px;
+  margin: 0;
+}
+.sim-controls .equal input {
+  flex: 0 0 17px;
+  height: 17px;
+  width: 17px;
+}
+.sim-controls .equal {
+  cursor: pointer;
+  font-size: 15px;
+}
+.sim-controls p {
+  font-size: 14px;
+  margin-top: 20px;
+}
+.sim-result {
+  padding: 28px 36px;
+  min-width: 0;
+}
+.sim-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 20px;
+  gap: 8px;
+}
+.sim-metrics small {
+  display: block;
+  font-size: 14px;
+}
+.sim-metrics strong {
+  display: block;
+  margin-top: 6px;
+  font-size: clamp(22px, 2.1vw, 32px);
+  letter-spacing: -0.035em;
+}
+.sim-metrics > div:last-child strong,
+.use-strong {
+  color: var(--blue);
+}
+.bars,
+.bars > div + div,
+.draft-strip,
+.draft-strip b {
+  margin-top: 20px;
+}
+.lane-title {
+  font-size: 15px;
+}
+.lane-title span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.sim .lane,
+.chunk-track {
+  height: 29px;
+  position: relative;
+  background: var(--surface);
+  margin: 4px 0;
+  background-image: linear-gradient(to right, var(--fine) 1px, transparent 1px);
+  border-radius: 4px;
+}
+.sim .job {
+  font: 600 13px/29px var(--mono);
+  position: absolute;
+  background: var(--solid);
+  text-align: center;
+  color: white;
+  border-radius: 4px;
+}
+.sim .job-B {
+  background: #127569;
+}
+.sim .job-C {
+  background: #6743bc;
+}
+.sim .job-D {
+  background: #a74c19;
+}
+.sim-result > small {
+  display: block;
+  margin-top: 14px;
+}
+.sim .insight {
+  margin-top: 20px;
+  padding: 14px 18px;
+  color: var(--text);
+  background: var(--tint);
+  border-left: 3px solid var(--blue);
+  font-size: 15px;
+}
+.sim-links {
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 15px;
+}
+.sim-links a,
+.sim-cta {
+  color: var(--blue);
+}
+
+.chunk-list {
+  margin: 20px 0;
+  max-height: 255px;
+  overflow: auto;
+}
+.chunk-list > div {
+  display: grid;
+  grid-template-columns: 63px 1fr 26px;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+}
+.chunk-track {
+  display: flex;
+  height: 22px;
+  background: var(--surface);
+}
+.chunk-track i {
+  background: #9aaefa;
+}
+.chunk-track b,
+.draft-strip .ok {
+  background: var(--solid);
+  color: white;
+}
+.draft-strip b {
+  display: block;
+  font-size: 15px;
+}
+.draft-strip > div {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
+.draft-strip span {
+  background: var(--surface);
+  padding: 10px 12px;
+  min-width: 42px;
+  border-radius: 6px;
+  text-align: center;
+  font-weight: 600;
+}
+.draft-strip small {
+  display: block;
+  color: inherit;
+  font-weight: 400;
+}
+.sim .miss {
+  color: #b6360c;
+}
+[data-theme="dark"] .sim .miss {
+  color: #ffab90;
+}
+.draft-strip .fix {
+  background: #127569;
+  color: white;
+}
+.route-results {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0;
+  font-size: 15px;
+}
+.route-results :is(th, td) {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--fine);
+  text-align: left;
+}
+.route-results :is(th, td):last-child {
+  text-align: right;
+}
+@media (max-width: 900px) {
+  .sim-grid {
+    grid-template-columns: 1fr;
+  }
+  .sim-controls {
+    padding: 20px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 22px;
+  }
+  .sim-controls p {
+    grid-column: 1/-1;
+    margin-top: 0;
+  }
+  .dial {
+    margin: 0;
+  }
+  .sim-result {
+    padding: 20px;
+  }
+  .sim-tabs a {
+    gap: 8px;
+    font-size: 16px;
+  }
+}
+@media (max-width: 650px) {
+  .sim-tabs {
+    grid-template-columns: 1fr 1fr;
+    margin: 22px 0;
+  }
+  .sim-tabs a {
+    padding: 12px 0;
+    font-size: 15px;
+  }
+  .sim-controls {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 16px;
+  }
+  .sim-result {
+    padding: 16px 12px;
+  }
+  .sim-metrics small,
+  .lane-title span {
+    font-size: 12px;
+  }
+  .sim-metrics strong {
+    font-size: 19px;
+  }
+  .sim .lane {
+    height: 25px;
+  }
+  .sim .job {
+    font-size: 11px;
+    line-height: 25px;
+  }
+  .sim .insight {
+    padding: 12px;
+    font-size: 14px;
+  }
+  .sim-links {
+    gap: 14px;
+  }
+  .sim-links b {
+    width: 100%;
+  }
+  .sim-title {
+    align-items: flex-start;
+  }
+  .lab-page > p,
+  .sim p,
+  .dial {
+    font-size: 15px;
+  }
+  .draft-strip span {
+    padding: 7px 9px;
+  }
+  .route-results {
+    font-size: 13px;
+  }
+}

@@ -1724,3 +1724,67 @@ article h3 {
     padding: 0 14px 14px;
   }
 }
+
+.sim-cta {
+  display: inline-block;
+  margin: 16px 0 4px;
+  color: var(--blue);
+  font-weight: 650;
+}
+@media (min-width: 1181px) and (max-width: 1380px) {
+  .brand small {
+    display: none;
+  }
+}
+@media (min-width: 741px) and (max-width: 1060px) {
+  .top {
+    gap: 15px;
+  }
+  nav {
+    gap: 14px;
+  }
+  nav a {
+    font-size: 14px;
+  }
+  .tools {
+    gap: 12px;
+    padding: 0;
+    border: 0;
+  }
+  .search span {
+    display: none;
+  }
+}
+@media (min-width: 741px) and (max-width: 840px) {
+  .top {
+    gap: 10px;
+  }
+  .brand {
+    font-size: 20px;
+    gap: 5px;
+  }
+  .brand svg {
+    width: 31px;
+  }
+  nav {
+    gap: 9px;
+  }
+  nav a {
+    font-size: 13px;
+  }
+}
+@media (max-width: 740px) {
+  nav.shown {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px 10px;
+    padding: 12px 5%;
+  }
+  nav.shown a {
+    padding: 11px 0;
+    text-align: center;
+  }
+  nav.shown a.on:after {
+    bottom: 4px;
+  }
+}

@@ -118,6 +118,11 @@ export function Study() {
         </div>
         <h2>{route.title}</h2>
         <p>{route.desc}</p>
+        {route.id === "serving" && (
+          <a className="sim-cta" href="/lab/">
+            打开推理实验室 ↗
+          </a>
+        )}
         <div className="study-meter">
           {first ? (
             <a className="primary" href={href(route, first[0])}>

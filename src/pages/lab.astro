@@ -1,0 +1,19 @@
+---
+import Layout from "../components/Layout.astro";
+import { InferenceLab } from "../components/InferenceLab";
+---
+
+<Layout
+  title="推理实验室"
+  desc="用模拟请求体验连续批处理、分块预填充、投机解码与模型路由，观察延迟、吞吐与成本。"
+  page="lab"
+>
+  <section class="wrap inner lab-page">
+    <div class="eyebrow">04 / INFERENCE LAB</div>
+    <h1>推理实验室</h1>
+    <p>
+      拖动参数，对照同一批请求的结果。所有数据均为教学模拟，浏览器本地计算，不调用模型。
+    </p>
+    <InferenceLab client:load />
+  </section>
+</Layout>

@@ -1,0 +1,70 @@
+---
+id: "sarathi"
+name: "Sarathi-Serve"
+cn: "分块预填充"
+org: "Agrawal 等"
+date: "2024-03"
+kind: "研究论文"
+category: "工程系统"
+headline: "别让长输入独占一轮。"
+q: "GPU 数量有限，怎样让新文档的处理和老会话的输出同时向前走？"
+intro: "为每轮调度设定 token 预算。先预留当前流式请求要用的位置，剩余部分用于处理新输入的一小段，跨轮保存已经算过的状态。"
+related: ["distserve","orca","prompt-cache"]
+source: "https://arxiv.org/abs/2403.02310"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+连续批处理允许新请求在每一轮加入，却没有规定一份新文档能在一轮里占用多长时间。一个正在写总结的用户每轮只想再拿到一个 token，另一位用户上传上万 token 的资料后，单轮预填充可能让前一个人的输出出现长时间停顿。
+
+## 底层原理
+
+把长输入分成多个块。第一块生成自己的键值缓存，第二块计算时既能关注当前块里更早的位置，也能读取第一块留下的状态。这样可以分轮计算而保留完整的因果前缀。把每一块独立送进互相没有历史的会话，会丢失跨块关系。
+
+Sarathi-Serve 利用分块预填充组成耗时更均衡的批次，让正在运行的解码请求可以持续向前推进。调度器要考虑每轮 token 预算、活跃序列上限和剩余显存。token 数只是工作量的代理，历史长度、并行方式和硬件仍会改变同一预算对应的毫秒数。
+
+## 业务场景
+
+### 在线问答与批量资料导入共用资源
+
+假设当前有 4 条流式会话，每轮分别解码一个 token，总预算为 12。新输入长 19 个 token，前三轮可分成 8、8、3。老会话能在每轮继续生成，新请求则需要等到第三轮才完成输入处理。这里的数字缩小到了可以手算的程度。
+
+## 工程实践
+
+根据固定预算切块，显式处理没有余量的情况，避免请求停在空循环中。
+
+```ts
+function splitInput(left: number, budget: number, active: number) {
+  const room = budget - active;
+  if (room <= 0) return "等待调度";
+  const chunks: number[] = [];
+  while (left > 0) {
+    const take = Math.min(room, left);
+    chunks.push(take);
+    left -= take;
+  }
+  return chunks;
+}
+console.log(splitInput(19, 12, 4));
+```
+
+<ExampleOutput topic="sarathi" />
+
+输出的三项加起来仍是 19。如果预算减为 8，每轮只剩 4 个位置，新输入需要 5 轮。此时要继续测量每一轮真实耗时，不能仅凭轮数推断用户等了多久。
+
+## 局限与取舍
+
+块越小，调度和重复读取前缀的相对开销越突出。块越大，正在输出的会话越容易卡顿。若一直优先满足解码请求，新输入可能长期没有机会进入。可以设等待上限、保留最小输入份额，或者在入口限制并发。
+
+## 后续演进
+
+用 [提示前缀缓存](/technology/prompt-cache/) 跳过可共享的输入计算，只对剩余部分切块。流量规模更大且网络条件合适时，还可以比较 [DistServe](/technology/distserve/) 的分离方案。
+
+<details className="review">
+<summary><small>想一想</small><strong>把新输入切成四段是否能把 KV 缓存缩小四倍？</strong></summary>
+
+不能。切块限制的是本轮新增的工作量。完整注意力下，已经处理的前缀仍要供后面的位置访问。最终还要为完整历史和后续输出留出空间。
+
+</details>

@@ -2,16 +2,17 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
-[在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
+[推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
 
 ![AI演进志首页与交互时间线](docs/cover.png)
 
 ## 从哪里开始
 
-- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 70 个技术节点。支持左右方向键和触屏滑动。
-- **学习路线**　10 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
+- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 76 个技术节点。支持左右方向键和触屏滑动。
+- **学习路线**　11 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
 - **技术索引和图谱**　按 Ctrl + K 全文搜索，或围绕某个节点查看关联技术。图谱连线只表示关联阅读。
 - **专题**　每篇包含背景、原理、业务场景、TypeScript 示例和输出、取舍、演进、思考题与原始资料。时间指所引用的代表事件，早期研究和首次产品发布分开标注。
+- **推理实验室**　调整并发位置、输入预算、草稿长度和模型路由阈值。所有计算在浏览器中完成，数据只用于教学。
 - **未来观察**　单列可检验的趋势假设，和时间线里的历史记录分开阅读。
 
 Astro 生成静态页面，React 负责交互，Canvas 绘制原理示意。示例使用预设数据，无需模型服务、账号或 API 密钥。主题、收藏与学习进度仅保存在当前浏览器。
@@ -36,6 +37,8 @@ npm run dev
 ## 自动部署
 
 Cloudflare Pages 已连接本仓库。推送到 `main` 后，Cloudflare 会在仓库根目录执行 `npm run build`，构建成功后自动将 `dist/` 发布到[正式站点](https://ai-chronicle-3tl.pages.dev/)。无需提交构建产物。可在 Pages 项目的 Deployments 页面按提交号查看构建日志。
+
+推理实验的计算逻辑在 [inference.ts](src/inference.ts)，专题关联在 [experiments.ts](src/experiments.ts)。使用 Node.js 26 运行 `npm test` 检查模拟边界。
 
 ## 增加一个专题
 

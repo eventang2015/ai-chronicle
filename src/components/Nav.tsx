@@ -26,6 +26,7 @@ const links = [
   ["index", "技术索引", "/topics/"],
   ["graph", "技术图谱", "/graph/"],
   ["paths", "学习路线", "/paths/"],
+  ["lab", "推理实验室", "/lab/"],
   ["future", "未来观察", "/future/"],
 ];
 function rank(t: Entry, v: string) {
