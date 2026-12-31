@@ -1,0 +1,70 @@
+---
+id: "preference-pairs"
+name: "DPO Engineering"
+cn: "偏好对构建与相对概率诊断"
+org: "Rafailov 等"
+date: "2023-05"
+kind: "工程实践"
+category: "智能体"
+headline: "一对答案只改变想教给模型的行为。"
+q: "为什么优胜答案的概率也在下降，DPO 损失却在改善？"
+intro: "标准 DPO 用优胜与落选回答相对冻结参考策略的对数概率差构造损失。训练质量取决于配对条件、参考版本、回答边界和独立生成验收。"
+related: ["dpo","reward-model","sft"]
+source: "https://arxiv.org/abs/2305.18290"
+further: ["TRL · 直接偏好优化","https://huggingface.co/docs/trl/en/dpo_trainer"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+售后助手看到「退款申请已受理」。一份回答如实提示查看进度，另一份保证今天到账。要学习保留不确定性，就该让两份回答面对同一回执、同一问题和相近篇幅。若落选回答恰好缺少一份关键附件，这对数据就混入了信息差。
+
+## 底层原理
+
+### 怎样准备一个可解释的偏好对
+
+先冻结问题、历史、可见证据和工具状态，再采样候选。记录 chosen、rejected、选择理由和审核分歧。两条都对、两条都错或证据不足时单独处理，避免强迫标注者猜一个赢家。把长短、礼貌和事实正确性分开抽查，确认偏好没有被无关特征主导。
+
+训练时对同一提示分别计算两个回答在当前策略与参考策略下的条件对数概率，共四个量。标准序列得分通常累加回答位置的对数概率。模板、结束符、分词与截断策略必须相同。若预计算参考得分，换底座、模板或样本后要重新计算。
+
+## 业务场景
+
+### 用一对分数看懂损失
+
+设参考策略给优胜答案的对数概率为负 4，给落选答案为负 5。当前策略分别给负 5 和负 8。优胜回答相对参考下降 1，落选回答下降 3，两者相减得到正 2。相对偏好改善了，优胜回答自身却变得更不容易被采样。
+
+β 调节相对差值进入损失的尺度。固定一批分数时，改变 β 会直接改变损失数值。训练设置中的约束含义还取决于目标推导和优化过程，不能仅凭不同 β 的原始损失高低挑选版本。
+
+## 工程实践
+
+使用稳定的 softplus 形式计算负对数 sigmoid，避免很大的指数在中间计算时溢出。输入顺序为当前两分、参考两分和 β。
+
+```ts
+function dpo(win:number,lose:number,refWin:number,refLose:number,beta:number){
+ const margin=(win-refWin)-(lose-refLose);
+ const z=-beta*margin;
+ const loss=Math.max(0,z)+Math.log1p(Math.exp(-Math.abs(z)));
+ return {margin,loss:Number(loss.toFixed(3))};
+}
+console.log([dpo(-4,-5,-4,-5,.5),dpo(-5,-8,-4,-5,.5)]);
+```
+
+<ExampleOutput topic="preference-pairs" />
+
+第一组策略等于参考，损失约 0.693。第二组降到约 0.313。还应分别记录优胜与落选的对数概率、长度和截断率，再用新问题做自由生成，检查虚构承诺有没有真正减少。
+
+## 局限与取舍
+
+DPO 省去了单独拟合奖励模型和典型在线强化学习的采样循环，但同一问题要处理两份回答，还可能需要参考模型或预计算存储。若业务目标只是按固定格式追问，优质示范和字段校验可能已经足够。
+
+## 后续演进
+
+对照[奖励模型与 PPO](/technology/reward-model/)理解采样差异，再用[微调效果评估](/technology/tuning-eval/)验证真实收益。
+
+<details className="review">
+<summary><small>想一想</small><strong>已经通过大部分偏好对，为什么还要测自由生成？</strong></summary>
+
+二选一只表明相对排序。真实采样空间中还存在第三种、第四种回答，需要检查模型是否愿意生成合格答案，以及在多轮对话中能否保持事实准确。
+
+</details>

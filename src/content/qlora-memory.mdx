@@ -1,0 +1,69 @@
+---
+id: "qlora-memory"
+name: "QLoRA Memory"
+cn: "量化底座与训练峰值显存"
+org: "Dettmers 等"
+date: "2023-05"
+kind: "工程实践"
+category: "工程系统"
+headline: "把底座、可训练状态和激活分开核算。"
+q: "4 位模型推理时能装下，为什么一开始反向传播就显存不足？"
+intro: "QLoRA 以低位格式存储冻结权重，计算时按需恢复到计算精度，梯度更新低秩适配器。训练峰值还受到激活、优化器、临时缓冲与序列长度影响。"
+related: ["qlora","weight-quant","vram"]
+source: "https://arxiv.org/abs/2305.14314"
+further: ["PEFT · 量化微调","https://huggingface.co/docs/peft/en/developer_guides/quantization"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+团队从磁盘文件大小推断 8 GiB 显存足够训练。加载阶段顺利，第一批长文在反向阶段失败。低位权重解决了底座常驻空间，训练过程中仍要保留或重新计算各层的中间结果。
+
+## 底层原理
+
+### 存储精度、计算精度与更新精度
+
+NF4 设计了适合近似正态分布权重的离散表示。每个块用缩放信息解释低位编码。双重量化进一步压缩这些量化常数。执行矩阵运算时，引擎按需恢复到合适的计算类型，例如硬件支持的 BF16。冻结的量化权重参与前向和必要的梯度传播，可训练的适配器单独存放。
+
+适配器要保存权重、梯度、优化器状态，有些实现还有高精度主副本。分页优化器可以借助内存管理机制缓解瞬时峰值，代价可能是数据迁移。激活检查点则选择少存一些中间结果，在反向时重算，拿额外计算换显存。
+
+## 业务场景
+
+假设 8B 底座按四位裸编码计为 40 亿字节，比例与其他元数据另预留 256 MiB。低秩参数有 4194304 个，每个按两字节权重、两字节梯度和两个四字节动量状态算，共 48 MiB。为说明峰值，我们另假设工作空间 1 GiB，激活在短批次为 2 GiB，长批次为 4 GiB。
+
+不要把这里的 256 MiB 当作 NF4 的固定开销。真实模型可能保留部分非量化层，不同后端的缓存、对齐和更新状态口径也不同。
+
+## 工程实践
+
+先做条件预算，再用真实运行峰值替换每个假设。这里没有优化器主副本、额外评测模型或并行通信缓冲。
+
+```ts
+const GiB=2**30,MiB=2**20;
+function budget(activation:number){
+ const state=4194304*(2+2+4+4);
+ const bytes=8e9/2+256*MiB+state+(1+activation)*GiB;
+ return {adapterMiB:state/MiB,total:Number((bytes/GiB).toFixed(2)),
+  within:bytes<=8*GiB};
+}
+console.log([budget(2),budget(4)]);
+```
+
+<ExampleOutput topic="qlora-memory" />
+
+两组适配器状态完全一致。激活增大后跨过了 8 GiB 边界。若加载时已经不足，先查权重与设备放置。若反向才超限，先缩短异常长样本、减小微批量或评估激活重算。首次优化器更新时还要观察延迟分配的状态。
+
+## 局限与取舍
+
+梯度累积能用更小的微批量逼近较大的有效批量，但无法让单条超长样本自动变短。训练和推理的峰值组成也不同，不应直接把推理 KV 公式用于训练激活。最后必须以实际硬件、精度、算子和长度分布测量。
+
+## 后续演进
+
+结合[训练循环](/technology/train-loop/)检查累积步数，再用[推理容量](/technology/vram/)单独规划上线资源。
+
+<details className="review">
+<summary><small>想一想</small><strong>只看训练结束后的显存截图，能否证明还有足够余量？</strong></summary>
+
+临时工作空间可能已经释放。应分别记录加载、前向、反向、首次更新和评测时的峰值，区分实际分配和分配器保留的空间，并包含最长合法样本。
+
+</details>

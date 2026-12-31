@@ -1,0 +1,68 @@
+---
+id: "sft"
+name: "Supervised Fine-Tuning"
+cn: "监督微调与回答损失掩码"
+org: "FLAN · Wei 等"
+date: "2021-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "从一条理想对话，找到真正更新模型的那些词元。"
+q: "用户问题比答案长十倍，训练会把大部分力气花在复述问题上吗？"
+intro: "监督微调 SFT 用经过审核的输入与目标输出调整模型。聊天模板决定角色和边界，标签掩码决定哪些预测位置计入损失。"
+related: ["training-data","train-loop","lora"]
+source: "https://arxiv.org/abs/2109.01652"
+further: ["TRL · 监督微调","https://huggingface.co/docs/trl/en/sft_trainer"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+售后组希望助手缺少签收日时先追问。示范有两千个词元的历史聊天，最终答案只有二十个词元。若整段都参与平均损失，优化目标可能被历史材料主导。该训练哪些部分，需要从预期行为反推。
+
+## 底层原理
+
+### 从消息到标签
+
+按底座使用的聊天模板排列系统、用户、助手和结束标记，再分词。输入与目标在因果预测中相差一个位置。许多训练实现会在模型内部完成错位，准备数据时不能再额外错开一次。用短样本打印输入词元、对应角色和监督标签，核对第一段回答及结束位置。
+
+仅训练助手回复时，把其他目标位置设为损失函数忽略的值，常见实现用负 100。用户输入仍是前向计算的条件，也能影响回答位置的梯度。注意力掩码规定哪些上下文可见，损失掩码规定哪些预测计分。两者不能混用。使用 TRL 的 assistant_only_loss 时，还需确认模板能返回正确的助手区间。
+
+## 业务场景
+
+一轮对话中，用户第一次缺日期，第二次补齐资料。第一轮追问和第二轮基于证据的答复都可以成为监督目标。如果训练只面向最后一轮，就只标最后一段。工具结果来自业务服务，默认不要求模型把整份回执背下来。
+
+样本过长时先裁去低相关历史，保留必要证据、用户问题和目标回答。截断后若没有可计分位置，丢弃并计数。推理时检查角色前缀、结束符与训练是否兼容。
+
+## 工程实践
+
+用四个已经对齐的预测位置示意。前两个位置属于输入，后两个位置属于回答。比较对全部位置计分与只计回答的差别。
+
+```ts
+const p=[.9,.9,.5,.25];
+function mean(mask:boolean[]){
+ const losses=p.flatMap((x,i)=>mask[i]?[-Math.log(x)]:[]);
+ return losses.length?Number((losses.reduce((a,b)=>a+b)/losses.length).toFixed(3)):null;
+}
+console.log([mean([true,true,true,true]),mean([false,false,true,true]),
+  mean([false,false,false,false])]);
+```
+
+<ExampleOutput topic="sft" />
+
+把容易预测的输入也算进去，会让总体损失看起来更低。只计回答时分数更直接对应目标行为。最后一条没有监督位置，返回空值，不能当成零损失的好样本。
+
+## 局限与取舍
+
+SFT 可以和全参数训练、LoRA 或 QLoRA 搭配。示范存在多种等价表达时，逐词损失不一定反映任务完成质量。验收时还要跑自由生成，检查实际追问、工具参数与终止行为。
+
+## 后续演进
+
+下一步看[梯度累积](/technology/train-loop/)如何正确计算跨批次平均值，再到[低秩更新](/technology/lora-update/)理解参数如何改变。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么在训练中答案预测很好，独立生成时第二轮却开始偏离？</strong></summary>
+
+训练时模型能看到真实前缀，推理时依赖自己先前的输出。应使用真实模板跑多轮自由生成，定位最早的偏离位置，并补充正确恢复和追问的示范。
+
+</details>

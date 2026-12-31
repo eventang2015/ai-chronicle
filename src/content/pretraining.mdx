@@ -1,0 +1,67 @@
+---
+id: "pretraining"
+name: "Pretraining"
+cn: "预训练目标与算力预算"
+org: "Chinchilla · Hoffmann 等"
+date: "2022-03"
+kind: "工程实践"
+category: "工程系统"
+headline: "把一段无标注文字变成许多次预测练习。"
+q: "预训练没有人工写好的答案，模型每一步究竟在学什么？"
+intro: "自回归预训练用前缀预测下一个词元，真实文本提供监督信号。数据质量、词元数量、参数规模和算力共同决定一轮训练能学到什么。"
+related: ["gpt","transformer","training-data"]
+source: "https://arxiv.org/abs/2203.15556"
+further: ["Transformers · 因果语言建模","https://huggingface.co/docs/transformers/en/tasks/language_modeling"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服助手要理解「签收」「申请」「逆向物流」之间的关系。逐句标注文档代价很高，大量自然文本却天然带有顺序。将每个位置都变成预测任务，模型便能利用这些顺序学习语言规律。
+
+## 底层原理
+
+### 逐位置预测为何可以并行
+
+假设文本切成「商品、已经、签收、结束」四个词元。输入前三个位置，目标向后错一格，分别是已经、签收、结束。因果注意力遮住每个位置之后的内容，让同一次前向计算产生多个位置的分布。训练时真实前缀已知，生成时下一步则要等待刚选出的词元。
+
+每个位置产生一组未归一化分数，经过 softmax 得到词表上的概率。真实目标的概率越小，负对数损失越大。对有效位置求平均得到交叉熵。以自然对数计算时，平均损失取指数得到困惑度。只有分词、数据与计分口径一致时，直接比较困惑度才有解释力。
+
+### 有限预算怎样分配
+
+对普通稠密 Transformer，可以用 6 × 参数量 × 训练 Token 数粗估训练浮点运算量。它把大量矩阵乘法的前向和反向合并记账，长上下文注意力、稀疏路由和通信需要另外考虑。Chinchilla 研究讨论了固定计算预算下参数和数据规模的分配，不能把某个语料比例照搬成所有业务的最优值。
+
+## 业务场景
+
+假设企业有 5000 万个获准使用的领域 Token。先测现成底座在领域文本上的损失、术语判断和下游任务。若问题只是无法查到本周生效的退换期限，更新检索内容更直接。要从头训练通用底座，还需额外考虑通用数据、算力和持续评估。
+
+## 工程实践
+
+从三个目标位置的概率算一段文本的损失。用十亿参数和 5000 万个有效 Token 演示粗略预算。
+
+```ts
+const p=[.5,.25,.125];
+const loss=-p.reduce((s,v)=>s+Math.log(v),0)/p.length;
+console.log({loss:Number(loss.toFixed(3)),perplexity:Math.round(Math.exp(loss)),
+  trainingPFLOP:6*1e9*5e7/1e15});
+```
+
+<ExampleOutput topic="pretraining" />
+
+三个位置的平均损失约 1.386，困惑度为 4。300 PFLOP 是运算总量。估算训练时间时要除以整组设备实际持续的每秒运算量，还得考虑数据等待和检查点写入。
+
+## 局限与取舍
+
+训练语料中高频的表述可能过时，也可能只是常见错误。语言建模分数改善不能证明业务规则正确。评估前要排除近重复文本，并单独检查生成质量、通用能力和事实时效。
+
+## 后续演进
+
+接着看[语料与数据集构建](/technology/training-data/)，再判断是否有必要做[领域继续预训练](/technology/domain-pretraining/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么损失很低，客服助手却不会按指定流程追问？</strong></summary>
+
+下一词预测会奖励对已有文本的拟合。若语料混有多种角色和过时流程，学到的续写习惯可能与当前业务要求不同。需要用明确示范和独立流程验收来检查这项能力。
+
+</details>

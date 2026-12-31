@@ -2,14 +2,14 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
-[GPU 容量实验室](https://ai-chronicle-3tl.pages.dev/capacity/) · [AI 安全实验室](https://ai-chronicle-3tl.pages.dev/security/) · [LLMOps 发布实验室](https://ai-chronicle-3tl.pages.dev/llmops/) · [工作流实验室](https://ai-chronicle-3tl.pages.dev/workflow/) · [多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
+[训练与微调实验室](https://ai-chronicle-3tl.pages.dev/training/) · [GPU 容量实验室](https://ai-chronicle-3tl.pages.dev/capacity/) · [AI 安全实验室](https://ai-chronicle-3tl.pages.dev/security/) · [LLMOps 发布实验室](https://ai-chronicle-3tl.pages.dev/llmops/) · [工作流实验室](https://ai-chronicle-3tl.pages.dev/workflow/) · [多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
 
 ![AI演进志首页与交互时间线](docs/cover.png)
 
 ## 从哪里开始
 
-- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 172 个技术节点。支持左右方向键和触屏滑动。
-- **学习路线**　20 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
+- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 184 个技术节点。支持左右方向键和触屏滑动。
+- **学习路线**　21 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
 - **技术索引和图谱**　按 Ctrl + K 全文搜索，或围绕某个节点查看关联技术。图谱连线只表示关联阅读。
 - **专题**　每篇包含背景、原理、业务场景、TypeScript 示例和输出、取舍、演进、思考题与原始资料。时间指所引用的代表事件，早期研究和首次产品发布分开标注。
 - **Agent 工程实战**　用同一张订单演练正常改址、跨租户拒绝、物流超时、审批后封箱、回执丢失与双执行器接管。可以拒绝提案、回看步骤，比较原编号查询和同号重投。
@@ -34,6 +34,12 @@ npm run dev
 | `npm run check` | 校验专题结构、链接、学习路线与自测，执行示例，生成索引并检查组件类型 |
 | `npm run build` | 完成校验并输出静态站点到 `dist/` |
 | `npm run preview` | 在本机预览构建结果 |
+
+## 大模型训练与微调工程
+
+[16 步学习路线](https://ai-chronicle-3tl.pages.dev/paths/#training)覆盖预训练、数据、SFT、LoRA、QLoRA、RLHF、DPO、蒸馏与微调验收。用 Node.js 26 运行 `npm run demo:training` 对照售后政策变化、错误示范和证据缺失。网页和终端使用同一份 [TypeScript 教学代码](src/training.ts)，[测试](scripts/training.test.mjs)会校验梯度、逐单输出和参数量。
+
+实验对 3×8 的固定分类层做低秩更新，使用合成字段和规则查询模拟业务流程。没有语言模型训练、向量检索、真实订单或网络请求。样本与得分仅用于教学。
 
 ## AI 基础设施与推理工程
 

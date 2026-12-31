@@ -1,0 +1,89 @@
+---
+import Layout from "../components/Layout.astro";
+import { TrainingLab } from "../components/TrainingLab";
+import { Code } from "astro:components";
+import engine from "../training.ts?raw";
+---
+
+<Layout
+  title="训练与微调实验室"
+  desc="在浏览器里计算低秩梯度和损失曲线，用售后工单对照基线、RAG、微调和组合方案。"
+  page="lab"
+>
+  <section class="wrap inner tr">
+    <div class="eyebrow">FINE-TUNING　/　TRAINING LAB</div>
+    <h1>训练与微调实验室</h1>
+    <p>
+      退货期限从 7 天改成 14
+      天，客服还经常漏问凭证。用一组虚构工单，分开观察更新条款和训练分流动作的效果。浏览器只做小矩阵运算和模拟查询，不加载大模型。
+    </p>
+    <nav class="tr-links" aria-label="训练实验导航">
+      <a href="/paths/#training">学习路线 ↗</a>
+      <a href="#size">估算参数 ↓</a>
+      <a href="#guide">对照实验 ↓</a>
+      <a href="#source">TypeScript ↓</a>
+    </nav>
+    <TrainingLab client:load />
+    <article>
+      <h2 id="guide">四次对照，分别改变一个条件</h2>
+      <ol>
+        <li>
+          <strong>政策更新。</strong>保持默认参数，选择
+          H2。第八天且有凭证，旧条款下已超期，新条款下仍在窗口内。微调只学分流动作，所以它无法更新七天这个数字。再打开
+          H9，观察有了正确期限后为什么仍然需要追问。
+        </li>
+        <li>
+          <strong>政策未变。</strong>
+          当前期限和旧值同为七天。仅微调与组合方案在这批工单上同分。若企业仍要求提供来源、权限过滤或快速撤回，检索的价值还要用其他指标衡量。
+        </li>
+        <li>
+          <strong>错误示范。</strong>所有缺凭证样本被错误标成继续核验。把步数从
+          0 拉到 80，观察训练损失与验证损失的变化。再关闭错误标注，对比
+          H9。重复优化可能把错误学得更牢。
+        </li>
+        <li>
+          <strong>证据缺失。</strong>
+          检索方案在无法确认期限时转人工。转人工在自动解决率里不得分，但保护措施本身可能正确。上线时应单独计算升级率、错误承诺率和后续解决率。
+        </li>
+      </ol>
+      <h2>哪些部分真的在学习？</h2>
+      <p>
+        <strong>训练部分。</strong>
+        每条工单用八个数表示，包含常数项、日期缺失、凭证缺失和五个无关的二元特征。固定底座给三种分流动作的初始分数为
+        1、0、0，默认继续核验。训练目标是学会何时追问日期或索取凭证。输入字段已经结构化，真实生产中这类条件也可以直接写成规则。
+      </p>
+      <p>
+        程序冻结一个 3 × 8 的基础线性变换，加上 B(Ax)。A 用固定非零值初始化，B
+        从零开始，缩放设为 1。每步在 24 条示范上计算 softmax
+        交叉熵，对两个矩阵求梯度并同时更新。每次调参都从相同起点重新计算。验证损失来自另六条未参与梯度更新的样本。
+      </p>
+      <p>
+        <strong>模拟部分。</strong>RAG
+        在这里简化为按版本查询政策，未接入向量检索。未使用检索的两组固定沿用七天。需要核验却缺少材料时，系统显示「资料未核实」，不执行任何真实操作。只有材料齐全且拿到条款时才判断是否在窗口内，恰好等于期限也计入。
+      </p>
+      <p>
+        <strong>评分部分。</strong>
+        十二条独立于训练和验证的演示工单使用同一套答案。缺日期要追问，缺凭证要索取，资料齐全要按当前条款判断。逐条完全一致才算答对。这些合成样本只帮助理解因果关系，反复调参后不能作为真实业务的独立盲测。
+      </p>
+      <h2>企业项目先试什么？</h2>
+      <p>
+        给模型正确证据后能答对，先改善资料更新、权限和召回。证据正确仍反复做错动作，先比较规则、提示和示范，再评估微调。两类错误同时存在，再做四组同题对照。更完整的判断方法见
+        <a href="/technology/rag-or-tune/">企业选型</a>和
+        <a href="/technology/tuning-eval/">微调验收</a>。
+      </p>
+      <h2 id="source">在本地复现实验</h2>
+      <p>
+        使用 Node.js 26
+        在仓库根目录运行。第一条命令输出四个场景的分数和适配器参数量。第二条包含数值梯度检查，用极小的参数扰动验证手写反向传播公式。
+      </p>
+      <Code
+        lang="bash"
+        code={"npm run demo:training\nnode --test scripts/training.test.mjs"}
+      />
+      <details>
+        <summary>training.ts · 训练、梯度与逐单评估</summary>
+        <Code lang="ts" code={engine} />
+      </details>
+    </article>
+  </section>
+</Layout>

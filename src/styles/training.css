@@ -1,0 +1,415 @@
+.tr h1 {
+  margin-bottom: 14px;
+}
+.tr p,
+.tr li {
+  line-height: 1.8;
+  color: var(--sub);
+}
+.tr-links,
+.tr-heading,
+.tr-check,
+.tr-rule,
+.tr-slider > span,
+.tr-values,
+.tr-axis,
+.tr-rule > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tr-links {
+  gap: 10px 22px;
+  margin: 16px 0 26px;
+}
+.tr a,
+.tr summary {
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 600;
+}
+.tr-tabs,
+.tr-scores,
+.tr-answers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tr-tabs {
+  border-bottom: 1px solid var(--rule);
+}
+.tr-tabs button {
+  font-size: 15px;
+  font-weight: 650;
+  padding: 14px 0;
+  justify-content: center;
+  border-bottom: 3px solid transparent;
+}
+.tr-tabs button[aria-pressed="true"] {
+  color: var(--blue);
+  background: linear-gradient(transparent, var(--tint));
+  border-color: var(--blue);
+}
+.tr-board,
+.tr-ticket {
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+}
+.tr-board {
+  display: grid;
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+  margin: 20px 0 34px;
+}
+.tr-config,
+.tr-chart,
+.tr-ticket {
+  padding: 24px;
+}
+.tr-config {
+  background: var(--surface);
+  border-right: 1px solid var(--rule);
+}
+.tr-heading,
+.tr-rule,
+.tr-slider > span,
+.tr-axis {
+  justify-content: space-between;
+}
+.tr small {
+  color: var(--sub);
+  font-size: 13px;
+}
+.tr-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 0 14px;
+}
+.tr label,
+.tr-rule {
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tr select,
+.tr-rule button,
+.tr-ids button {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  padding: 9px;
+  font: 600 14px var(--mono);
+  cursor: pointer;
+}
+.tr select {
+  width: 100%;
+  margin-top: 7px;
+  display: block;
+}
+.tr input {
+  accent-color: var(--solid);
+  cursor: pointer;
+  margin: 0;
+  flex: none;
+}
+.tr-slider {
+  display: block;
+  margin: 14px 0;
+}
+.tr-slider input {
+  width: 100%;
+  height: 22px;
+  margin: 6px 0 0;
+  display: block;
+}
+.tr-check input {
+  width: 17px;
+  height: 17px;
+}
+.tr-check {
+  min-height: 28px;
+}
+.tr-rule {
+  border-top: 1px solid var(--rule);
+  padding-top: 14px;
+  margin: 16px 0 8px;
+  cursor: default;
+}
+.tr-rule button {
+  padding: 8px 15px;
+}
+.tr-rule button[aria-pressed="true"],
+.tr-ids button[aria-pressed="true"] {
+  background: var(--solid);
+  border-color: var(--solid);
+  color: white;
+}
+.tr button:hover {
+  border-color: var(--blue);
+}
+.tr-values {
+  gap: 22px;
+  margin: 16px 0 14px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.tr-values b {
+  font: 600 20px var(--mono);
+  margin-left: 4px;
+}
+.tr-loss,
+.tr-slider b,
+.tr-ticket strong {
+  color: var(--blue);
+}
+.tr-valid,
+.tr-answers b[data-hit="true"] {
+  color: #067659;
+}
+.tr-answers b[data-hit="false"] {
+  color: #b54120;
+}
+[data-theme="dark"] .tr-valid,
+[data-theme="dark"] .tr-answers b[data-hit="true"] {
+  color: #6cdeb1;
+}
+[data-theme="dark"] .tr-answers b[data-hit="false"] {
+  color: #ff9779;
+}
+.tr-plot {
+  display: flex;
+  height: 164px;
+  gap: 14px;
+}
+.tr-ticks {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 34px;
+  text-align: right;
+  font-family: var(--mono);
+}
+.tr-plot svg {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.tr-axis {
+  margin: 5px 0 0 48px;
+}
+.tr-lab p {
+  margin: 12px 0;
+  font-size: 15px;
+}
+.tr h2 {
+  font-size: clamp(20px, 2vw, 27px);
+  margin: 6px 0;
+}
+.tr-scores,
+.tr-answers {
+  gap: 14px;
+  margin-top: 18px;
+}
+.tr-scores > div {
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 15px 18px;
+}
+.tr-scores span {
+  color: var(--sub);
+  font-size: 14px;
+}
+.tr-scores b {
+  font: 600 26px var(--mono);
+  display: block;
+  margin: 5px 0 12px;
+}
+.tr-scores > div > div {
+  width: 100%;
+  height: 6px;
+  background: var(--rule);
+  border-radius: 5px;
+}
+.tr-scores i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--blue);
+}
+.tr-ids {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 7px;
+  margin: 20px 0 12px;
+}
+.tr-ids button {
+  justify-content: center;
+  padding: 12px 0;
+}
+.tr-ticket {
+  background: var(--surface);
+}
+.tr-answers b {
+  display: block;
+  margin-top: 6px;
+}
+.tr-answers {
+  border-top: 1px solid var(--rule);
+  padding-top: 15px;
+}
+.tr-size {
+  margin: 38px auto;
+  background: var(--tint);
+  border-radius: 14px;
+  padding: 24px;
+}
+.tr article {
+  max-width: 800px;
+  margin: 46px auto;
+}
+.tr article p,
+.tr article li {
+  margin: 14px 0;
+}
+.tr article h2 {
+  margin: 36px 0 15px;
+}
+.tr article ol {
+  padding-left: 1.4em;
+}
+.tr article strong {
+  color: var(--text);
+}
+.tr pre {
+  overflow: auto;
+  max-width: 100%;
+  font: 14px/1.7 var(--mono);
+  border-radius: 10px;
+  padding: 16px;
+}
+.tr summary {
+  padding: 16px 0;
+  justify-content: space-between;
+}
+@media (max-width: 980px) {
+  .tr-config,
+  .tr-chart,
+  .tr-ticket,
+  .tr-size {
+    padding: 18px;
+  }
+  .tr-board {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+  .tr-scores > div {
+    padding: 12px;
+  }
+  .tr-answers b {
+    font-size: 14px;
+  }
+}
+@media (max-width: 800px) {
+  .tr-board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tr-config {
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .tr-ids {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .tr-answers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tr-chart {
+    min-width: 0;
+  }
+}
+@media (max-width: 600px) {
+  .tr h1 {
+    font-size: 8vw;
+  }
+  .tr-links {
+    gap: 8px 12px;
+    margin: 12px 0;
+  }
+  .tr-links a,
+  .tr small,
+  .tr pre,
+  .tr-scores span {
+    font-size: 12px;
+  }
+  .tr-board {
+    margin: 12px 0 24px;
+  }
+  .tr-tabs button {
+    font-size: 13px;
+    padding: 11px 0;
+  }
+  .tr-config,
+  .tr-chart,
+  .tr-size,
+  .tr-ticket {
+    padding: 14px;
+  }
+  .tr-controls {
+    margin: 14px 0;
+    gap: 10px;
+  }
+  .tr-scores {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .tr-scores b {
+    font-size: 21px;
+    margin: 4px 0 10px;
+  }
+  .tr-values {
+    gap: 16px;
+  }
+  .tr-values b {
+    font-size: 17px;
+  }
+  .tr-rule {
+    margin: 12px 0 6px;
+    padding-top: 12px;
+  }
+  .tr-plot {
+    height: 138px;
+  }
+  .tr-lab p {
+    font-size: 14px;
+  }
+  .tr-ticket .tr-heading {
+    font-size: 14px;
+  }
+  .tr-ids {
+    gap: 5px;
+  }
+  .tr-ids button {
+    font-size: 13px;
+  }
+  .tr-size .tr-answers b {
+    font-size: 13px;
+  }
+}
+@media (max-width: 360px) {
+  .tr-tabs button {
+    font-size: 12px;
+  }
+  .tr-size .tr-answers {
+    gap: 10px;
+  }
+  .tr-size .tr-answers b {
+    font-size: 12px;
+  }
+  .tr-values b {
+    font-size: 16px;
+  }
+}

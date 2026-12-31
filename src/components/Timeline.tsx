@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/capacity/">
-        <span className="eyebrow">V2.2　/　INFERENCE</span>
-        <strong>24 GiB 显存能同时处理几份长报告？</strong>
+      <a className="agent-promo" href="/training/">
+        <span className="eyebrow">V2.3　/　FINE-TUNING</span>
+        <strong>售后政策更新了，客服模型需要重训吗？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

@@ -1,0 +1,71 @@
+---
+id: "tuning-eval"
+name: "Fine-Tuning Evaluation"
+cn: "微调验收、遗忘与检查点选择"
+org: "Adding Error Bars to Evals"
+date: "2024-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "把训练曲线和业务结果放在同一张验收单上。"
+q: "验证损失最低的适配器，就应该上线吗？"
+intro: "微调评估要区分优化目标、模型自由生成和最终业务效果。用相同任务逐项比较，检查关键切片与通用能力，才能判断改进来自哪里。"
+related: ["paired-eval","eval-data","canary"]
+source: "https://arxiv.org/abs/2411.00640"
+further: ["HELM · 多维评估","https://arxiv.org/abs/2211.09110"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+模型更愿意要求客户补资料，缺凭证任务通过率明显提高。上线后，资料齐全的用户也被频繁追问。运营真正希望的是缺什么问什么，已经具备条件的用户应能顺利进入下一步。只增加一类题的权重，容易漏掉另一侧的代价。
+
+## 底层原理
+
+### 给三个集合不同职责
+
+训练集用于更新参数。验证集负责选步数、学习率、秩和停止位置。最终盲测集要在候选冻结后使用，不能每调一次就看结果。按订单族分离并保留时间外样本。若反复根据盲测分数改方案，需要另准备独立验收集。
+
+训练与验证损失用一致的模板、掩码和计分单位。训练损失下降、验证损失回升时，先排查标签错误、样本分布、重复数据和过拟合。验证损失也下降时还要跑自由生成，核实动作、引用和实际工具结果。对于合规约束，已确认的违规行为不能被其他任务的平均提升抵消。
+
+## 业务场景
+
+在[训练实验室](/training/)选择「错误示范」。训练集中所有缺凭证工单都被标成直接核验。保持默认 40 步，比较正常示范与错误示范的训练和验证损失。错误标签高度一致，拟合它们可能更容易。此时继续训练只会增强错误偏好。
+
+生产验收还要对照底座、仅换提示词、仅检索和候选适配器。固定解码设置和订单快照，记录逐题新增正确与新增错误。随机生成任务重复试验时按订单聚合，不把同一工单的多次采样当成独立用户。
+
+## 工程实践
+
+假设以下四道题中，一项财务承诺属于硬约束。统计候选改进和退步，即使净提升为正，也不能越过硬约束。
+
+```ts
+const rows=[
+ {old:false,next:true,critical:false},
+ {old:false,next:true,critical:false},
+ {old:true,next:false,critical:true},
+ {old:true,next:true,critical:false}
+];
+const wins=rows.filter(r=>!r.old&&r.next).length;
+const losses=rows.filter(r=>r.old&&!r.next).length;
+const blocked=rows.some(r=>r.critical&&!r.next);
+console.log({wins,losses,blocked});
+```
+
+<ExampleOutput topic="tuning-eval" />
+
+四题中改进两题、退步一题，净增加一题正确，但关键题未通过。小样本只演示如何写规则。正式报告还要附置信区间、切片样本数和真实流量分布。
+
+## 局限与取舍
+
+最佳检查点要同时满足通用回归、业务风险、资源成本和性能。冻结底座也不能保证启用适配器后通用能力不受影响。发布时保留底座与适配器的版本组合，观察延迟回执，必要时切回经过验证的版本。
+
+## 后续演进
+
+用[配对实验](/technology/paired-eval/)估计分差的不确定性，结合[灰度发布](/technology/canary/)确认离线效果能否迁移到线上。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么同一个评测集用得越久，分数越不可信？</strong></summary>
+
+团队会根据它修提示、挑步数、筛示范，无形中把测试信息反馈到训练决策。保留固定回归集检查历史问题，另外定期引入未参与开发的盲测任务。
+
+</details>

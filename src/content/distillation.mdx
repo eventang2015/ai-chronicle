@@ -1,0 +1,71 @@
+---
+id: "distillation"
+name: "Knowledge Distillation"
+cn: "知识蒸馏与小模型交付"
+org: "Hinton 等"
+date: "2015-03"
+kind: "工程实践"
+category: "工程系统"
+headline: "让小模型学到教师对相似选项的区分。"
+q: "只能拿到教师生成的文字，还能不能做蒸馏？"
+intro: "知识蒸馏利用教师模型的分布、输出或其他监督信号训练学生。能否取得分数、是否共享词表、学生需要承担哪些任务，决定了训练目标和验收方式。"
+related: ["sft","model-pool","tuning-eval"]
+source: "https://arxiv.org/abs/1503.02531"
+further: ["PyTorch · 知识蒸馏","https://docs.pytorch.org/tutorials/beginner/knowledge_distillation_tutorial.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+大模型能完成整段售后对话，但线上大量请求只是判断「补日期、补凭证、进入核验」。团队想把高频分流交给小模型，把复杂解释保留给更强的服务。先明确学生需要继承哪些决策，再决定怎样提供监督信号。
+
+## 底层原理
+
+### 能取得分数时学习软目标
+
+硬标签只告诉学生一个正确类别。教师给出的分布还能表达哪些备选更接近。例如补日期为 0.65、补凭证为 0.33、直接核验为 0.02，后两个选项虽然都没有胜出，教师对它们的态度相差很大。
+
+把教师与学生的原始打分都除以温度 T，再经过 softmax。温度升高通常会让分布变平。常见做法用教师到学生的 KL 散度衡量差异，与真实标签上的交叉熵加权组合。经典配方对软目标项乘 T 的平方以补偿温度带来的梯度尺度变化。训练时教师固定，学生更新。温度过高也可能抹平有用差别。
+
+## 业务场景
+
+### 只有生成文本时学习示范
+
+外部服务只返回文字时，可以在获得使用授权的前提下收集教师生成的示范。先用业务回执检查编号、期限和动作，再做人工抽检，筛出的回答用于学生 SFT。这种序列级方法不需要词表一一对齐，却无法还原教师在每个词元上的完整分布。
+
+对于分流任务，可让教师给出动作和引用材料，再由审核者确认最终标签。对争议大、信息不足的任务保留转人工或升级路径。学生模型体积变小，不意味着可以放宽事实或权限要求。
+
+## 工程实践
+
+用两个类别的原始打分演示温度，并计算相同温度下教师到学生的 KL。所有对数用自然对数。
+
+```ts
+function soft(logits:number[],t:number){
+ const v=logits.map(x=>Math.exp((x-Math.max(...logits))/t));
+ const z=v.reduce((a,b)=>a+b);
+ return v.map(x=>x/z);
+}
+const teacher=soft([4,0],2),student=soft([2,0],2);
+const kl=teacher.reduce((s,p,i)=>s+p*Math.log(p/student[i]),0);
+console.log([soft([4,0],1)[0],teacher[0],kl].map(x=>Number(x.toFixed(3))));
+```
+
+<ExampleOutput topic="distillation" />
+
+第一类的教师概率由约 0.982 变为 0.881，第二类获得更多权重。最后一个数是尚未乘温度平方的分布差异。若学生完全复现教师分布，这项损失为零。
+
+## 局限与取舍
+
+学生会继承教师的系统性错误。保留人工真值和未由教师筛选的测试集，报告学生相对教师的质量差距、对真实业务的正确率、升级率、延迟和单位成功成本。词表不同的生成模型不能直接按词元编号逐位比较概率。
+
+## 后续演进
+
+结合[多模型服务池](/technology/model-pool/)设置升级条件，再用[单位成功成本](/technology/unit-cost/)判断蒸馏是否真的省钱。
+
+<details className="review">
+<summary><small>想一想</small><strong>教师和学生意见一致，为什么仍可能一起答错？</strong></summary>
+
+一致率衡量模仿程度，无法验证事实。教师本身可能记住旧规则，学生忠实继承了偏差。用权威事实和人工标注单独验收，尤其复查双方都高置信但结果错误的样本。
+
+</details>

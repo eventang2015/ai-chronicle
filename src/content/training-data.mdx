@@ -1,0 +1,76 @@
+---
+id: "training-data"
+name: "Training Data Pipeline"
+cn: "训练数据构建与质量控制"
+org: "Lee 等"
+date: "2021-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "先把一笔业务整理成可信任务，再决定用哪种训练格式。"
+q: "客服日志中有十万轮对话，为什么不能直接当成十万条示范？"
+intro: "训练数据工程包括来源授权、脱敏、任务还原、分组切分、去重、标注与版本管理。预训练文本、监督示范和偏好对需要保留不同的监督信息。"
+related: ["eval-data","data-min","sft"]
+source: "https://arxiv.org/abs/2107.06499"
+further: ["Transformers · 对话模板","https://huggingface.co/docs/transformers/en/chat_templating"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一张工单跨了三次对话。客户先问能否退货，第二天补上传凭证，客服最后确认受理。把三个片段随机分配到不同集合，训练集可能已经透露测试单的结果。如果将后一天的资料放进第一轮输入，模型还会学到一种线上根本无法实现的判断。
+
+## 底层原理
+
+### 还原当时可见的信息
+
+为每次决策保存脱敏的业务族编号、事件时间、当时可见字段、政策快照、允许动作与后续回执。回执可以帮助审核人员修正标签，不能倒灌进早一步的输入。先按数据用途核对授权，移除无关个人信息，再把对话和业务事件对齐。未经复核的客服原话只是一份候选示范。
+
+按订单族、近重复簇或客户分组切分。把同一事件的改写和衍生数据放在同侧，保留时间外测试集。先确定测试边界，再只对训练侧做扩写和采样。去重也要保留有意义的差别，例如同一句问题在政策更新前后可能有不同的正确回答。
+
+## 业务场景
+
+### 一条业务事实，三种使用方式
+
+领域继续预训练可读取经许可的流程说明正文。监督微调保存用户输入与审核过的理想回复。偏好训练则在同一订单快照下配对两个候选，记录优胜、落选和选择理由。模型只应看到生成当时可用的信息。
+
+```json
+{"family":"F17","snapshot":"R3","messages":[{"role":"user","content":"有凭证，还没提供签收日，能退吗？"},{"role":"assistant","content":"请先提供签收日期，我再核对适用期限。"}]}
+```
+
+family 和 snapshot 用于管理数据，渲染对话时不必传给模型。批次清单还应记录模板、分词器、过滤规则、标注版本和审核人。
+
+## 工程实践
+
+下面检查三个常见问题。开发人员为同一工单改写了问题，另一条输入包含决策之后才出现的事实，还有一条没有完成审核。
+
+```ts
+const held=new Set(["F17"]);
+const rows=[
+ {id:"a",family:"F17",seen:1,at:2,reviewed:true},
+ {id:"b",family:"F18",seen:3,at:2,reviewed:true},
+ {id:"c",family:"F19",seen:1,at:2,reviewed:false},
+ {id:"d",family:"F20",seen:1,at:2,reviewed:true}
+];
+console.log(rows.map(r=>held.has(r.family)?"overlap":
+  r.seen>r.at?"future":!r.reviewed?"review":"keep"));
+```
+
+<ExampleOutput topic="training-data" />
+
+只有最后一条满足这些初步条件。真实流程应保留每条样本的全部拒绝原因，并按语言、任务、时间与罕见类别比较过滤前后的分布。
+
+## 局限与取舍
+
+删除所有失败日志会让训练集失去真实的边界情况。把失败转成经过修正的示范，保留拒绝、追问和转人工等低频动作。合成数据必须经过同样的审核，不能让生成答案的模型成为唯一裁判。
+
+## 后续演进
+
+在[监督微调](/technology/sft/)里检查哪些位置真正产生训练信号，再看[偏好对](/technology/preference-pairs/)如何保持两份答案可比。
+
+<details className="review">
+<summary><small>想一想</small><strong>随机切分后训练集和测试集没有相同字符串，是否足以排除泄漏？</strong></summary>
+
+同一订单的摘要、翻译和改写可能没有相同字符串。需要检查来源、实体、时间与近重复关系，还要防止模板调试过程中使用盲测答案。
+
+</details>
