@@ -1,0 +1,79 @@
+---
+id: "desk-submit"
+name: "Run Submission"
+cn: "运行受理、冻结与事务提交"
+org: "PostgreSQL"
+date: "2016-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 07 · 运行受理、冻结与事务提交"
+q: "第一次提交成功却没收到响应，第二次会再扣钱吗？"
+intro: "按主键解决并发重试，在同一个事务里固定版本并预占额度。"
+related: ["desk-schema","outbox-relay","desk-queue"]
+source: "https://www.postgresql.org/docs/9.5/release-9-5.html"
+further: ["数据库事务","https://node-postgres.com/features/transactions"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+alice 连续点击两次生成。前两个请求几乎同时进入，两个进程都查询到 r9 还不存在。若先读再按查询结果扣费，即使最后只插入一条运行，仍可能预占两次。
+
+## 底层原理
+
+### 让唯一约束裁决哪次受理有效
+
+Runs.submit 先核对 agent 角色，然后用一条 INSERT SELECT 从当前门店的 tickets 与活动 releases 生成运行。主键冲突时 DO NOTHING，通过 RETURNING 是否有行区分新建与重放。新行持有具体 rev，队列只需携带它的编号。
+
+无论插入是否成功，都按租户和编号读取运行。原提交人与 ticket 必须一致，否则返回 409。相同意图直接返回原记录，不重新解析已有版本，也不再次冻结。PostgreSQL 默认读已提交下，冲突插入可能等待另一个事务完成，后续单独的查询会取得新的语句快照。
+
+## 业务场景
+
+新建成功时对 tenants 执行条件更新。余额不够就抛出冲突，整个事务回滚，包括刚插入的运行。随后写入 outbox 与 queued 事件，最后统一提交。只有收到提交结果，控制器才返回 202。
+
+```sql
+UPDATE tenants
+SET available = available - 12, held = held + 12
+WHERE tenant = $1 AND available >= 12
+RETURNING tenant;
+```
+
+如果连接在提交响应途中断开，调用方仍然不知道第一次究竟成功没有。客户端沿用原键，服务端就能区分需要新建与返回现有状态。
+
+## 工程实践
+
+打开 [src/runs.ts](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/src/runs.ts) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+用一个串行模型核对同键重放对余额的影响。真实并发保护在数据库里。
+
+```ts
+let available=24;
+const runs=new Map<string,string>();
+function submit(id:string,ticket:string){
+ if(runs.has(id))return runs.get(id)===ticket?"replay":"conflict";
+ if(available<12)return "budget";
+ runs.set(id,ticket);available-=12;return "created";
+}
+console.log([submit("r9","T1"),submit("r9","T1"),submit("r9","T2"),
+ submit("r10","T1"),submit("r11","T1"),available]);
+```
+
+<ExampleOutput topic="desk-submit" />
+
+第二次提交不扣额度。第三次同键换工单发生冲突。最后的失败也不应留下任何运行或待发记录，工程测试使用初始 120 点验证第十一张被冻结前被拒。
+
+## 局限与取舍
+
+多个 SQL 必须使用同一个事务连接。项目通过 Database.transaction 把查询函数传给领域代码。若事务回调又从连接池借一条连接发命令，原事务的回滚不能覆盖那次写入。
+
+## 后续演进
+
+接着看[可靠派发](/technology/desk-queue/)怎样处理 PostgreSQL 已提交而 Redis 尚未写入的窗口。
+
+<details className="review">
+<summary><small>想一想</small><strong>顾客确实需要两份不同语气的草稿，怎样扩展幂等比较？</strong></summary>
+
+给两个意图分配不同编号，同时把语气等影响结果的参数加入规范化输入记录。重放同一编号时核对全部关键参数。
+
+</details>

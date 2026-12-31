@@ -1,0 +1,71 @@
+---
+id: "desk-ops"
+name: "Operations Runbook"
+cn: "值班排障、对账与交付验收"
+org: "Amazon Builders’ Library"
+date: "2019-12"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 14 · 值班排障、对账与交付验收"
+q: "健康检查正常，为什么工单迟迟没有草稿？"
+intro: "用积压年龄、运行事件和账本差额定位问题，完成一次停机恢复演练。"
+related: ["platform-trace","failback-drill","desk-testing"]
+source: "https://aws.amazon.com/blogs/architecture/reinvent-2019-introducing-the-amazon-builders-library-part-i/"
+further: ["BullMQ 停机","https://docs.bullmq.io/guide/workers/graceful-shutdown"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+周一上午，健康探针全部正常，坐席却反馈新工单一直没有草稿。值班同事需要在不重复计费的前提下确认哪些运行停住了，工作最后落在哪里，恢复后怎样证明账是平的。
+
+## 底层原理
+
+### 顺着一笔运行查证据
+
+先通过 /live 确认 HTTP 进程响应，再看 /ready 是否能读数据库。它们都没有测试消费进度。用主管身份读取 /v1/overview，观察 pending、oldest_seconds 和 max_deliveries。它们分别对应仍有待发记录的运行数、最老运行的年龄和当前待发记录中最大的领取次数。
+
+再按运行号读取 events。只有 queued 且转发次数为零，优先检查 Worker 是否启动。转发次数不断上升却没有 started，检查队列连接和消息消费。已有 started 但没有后续事件，检查租约与结算事务。review 表明生成已经结束，应联系主管处理。
+
+## 业务场景
+
+### 用一次暂停证明恢复流程
+
+在独立练习环境执行 docker compose stop worker，提交一个新编号的 T1。应看到 queued、可用减少 12、冻结增加 12。重新启动 Worker 后轮询原编号，进入 review 时冻结回到原值，消费增加 8。若测试中途异常也要恢复 Worker，仓库手册用 try 和 finally 包住了暂停窗口。
+
+接着在同一数据库快照内把活动运行数乘 12，与 tenants.held 核对。把 ledger 的点数求和，与 tenants.spent 核对。若对不上，先保留运行和事件记录，暂停相关写入。不能通过删除队列消息或重复提交来补账。
+
+## 工程实践
+
+打开 [RUNBOOK.md](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/RUNBOOK.md) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+示例给出一个小型诊断器。先核对账本，再判断是否需要处理超龄任务。60 秒为演练阈值。
+
+```ts
+function triage(active:number,held:number,spent:number,ledger:number,age:number){
+ if(active*12!==held||spent!==ledger)return "reconcile";
+ if(active&&age>60)return "inspect-worker";
+ return "observe";
+}
+console.log([triage(1,0,8,8,90),triage(1,12,8,8,90),triage(0,0,8,8,0)]);
+```
+
+<ExampleOutput topic="desk-ops" />
+
+第一组有账务差异，不能只重启进程。第二组账务暂时一致，仍然可能存在消费停滞。第三组只说明当前几个条件通过。
+
+## 局限与取舍
+
+真实发布应保留前一版镜像、兼容迁移和回退条件。先用练习租户验证，再逐渐增加流量。回滚代码不会撤销已经批准的业务决定。通过外部工具核对副作用后，再制定修复动作。
+
+## 后续演进
+
+回到[验收用例](/technology/desk-scope/)检查交付，继续用[性能实验室](/performance/)评估高峰容量和[容灾演练](/availability/)检验恢复假设。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么待发数量为零仍可能有大量客户在等待？</strong></summary>
+
+草稿生成后待发记录已经删除，人工审核、真正发送和客户收取属于后续阶段。每段都要有自己的等待时间和责任人。
+
+</details>

@@ -56,6 +56,8 @@ console.log([consumer.run("A:T1",()=>false),consumer.run("A:T1",()=>true),ledger
 
 在仓库根目录使用 Node.js 26，依次运行 `npm ci --prefix examples/platform`、`npm run demo:platform`、`npm test --prefix examples/platform`。终端会显示 succeeded、duplicate 和一行 8 点的用量。示例主动重复发布同一业务运行来复现重复消费。测试中还会使账本写入失败，检查消息是否保留、钱包是否仍冻结。
 
+接着搭建[Agent Desk 项目](/project/)，把运行服务接到真实的 HTTP 控制器、主管审核和 BullMQ 消费端。
+
 ## 局限与取舍
 
 默认用 PGlite 和单消费者内存队列，能验证 SQL 约束与事务回滚，不能据此推断多连接竞争、消息持久性或生产吞吐。生产前在独立环境用多进程测试同一余额并发扣减、发布后宕机、消费接管及下游超时对账。

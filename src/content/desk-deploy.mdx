@@ -1,0 +1,76 @@
+---
+id: "desk-deploy"
+name: "Compose Stack"
+cn: "镜像、Compose 与本地部署"
+org: "Docker"
+date: "2022-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 13 · 镜像、Compose 与本地部署"
+q: "怎样把本地单进程换成四个协作服务？"
+intro: "使用同一镜像启动 API 与 Worker，区分依赖就绪和业务可用。"
+related: ["desk-nest","desk-ops","k8s-rollout"]
+source: "https://www.docker.com/blog/announcing-compose-v2-general-availability/"
+further: ["Compose 启动依赖","https://docs.docker.com/compose/how-tos/startup-order/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+本机使用 PGlite 时，关闭进程后所有数据消失。要验证数据库持久化、队列交接与独立扩容，需要把应用拆成可以分别启动和停止的服务。
+
+## 底层原理
+
+### 一个镜像，两种角色
+
+Dockerfile 的构建阶段先复制包清单与锁文件，使用 npm ci 安装依赖，再复制 TypeScript 源码并编译。移除开发依赖后，运行阶段只复制编译产物和必要文件。运行用户为 node。修改业务源码时可复用前面的依赖层。
+
+Compose 里的 api 和 worker 从同一个目录构建，用 DESK_MODE 决定入口。db 使用 PostgreSQL，redis 承载 BullMQ 与短期缓存。容器之间用服务名 db 和 redis 连接，容器内的回环地址指向自己。只有 API 映射到宿主机的 127.0.0.1:3030。
+
+## 业务场景
+
+### 第一次启动与第二次启动的区别
+
+先停掉本地 npm start，在 examples/agent-desk 目录给当前终端设置独立练习密码 DESK_DB_PASSWORD。PowerShell 7 可用下方命令。数据库初始空卷会执行挂载的 schema.sql。以后重启沿用已有卷，修改建表文件不会自动演进数据。
+
+```powershell
+$env:DESK_DB_PASSWORD = Read-Host '输入练习库密码' -MaskInput
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps
+```
+
+等待 API 就绪后运行 npm run smoke。它会在当前数据库写入并批准 r9。已经占用这个编号且参数不同的练习库会返回冲突。演练结束用 docker compose down 停止，命名卷保留。
+
+## 工程实践
+
+打开 [compose.yaml](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/compose.yaml) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+这里用小函数表达启动依赖。API 可以在 Redis 恢复之前受理，Worker 需要两个服务都可用。
+
+```ts
+function start(db:boolean,redis:boolean){
+ return {api:db,worker:db&&redis};
+}
+console.log([start(false,true),start(true,false),start(true,true)]);
+```
+
+<ExampleOutput topic="desk-deploy" />
+
+依赖的健康检查只能帮助控制初始启动顺序。运行中 Redis 仍然可能不可用，必须通过待发记录和恢复机制处理。启动后检查一次完整业务旅程，不能只看容器状态。
+
+## 局限与取舍
+
+该清单只用于受信本地练习。生产还需要真实身份认证、受管密钥、最小权限连接、独立迁移和备份恢复。升级前检查旧消费者能否处理新消息。不要将演示端口对外公开。
+
+## 后续演进
+
+最后按[运维与回退](/technology/desk-ops/)暂停 Worker 并观察恢复。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么更换环境变量中的数据库密码后，原有卷不一定还能连上？</strong></summary>
+
+初始化变量在首次创建数据库时生效，已有角色密码不会因此自动轮换。应使用明确的密码轮换流程并同步更新应用连接。
+
+</details>

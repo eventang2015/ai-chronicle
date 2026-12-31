@@ -1,0 +1,73 @@
+---
+id: "desk-nest"
+name: "NestJS Composition"
+cn: "NestJS 工程结构与依赖装配"
+org: "NestJS"
+date: "2025-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 05 · NestJS 工程结构与依赖装配"
+q: "一份代码如何启动本地演示、API 和 Worker？"
+intro: "沿启动入口追踪依赖注入、资源生命周期和测试替换。"
+related: ["nest-platform","desk-guard","desk-deploy"]
+source: "https://github.com/nestjs/nest/releases/tag/v11.0.0"
+further: ["NestJS 模块","https://docs.nestjs.com/modules"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+项目既要在没有容器的电脑上直接运行，也要让数据库、API 与执行器分开部署。若每个服务都自己读取环境变量、创建连接池，写测试就得逐个找到这些隐式依赖。
+
+## 底层原理
+
+### 从入口沿构造函数读源码
+
+main.ts 只选择运行模式、监听地址和停止信号。app.ts 中的 boot 创建资源并调用 DeskModule.register。Resources 是集中注册基础设施的动态模块，用 DB 和 BUS 两个令牌提供实例。TypeScript 接口在编译后不会成为运行时对象，构造函数用 Inject 指明实际令牌。
+
+RunsModule 注册 Store 和 Runs，导出后供 HttpModule 和 ExecutionModule 使用。前者注册控制器和身份选择器，后者装配 Relay、Processor 和 DraftAgent。一个模块需要复用另一个服务时导入其所属模块，避免在多个地方重复注册有状态的提供者。
+
+## 业务场景
+
+### 同一个依赖图如何切换入口
+
+local 模式通过 NestFactory.create 创建 HTTP 应用，启用校验管道并启动扫描。worker 模式使用 createApplicationContext，不启动 HTTP 监听。api 模式只启动 HTTP，不启动扫描。运行时只有 worker 创建 Redis 队列连接。装配模块存在与真正开始处理请求是不同的时刻。
+
+数据库和缓存连接适合复用，但当前用户和租户属于单次请求。示例把它们作为普通参数传递。若把当前门店保存在单例字段上，两个同时到达的请求就可能互相覆盖。
+
+## 工程实践
+
+打开 [src/app.ts](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/src/app.ts) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+用两个对象模拟固定的领域逻辑如何接入不同存储。真实项目的注入令牌在 db.ts 与 transport.ts。
+
+```ts
+interface Reader{get(id:string):string}
+class View{
+ constructor(private readonly source:Reader){}
+ show(id:string){return this.source.get(id)}
+}
+const local=new View({get:id=>"fixture/"+id});
+const test=new View({get:()=>"forced-failure"});
+console.log([local.show("r9"),test.show("r9")]);
+```
+
+<ExampleOutput topic="desk-nest" />
+
+测试替身无需修改 View。工程测试进一步保留真实控制器、领域服务和 SQL，只替换外部数据库与传输，因而可以检查跨模块约束。
+
+## 局限与取舍
+
+全局基础设施模块会隐藏部分依赖，本项目只用它提供两个连接边界。规模扩大时可以按功能显式导入。不要把所有业务模块都改成全局。应用停止时还要停止扫描、等待当前工作、关闭连接。
+
+## 后续演进
+
+进入[身份与参数验证](/technology/desk-guard/)后，沿请求找出第一个实际的业务方法。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么测试里只 new 一个 Runs 不能验证完整接口？</strong></summary>
+
+它没有经过 HTTP 路由、守卫、管道和异常映射。业务函数测试可以快速定位规则，接口契约仍需要走一遍真实框架。
+
+</details>

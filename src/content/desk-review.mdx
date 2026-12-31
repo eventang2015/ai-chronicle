@@ -1,0 +1,72 @@
+---
+id: "desk-review"
+name: "Human Decision"
+cn: "人工审核、计费与审计事件"
+org: "Google Zanzibar"
+date: "2019-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 11 · 人工审核、计费与审计事件"
+q: "主管驳回了草稿，为什么没有把生成费退回？"
+intro: "区分模型工作完成和人工业务决定，保护审核终态与流水。"
+related: ["review-gate","budget-ledger","audit-trail"]
+source: "https://research.google/pubs/zanzibar-googles-consistent-global-authorization-system/"
+further: ["事务隔离","https://www.postgresql.org/docs/current/transaction-iso.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+主管看完建议后认为语气不妥，选择驳回。坐席发现余额没有恢复，怀疑重复收费。此时需要明确平台卖的是生成服务还是通过审核的最终答复。两种合同会导出不同的记账时刻。
+
+## 底层原理
+
+### 一笔钱和两个完成时刻
+
+本例按生成成功收费。首次受理从可用移出 12 点到冻结。进入 review 时，Processor 在一个事务内写入 8 点 ledger、释放 12 点冻结、向可用退回 4 点、保存草稿、删除待发记录并记录事件。事务任一步失败，其他变化一起回滚。
+
+人工决定属于另一个事务。Runs.decide 先校验本店主管资格，再锁定运行。只有 review 能转成 approved 或 rejected。审核者不能是原提交者。同一主管重放同一决定返回原结果，不追加第二条事件。不同的决定或另一位主管试图覆盖已有决定都会产生冲突。
+
+## 业务场景
+
+### 从一条审计链还原现场
+
+T2 的事件依次为 queued、started、retry、started、review、approved。第一个 started 和第二个 started 表示两次业务尝试。只发生过一次 review，账本也应只有一条。events.who 区分提交者、执行者和审核者，at 用于还原大致时间，seq 用于同一运行的事件排序。
+
+如果要真的把草稿发给客户，应把“批准”和“已经送达”拆开。审批提交时登记一条独立的待发送意图，使用稳定发送号获取回执。客户接收成功不能从 approved 这个状态推断。
+
+## 工程实践
+
+打开 [src/runs.ts](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/src/runs.ts) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+对相同的审核请求分别测试首次提交、重放和反向覆盖。
+
+```ts
+type Final="approved"|"rejected";
+function decide(state:"review"|Final,by:string,user:string,want:Final){
+ if(state==="review")return "write";
+ return state===want&&by===user?"replay":"conflict";
+}
+console.log([decide("review","","ann","approved"),
+ decide("approved","ann","ann","approved"),decide("approved","ann","ann","rejected")]);
+```
+
+<ExampleOutput topic="desk-review" />
+
+两个主管同时打开页面时，后提交的一方要根据当前数据库状态重新判断。不能凭页面上旧的“待审核”按钮执行无条件更新。
+
+## 局限与取舍
+
+事件表用于练习可追溯性，不提供不可篡改审计承诺。生产需要独立的日志权限、保留期限和敏感信息处理。若改为批准后才收费，应同时调整停留在审核状态时的冻结、过期及退款规则。
+
+## 后续演进
+
+沿[故障注入测试](/technology/desk-testing/)验证一次扣费和审核幂等，在[运维手册](/technology/desk-ops/)对照账本。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能通过重新计算事件数生成客户账单？</strong></summary>
+
+事件可能包含重试、补发和人工动作。账本才明确记录合同下的应收操作与金额，事件用来辅助解释和核查。
+
+</details>

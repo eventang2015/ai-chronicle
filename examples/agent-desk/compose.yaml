@@ -1,0 +1,55 @@
+name: chronicle-agent-desk
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: desk
+      POSTGRES_DB: desk
+      POSTGRES_PASSWORD: ${DESK_DB_PASSWORD:?Set an exercise-only DESK_DB_PASSWORD}
+    volumes:
+      - desk-db:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/001.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "desk", "-d", "desk"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - desk-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  api:
+    build: .
+    environment:
+      DESK_MODE: api
+      DESK_DB_PASSWORD: ${DESK_DB_PASSWORD:?Set an exercise-only DESK_DB_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3030:3030"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3030/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  worker:
+    build: .
+    environment:
+      DESK_MODE: worker
+      DESK_DB_PASSWORD: ${DESK_DB_PASSWORD:?Set an exercise-only DESK_DB_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    stop_grace_period: 45s
+volumes:
+  desk-db:
+  desk-redis:

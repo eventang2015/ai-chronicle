@@ -1,0 +1,72 @@
+---
+id: "desk-http"
+name: "Async HTTP API"
+cn: "异步 API 与 OpenAPI 契约"
+org: "IETF"
+date: "2022-06"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 04 · 异步 API 与 OpenAPI 契约"
+q: "点击一次生成，页面要怎样知道什么时候可以审核？"
+intro: "用受理号、状态码与幂等约定连接客户端和异步执行器。"
+related: ["desk-guard","desk-review","call-deadlines"]
+source: "https://www.rfc-editor.org/rfc/rfc9110.html"
+further: ["OpenAPI 3.1.1","https://spec.openapis.org/oas/v3.1.1.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+网页发出生成请求后网络中断。后端可能已经冻结额度，浏览器却没有拿到响应。客户端需要一种不用猜测上一次执行结果就能恢复的交互方式。
+
+## 底层原理
+
+### 四个业务操作和两个健康端点
+
+POST /v1/runs 只收 ticket。调用方为本次意图生成 Idempotency-Key，在本例中它也是运行号。合法请求提交后返回 202、id、state 和 rev。202 只表示已受理。同键重放可能直接读到已经完成的状态。不要把收到响应等同于草稿生成成功。
+
+GET /v1/runs/r9 返回当前状态、次数、草稿、费用和事件。POST /v1/runs/r9/decision 只允许主管提交 approved 或 rejected。GET /v1/overview 给主管查看本店钱包、状态数量和积压。/live 与 /ready 分别检查 HTTP 响应和数据库表可读性。
+
+## 业务场景
+
+### 按错误语义安排下一步
+
+请求格式不对返回 400。没有选中练习用户返回 401，角色不允许返回 403。目标在本店不存在返回 404。同一个编号换成另一张工单、额度不足或审核状态冲突都可能返回 409。调用方应根据操作和原因提示重新查询或更正输入，不能对所有冲突重新创建编号。
+
+如果提交时连接中断，保存原编号和参数，用原键重试或查询。轮询设总截止时间，页面关闭时停止轮询。已经持久化的工作仍可在后台继续。
+
+## 工程实践
+
+打开 [openapi.yaml](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/openapi.yaml) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+参考 client.ts 的状态判断。此处展示一个查询结果到页面操作的纯函数，实际调用和请求头见[手动联调](/project/#local)。
+
+```ts
+function action(state:string,reviewer:boolean){
+ if(state==="review")return reviewer?"show-actions":"wait-human";
+ if(state==="failed")return "show-failure";
+ if(["approved","rejected"].includes(state))return "show-decision";
+ return ["queued","running"].includes(state)?"poll":"unknown";
+}
+console.log([action("running",false),action("review",false),action("review",true),action("approved",true)]);
+```
+
+<ExampleOutput topic="desk-http" />
+
+同一个 review 对坐席和主管显示不同操作。页面隐藏按钮只能改善交互，API 仍然要独立检查角色。未知状态要明确提示客户端更新，不能默认为成功。
+
+## 局限与取舍
+
+运行号仅支持 1 到 48 个字母、数字或连字符。实际服务可把客户幂等键与服务端运行号分开，定义保留期和有效载荷摘要。若事件记录很长，应拆出分页接口。
+
+## 后续演进
+
+到[NestJS 装配](/technology/desk-nest/)追踪这些路径如何注册，再到[请求边界](/technology/desk-guard/)检查校验。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么审批接口再次提交相同决定返回 200，改成反向决定却返回 409？</strong></summary>
+
+同一主管对同一运行重复提交是重试。反向操作是新的业务意图，不能以网络重试的名义改写审核历史。
+
+</details>

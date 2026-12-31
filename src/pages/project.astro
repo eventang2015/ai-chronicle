@@ -1,0 +1,210 @@
+---
+import Layout from "../components/Layout.astro";
+import { ProjectLab } from "../components/ProjectLab";
+import { Code } from "astro:components";
+const source = import.meta.glob<string>(
+  "../../examples/agent-desk/{src/*.ts,schema.sql,openapi.yaml,compose.yaml,Dockerfile,tsconfig.json,package.json}",
+  { query: "?raw", import: "default", eager: true },
+);
+const repo =
+  "https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/";
+const listing = [
+  ["schema.sql", "八张表与演示数据"],
+  ["src/db.ts", "PGlite 与 pg 事务适配器"],
+  ["openapi.yaml", "六个 HTTP 接口"],
+  ["src/api.ts", "守卫、DTO 与控制器"],
+  ["src/runs.ts", "受理、账本查询和审核"],
+  ["src/transport.ts", "本地分派、BullMQ 和 Redis 缓存"],
+  ["src/execution.ts", "转发器、执行器与草稿生成"],
+  ["src/app.ts", "依赖装配和定时扫描"],
+  ["src/main.ts", "常驻进程与退出"],
+  ["src/client.ts", "提交、轮询和批准"],
+  ["src/demo.ts", "一次性 HTTP 演示"],
+  ["src/smoke.ts", "常驻服务验收"],
+  ["src/desk.test.ts", "十项集成测试"],
+  ["Dockerfile", "多阶段镜像"],
+  ["compose.yaml", "四个服务与两个数据卷"],
+  ["package.json", "命令与依赖"],
+  ["tsconfig.json", "编译配置"],
+].map(([name, label]) => {
+  const body = source["../../examples/agent-desk/" + name];
+  if (!body) throw Error("Missing source " + name);
+  return {
+    name,
+    label,
+    body,
+    key: name.replace("src/", "").split(".")[0],
+    lang: name === "Dockerfile" ? "docker" : name.split(".").at(-1)!,
+  };
+});
+const commands = [
+  "cd examples/agent-desk",
+  "npm ci",
+  "npm run demo",
+  "npm test",
+].join("\n");
+const manual = `$base = 'http://127.0.0.1:3030/v1'
+$actor = @{ 'X-Demo-User' = 'alice'; 'Idempotency-Key' = 'manual-1' }
+$ann = @{ 'X-Demo-User' = 'ann' }
+Invoke-RestMethod -Method Post -Uri "$base/runs" -Headers $actor -ContentType 'application/json' -Body '{"ticket":"T1"}'
+Invoke-RestMethod -Uri "$base/runs/manual-1" -Headers $actor`;
+const decision = `Invoke-RestMethod -Method Post -Uri "$base/runs/manual-1/decision" -Headers $ann -ContentType 'application/json' -Body '{"decision":"approved"}'
+Invoke-RestMethod -Uri "$base/overview" -Headers $ann`;
+---
+
+<Layout
+  title="Agent Desk · 企业平台项目实战"
+  desc="从一张售后工单搭建 NestJS、PostgreSQL、Redis 与 BullMQ 应用。沿架构图追踪运行，查看完整 TypeScript 源码。"
+  page="lab"
+>
+  <section class="wrap inner ad">
+    <div class="eyebrow">AGENT DESK　/　PROJECT LAB</div>
+    <h1>企业 Agent 平台实战</h1>
+    <p>
+      为两家门店搭建售后助手。坐席提交工单，助手读取手册并起草建议，主管决定是否批准。沿架构图重放一次请求，核对每一步的余额、草稿和审计事件。
+    </p>
+    <nav class="ad-links" aria-label="项目导航">
+      <a href="/paths/#project">22 步学习路线 ↗</a>
+      <a href="#local">本地启动 ↓</a>
+      <a href="#tables">数据与接口 ↓</a>
+      <a href="#source">完整源码 ↓</a>
+      <a href="#deploy">部署运维 ↓</a>
+    </nav>
+    <div id="architecture">
+      <ProjectLab client:load />
+    </div>
+    <p class="ad-note">
+      图中展示业务经过的顺序。Relay 和执行器同属 Worker 进程，审核通过 API
+      读写数据库。Redis 承载 BullMQ
+      和手册缓存。网页按固定规则回放，不连接本机服务。
+    </p>
+    <article>
+      <h2 id="local">第一步 · 在本机走完一张工单</h2>
+      <p>
+        准备 Node.js 26，在
+        <a href="https://github.com/eventang2015/ai-chronicle">仓库</a>
+        根目录运行下列命令。独立工程拥有自己的依赖和锁文件，无需先启动学习网站、数据库或模型。
+      </p>
+      <Code lang="bash" code={commands} />
+      <p>
+        demo 在回环地址随机端口启动 NestJS。它以 alice 身份重复提交
+        T2，使用同一运行号 r9。第一次出现 draft unavailable
+        是预设故障。第二次生成成功后，ann 批准。验收时检查 approved、attempt
+        2、points 8 和钱包 112 / 0 / 8。
+      </p>
+      <p>
+        本地版使用 PGlite 执行
+        SQL，使用进程内对象分派消息和缓存手册。每次启动会重新建库。工程只实现一个固定的只读工具和确定性生成器，审核不会向客户发送消息。
+      </p>
+      <h2 id="tables">第二步 · 从数据和接口开始重建</h2>
+      <p>
+        先在纸上写出工单、运行和尝试之间的区别。沿
+        <a href="/technology/desk-schema/">表结构</a>检查八张表，再读
+        <a href="/technology/desk-http/">异步接口契约</a>
+        。租户内运行号是重试时不变的编号。
+      </p>
+      <div class="ad-table">
+        <b>tenants / members</b>
+        <span>
+          门店额度与成员资格。A 店坐席 alice、主管 ann，B 店坐席 bob、主管 ben。
+        </span>
+        <b>tickets / releases</b>
+        <span>按门店读取工单与发布版本。A 有 T1、T2、T3，B 只有 T1。</span>
+        <b>runs / outbox</b>
+        <span>
+          运行记录状态、代次和租约。待发引用保留到结算，审核阶段不再投递。
+        </span>
+        <b>ledger / events</b>
+        <span>成功生成只写一条流水，尝试和审核可以产生多条事件。</span>
+      </div>
+      <h2>第三步 · 用两个角色手动联调</h2>
+      <p>
+        在工程目录运行 <strong>npm start</strong>，另开 PowerShell
+        窗口发送请求。X-Demo-User
+        是本地练习身份选择器，任何能访问端口的人都可以切换角色。请勿向公网开放。
+      </p>
+      <Code lang="powershell" code={manual} />
+      <p>
+        如果返回 queued 或 running，重复最后一行查询。等到 review 再由主管批准。
+      </p>
+      <Code lang="powershell" code={decision} />
+      <p>
+        将 approved 改成 rejected 再提交，预期返回 409。用新的运行号提交
+        T3，三次失败后应释放 12 点。把用户改成 bob 查询只在 A
+        店存在的编号，预期返回 404。
+      </p>
+      <h2>第四步 · 用故障检验实现</h2>
+      <ol>
+        <li>
+          <strong>重复与冲突。</strong>让两次提交共享一个请求键。检查
+          outbox、冻结和事件都只创建一次。把第二张工单换成不同编号，检查冲突时余额不变。
+        </li>
+        <li>
+          <strong>租约过期。</strong>读测试文件里的 Expired worker
+          用例。主动让第一个租约过期，第二个执行者领取后，旧结果应返回 stale。
+        </li>
+        <li>
+          <strong>结算回滚。</strong>阅读最后一个测试。测试库临时限制 ledger
+          写入，核对运行仍可恢复，再移除故障并再次处理。
+        </li>
+      </ol>
+      <h2 id="source">完整源码 · 按实现顺序阅读</h2>
+      <p>
+        每个文件直接取自这版工程。展开查看，或进入
+        <a href="https://github.com/eventang2015/ai-chronicle/tree/main/examples/agent-desk">
+          GitHub 示例目录 ↗
+        </a>
+        获取锁文件、运行说明和运维手册。
+      </p>
+      {listing.map(({ name, key, label, body, lang }) => (
+        <details id={"code-" + key}>
+          <summary>
+            {name} · {label}
+          </summary>
+          <a href={repo + name}>在 GitHub 打开 ↗</a>
+          <Code lang={lang} code={body} />
+        </details>
+      ))}
+      <h2 id="deploy">第五步 · 部署与值班演练</h2>
+      <p>
+        停止本机的 npm start。准备独立的 Docker Compose V2 练习环境，按
+        <a href={repo + "README.md"}>项目说明</a>设置 DESK_DB_PASSWORD，进入
+        examples/agent-desk
+        运行。首次空数据卷自动建表，已有卷不会自动升级或清空。
+      </p>
+      <Code
+        lang="bash"
+        code={
+          "docker compose config --quiet\ndocker compose up --build -d\ndocker compose ps\nnpm run smoke\ndocker compose logs --tail=50 worker"
+        }
+      />
+      <p>
+        smoke 会真实提交并批准练习单 r9。/live 只证明 HTTP 可响应，/ready
+        检查数据库表可读。再按<a href={repo + "RUNBOOK.md"}>运维手册</a>暂停练习
+        Worker，提交新编号并观察冻结。恢复后核对待发记录减少、余额和流水一致。结束后用
+        docker compose down 停止，保留命名卷。
+      </p>
+      <p>
+        准备接入外部系统之前，先替换身份选择器，分配数据库最小权限，补齐迁移、备份和调用结果核查。独立服务的锁竞争、队列持久化和真实模型质量都需要另外验证。
+      </p>
+    </article>
+  </section>
+</Layout>
+<script>
+  function revealDeskSource() {
+    const key = location.hash.slice(1);
+    const target = document.getElementById(key);
+    if (target instanceof HTMLDetailsElement && key.startsWith("code-")) {
+      target.open = true;
+      target.scrollIntoView({ block: "start" });
+    }
+  }
+  window.addEventListener("hashchange", revealDeskSource);
+  document.addEventListener("click", (event) => {
+    const link =
+      event.target instanceof Element ? event.target.closest("a") : null;
+    if (link?.hash === location.hash && link.hash.startsWith("#code-"))
+      revealDeskSource();
+  });
+  revealDeskSource();
+</script>

@@ -1,0 +1,70 @@
+---
+id: "desk-architecture"
+name: "System Context"
+cn: "系统架构图与模块边界"
+org: "AWS"
+date: "2022-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 02 · 系统架构图与模块边界"
+q: "为什么 API 在 Redis 故障时仍能受理？"
+intro: "画出两条独立路径，找出故障时仍有权决定业务结果的组件。"
+related: ["desk-schema","desk-queue","cell-layout"]
+source: "https://docs.aws.amazon.com/whitepapers/latest/saas-architecture-fundamentals/control-plane-vs.-application-plane.html"
+further: ["C4 容器图","https://c4model.com/diagrams/container"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+工程里有 HTTP、关系数据库、缓存和队列。把四个图标连在一起仍然无法解释故障。架构图应让接手者知道某一跳超时后，哪一份状态还能用来恢复。
+
+## 底层原理
+
+### 从两条时序读图
+
+打开[交互架构图](/project/#architecture)。第一条路径由坐席发起。API 选择身份、验证参数，在 PostgreSQL 写入运行、冻结、待发记录和受理事件。提交成功后即可回答 202。第二条路径由 Worker 驱动，转发器从待发记录取编号，交给 BullMQ，消费者再读权威数据，生成草稿并结算。
+
+部署边界和代码模块不必一一对应。Compose 有 API、Worker、PostgreSQL 和 Redis 四个服务。Relay、Processor 和 DraftAgent 是 Worker 内的三个对象。BullMQ 使用 Redis 存储队列数据，业务数据库保存最终决定。图中画出的缓存与队列是两种用途，练习只启动一个 Redis。
+
+## 业务场景
+
+### 假设依赖逐个退出
+
+Redis 不可用时，API 的受理事务仍能提交，Worker 无法正常派发，未完成的运行保留冻结。持续故障会消耗剩余额度，生产还需基于积压年龄限制新单。数据库不可用时，系统无法确认是否已经预占，不能靠 Redis 临时接下一笔收费请求。
+
+模型计算前的事务已结束，计算期间不占着账本行锁。生成完成后再次锁住运行，检查当前状态、代次和权限。这个边界使长计算和快速数据库操作可以分别扩容。
+
+## 工程实践
+
+打开 [src/app.ts](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/src/app.ts) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+从启动函数的三种模式反推哪些组件会运行。本地版的分派与缓存均在进程内。
+
+```ts
+function topology(mode:"local"|"api"|"worker"){
+ return {http:mode!=="worker",pump:mode!=="api",
+  store:mode==="local"?"PGlite":"PostgreSQL",bull:mode==="worker"};
+}
+console.log([topology("local"),topology("api"),topology("worker")]);
+```
+
+<ExampleOutput topic="desk-architecture" />
+
+api 模式负责接单和查询，worker 模式不监听 HTTP。本地模式把两条路径放在一起方便断点调试。两种路径通过共同的数据契约衔接，不需彼此直接调用控制器。
+
+## 局限与取舍
+
+把 Relay 和生成工作放在同一个进程能降低启动复杂度，但繁重的 CPU 工作可能延误扫描。观察转发延迟和执行积压，确有不同的资源需求时再拆分部署。共享数据库也要预留连接预算。
+
+## 后续演进
+
+下一步在[关系模型](/technology/desk-schema/)把图中的状态所有权落实成表和约束。
+
+<details className="review">
+<summary><small>想一想</small><strong>Redis 中所有排队消息消失后，平台凭什么知道哪些工单仍要执行？</strong></summary>
+
+待发记录一直保留到结算。转发器重新检查到期时间和运行租约，恢复投递。若连权威数据库也丢失，需要从备份、日志和外部记录恢复。
+
+</details>

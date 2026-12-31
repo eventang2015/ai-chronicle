@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/performance/">
-        <span className="eyebrow">V2.9　/　PERFORMANCE</span>
-        <strong>每秒一百张工单，哪一层先撑不住？</strong>
+      <a className="agent-promo" href="/project/">
+        <span className="eyebrow">V3.0　/　AGENT DESK</span>
+        <strong>从一张工单开始，搭建企业 Agent 平台</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

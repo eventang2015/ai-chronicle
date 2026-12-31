@@ -1,0 +1,70 @@
+---
+id: "desk-worker"
+name: "Worker Lease"
+cn: "Worker 领取、执行与异常恢复"
+org: "Google Chubby"
+date: "2006-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 09 · Worker 领取、执行与异常恢复"
+q: "第一次执行的结果比第二次更晚到达，谁能提交？"
+intro: "把一次生成拆成两个短事务和一次可重试的本地计算。"
+related: ["task-lease","write-fence","desk-draft"]
+source: "https://research.google/pubs/the-chubby-lock-service-for-loosely-coupled-distributed-systems/"
+further: ["PostgreSQL 行锁","https://www.postgresql.org/docs/current/explicit-locking.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一条 T2 被派发两次。进程甲先领走，进程乙随后到达。甲又恰好遇到长暂停，三十五秒后带着草稿恢复。要防止同一张单出现两份结果，不能只在收到消息时判断一次。
+
+## 底层原理
+
+### 领取和提交分别做短事务
+
+Processor.claim 对租户和运行号加行锁。允许 queued 或租约过期的 running 进入。已经在审核、已经完成、仍由有效执行者持有的运行都跳过。每次成功领取将 attempt 加一，标记 running，并用数据库时间设置三十秒租约。
+
+提交领取事务之后再读取工单、缓存和手册，生成草稿。Processor.complete 重新锁定同一运行，检查它仍在 running、当前 attempt 等于领取时的代次、租约仍然有效。三项任一失败都返回 stale。即便旧进程已经完成计算，也没有资格覆盖新结果。
+
+## 业务场景
+
+### 三个最容易混淆的失败
+
+第一种是模拟生成器失败。尚有尝试机会时把运行恢复为 queued，清除租约、追加 retry 事件并让 outbox 再次到期。第三次失败则退款并结束。第二种是计算期间坐席被撤权，直接弃用草稿并释放预占。
+
+第三种是写账本失败。结算事务会整体回滚，先前的领取已经提交，所以库中仍可能是 running。保留原有待发记录，待租约过期再恢复。不能在捕获 SQL 异常后随意改成“模型生成失败”，否则丢失真正的故障位置。
+
+## 工程实践
+
+打开 [src/execution.ts](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/src/execution.ts) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+同一个结果到达时，检查代次与时间。工程中检查和后面的写入处在同一行锁保护下。
+
+```ts
+function complete(attempt:number,current:number,now:number,until:number,state:string){
+ return state==="running"&&attempt===current&&now<until?"commit":"stale";
+}
+console.log([complete(1,2,35,61,"running"),complete(2,2,35,61,"running"),
+ complete(2,2,61,61,"running"),complete(2,2,40,61,"review")]);
+```
+
+<ExampleOutput topic="desk-worker" />
+
+第一项在新租约内，却属于旧代次。第三项代次正确，但已经过期。最后一项状态已改变，不应再登记费用。
+
+## 局限与取舍
+
+本例的固定生成器没有外部副作用，因此允许过期后重算。接真实长推理需要截止时间、条件续租和尝试级费用记录。若工具会发送消息或退款，执行资格过期不能证明外部动作没有发生，需要先对账。
+
+## 后续演进
+
+进入[草稿生成](/technology/desk-draft/)了解事务之外的读操作，再到[故障注入](/technology/desk-testing/)重现迟到提交。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么运行行锁不一直拿到推理结束？</strong></summary>
+
+长持锁会占用数据库连接，阻塞状态查询与接管。短事务保存可恢复的责任归属，再用代次校验结果，能把数据库等待与实际计算分开。
+
+</details>

@@ -1,0 +1,70 @@
+---
+id: "desk-guard"
+name: "Request Boundary"
+cn: "身份、权限与参数校验"
+org: "NestJS"
+date: "2025-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 06 · 身份、权限与参数校验"
+q: "请求体里填另一个租户编号，系统会信吗？"
+intro: "划分 Guard、ValidationPipe 与领域授权各自的责任。"
+related: ["desk-http","policy-eval","tenant-rls"]
+source: "https://github.com/nestjs/nest/releases/tag/v11.0.0"
+further: ["NestJS ValidationPipe","https://docs.nestjs.com/application/validation"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+前端请求只需要提交工单号。某位坐席复制另一家门店的链接，或者旧页面还携带已经作废的角色信息时，服务端应该从哪里得到真实的租户与权限？
+
+## 底层原理
+
+### 分三层回答三个问题
+
+DemoGuard 从 X-Demo-User 选择一名内置练习用户，服务端映射出门店。它只用于在本机切换角色，任何能访问练习端口的人都能选择主管。对外部署前须替换为已验证身份和成员关系，并限制服务入口。
+
+全局 ValidationPipe 将请求体转换成 DTO，开启 whitelist 与 forbidNonWhitelisted。没有校验装饰器的额外字段会导致请求被拒绝。ticket 使用工单编号规则，decision 只接受两个审核终态。幂等键来自单独的请求头，因此在控制器另行检查。
+
+领域服务在事务内检查成员是否启用、角色是否匹配以及当前记录是否属于本租户。Worker 开始与提交时再次检查原坐席。这样才能处理请求已通过入口但排队期间被撤权的情况。
+
+## 业务场景
+
+alice 能提交 A 店工单，ann 能审核。若 alice 在请求体里携带 tenant，接口返回 400。若她使用自己的身份调用审核 API，即使请求体完全正确，也返回 403。bob 查不到只存在于 A 的 r9 时得到 404。
+
+权限还会随时间变化。读取运行时，提交者可以看自己的记录，其他用户需要本店主管资格。缓存只保存手册内容，不缓存本次用户的授权判断。
+
+## 工程实践
+
+打开 [src/api.ts](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/src/api.ts) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+先用纯函数写出一张读取权限表。真实实现应从受信上下文获取主体，从数据库读取状态。
+
+```ts
+function canRead(sameTenant:boolean,enabled:boolean,owner:boolean,reviewer:boolean){
+ return sameTenant&&enabled&&(owner||reviewer);
+}
+console.log([canRead(true,true,true,false),canRead(false,true,false,true),
+ canRead(true,false,true,false),canRead(true,true,false,true)]);
+```
+
+<ExampleOutput topic="desk-guard" />
+
+跨租户的主管也不能读取另一店结果。领域测试中要分别构造租户不同、角色错误与撤权的反例，不能只检查有没有登录。
+
+## 局限与取舍
+
+代码使用显式租户条件和组合外键，没有启用 PostgreSQL 行级安全。生产需根据数据隔离级别增加数据库策略、最小权限、输入体积上限、认证和日志脱敏。不要把练习身份选择器当作生产保护。
+
+## 后续演进
+
+进入[受理事务](/technology/desk-submit/)检查权限通过后如何创建业务事实。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么接口已经检查过角色，后台执行还要查一次？</strong></summary>
+
+入队时允许只代表当时允许。后台真正读取和写入资源时可能已经撤权，执行前和提交前都需要考虑状态变化。
+
+</details>

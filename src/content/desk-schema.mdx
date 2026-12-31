@@ -1,0 +1,75 @@
+---
+id: "desk-schema"
+name: "Relational Model"
+cn: "八张业务表与数据约束"
+org: "PostgreSQL"
+date: "2018-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 03 · 八张业务表与数据约束"
+q: "两家门店都有 r9，怎样避免串单和重复收费？"
+intro: "从查询和状态迁移反推主键、外键、部分索引与事务不变量。"
+related: ["desk-submit","pg-explain","budget-ledger"]
+source: "https://www.postgresql.org/docs/11/release-11.html"
+further: ["表约束","https://www.postgresql.org/docs/current/ddl-constraints.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+工单号 T1 和运行号 r9 只在一家门店里有意义。若把运行号直接当成全局主键，B 店会与 A 店冲突。若关联账本时漏掉门店，又可能读到别人的费用。
+
+## 底层原理
+
+### 先按事实归属画八张表
+
+tenants 存租户和余额，members 存租户内角色与启用状态，tickets 存问题，releases 以租户和版本定位手册。runs 通过组合外键引用提交者、工单、审核者和版本。它记录本次工作当前走到了哪一步。
+
+outbox 是仍需推进的工作，ledger 是已经确认的费用，events 是状态变化的历史。前两张表的主键都是租户与运行号，每个运行各自最多一条。事件允许多条，用递增序号标识，再按租户、运行和序号检索。序号允许有空洞，不用它证明跨事务的提交先后。
+
+## 业务场景
+
+### 把非法状态尽早挡在数据库外
+
+组合外键要求引用和被引用对象的租户一致。部分唯一索引只覆盖 active 为真的发布行，限制一家门店最多有一个活动版本。零个活动版本仍然可能存在，应在发布流程中用事务完成切换。
+
+运行表还规定只有 running 可以带租约，review、approved、rejected 必须有草稿，只有审核终态带审核者。下面两条索引分别服务发布约束和按时间领取，目的不同。
+
+```sql
+CREATE UNIQUE INDEX one_active ON releases(tenant) WHERE active;
+CREATE INDEX next_delivery ON outbox(next_at,tenant,id);
+```
+
+## 工程实践
+
+打开 [schema.sql](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/schema.sql) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+对四个运行投影做一次跨表核账。每张 queued 或 running 都应对应一笔 12 点的冻结，生成过草稿的运行各有一笔消费。
+
+```ts
+const states=["queued","running","approved","failed"];
+const held=states.filter(s=>["queued","running"].includes(s)).length*12;
+const ledger=[8];
+const spent=ledger.reduce((n,v)=>n+v,0);
+console.log({available:120-held-spent,held,spent});
+```
+
+<ExampleOutput topic="desk-schema" />
+
+可用 88、冻结 24、消费 8。仅验证三项之和为 120 还不够，冻结与未完运行必须逐项核对。运维手册提供实际 SQL。
+
+## 局限与取舍
+
+单行检查无法保证跨表事实一致，仍要让所有变化共用事务。钱包固定 120 只服务于练习。增加充值与退款时应保存独立流水，不应继续硬编码固定总额。组合键也不能代替读取权限。
+
+## 后续演进
+
+根据这些表设计[异步 API](/technology/desk-http/)，看看客户端真正需要哪些字段。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不在生成后删除运行记录，只保留草稿和金额？</strong></summary>
+
+运行记录还承担幂等判定、版本追查、审批资格和审计关联。过早删除会让重试重新变成新意图。
+
+</details>

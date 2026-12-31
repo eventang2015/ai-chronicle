@@ -1,0 +1,69 @@
+---
+id: "desk-testing"
+name: "Fault Injection"
+cn: "端到端测试与故障注入"
+org: "Node.js"
+date: "2023-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 12 · 端到端测试与故障注入"
+q: "怎样证明测试真的覆盖了提交失败与接管？"
+intro: "通过真实 HTTP 路径和 SQL 约束验证重复、撤权、回滚与恢复。"
+related: ["desk-worker","desk-review","perf-gate"]
+source: "https://nodejs.org/en/blog/release/v20.0.0"
+further: ["NestJS 测试","https://docs.nestjs.com/fundamentals/testing"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+演示脚本成功一次只能证明正常路径可走通。发布前更重要的问题是当转发器中断、旧执行者恢复或落库失败时，系统会留下什么状态，下一次执行能否继续。
+
+## 底层原理
+
+### 把不可控时序变成可编排的检查点
+
+测试使用 Nest 测试模块装配真实控制器、守卫和管道，Supertest 通过 HTTP 路径提交请求。持久化使用嵌入式 PGlite 数据库。测试不启动后台定时器，而是由用例明确调用 Relay.tick，精确指定什么时候撤权、发布新版本或中断传输。
+
+回收租约时不等待三十秒，直接在独立测试库把 lease_until 设置为过去，领取第二个代次。先让旧结果提交，要求返回 stale，再让新结果提交，检查草稿只来自新执行者。这样的时序比在测试里随意 sleep 更容易复现。
+
+## 业务场景
+
+### 一次真正触发 SQL 回滚的实验
+
+测试临时给 ledger 添加一条与正常金额不相容的约束。提交时必须得到预期数据库错误，随后在 finally 移除测试约束。此时冻结仍为 12、运行仍为 running、待发记录仍在。把租约移到过去，再次领取完成，最终消费 8 点。
+
+另一条用例让 LocalBus 在发布时抛错。转发器刚刚更新了下次派发时间，因此立刻重试拿不到同一条记录。测试把下一次派发时间调到现在，恢复处理并核对结果。两种用例分别覆盖业务提交窗口和消息发布窗口。
+
+## 工程实践
+
+打开 [src/desk.test.ts](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/src/desk.test.ts) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+在 examples/agent-desk 目录运行 npm test。先从输出找到对应的英文用例，再阅读断言。下面列出需要同时满足的恢复条件。
+
+```ts
+function recovered(rows:number,held:number,spent:number,pending:number){
+ return rows===1&&held===0&&spent===8&&pending===0;
+}
+console.log([recovered(1,0,8,0),recovered(1,12,8,0),recovered(2,0,8,0)]);
+```
+
+<ExampleOutput topic="desk-testing" />
+
+只核对总金额会遗漏未释放冻结与重复记录。测试还要检查返回码、事件顺序、草稿依据和租户归属，确保数据库与用户视图一致。
+
+## 局限与取舍
+
+PGlite 单实例不能证明真实连接池中的锁等待与死锁行为。LocalBus 不覆盖 BullMQ 网络传输和多消费者竞争。外部环境需要额外做并发同键提交、Worker 强制重启和 Redis 断连演练。
+
+## 后续演进
+
+下一步按[Compose 部署](/technology/desk-deploy/)切换到独立服务。
+
+<details className="review">
+<summary><small>想一想</small><strong>如果模拟数据库驱动直接返回成功，哪类错误很容易漏掉？</strong></summary>
+
+组合外键、字段类型、SQL 语法和检查约束都可能与模拟假设不同。保留真实数据库语义能发现这些问题，再用独立服务验证实际并发。
+
+</details>

@@ -1,0 +1,79 @@
+---
+id: "desk-scope"
+name: "Agent Desk"
+cn: "项目立项与验收用例"
+org: "Google SRE"
+date: "2019-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 01 · 项目立项与验收用例"
+q: "做一个售后助手，怎样判断第一版可以交付？"
+intro: "把业务承诺写成可核对的状态、余额与失败用例。"
+related: ["platform-planes","desk-architecture","quality-slo"]
+source: "https://sre.google/workbook/implementing-slos/"
+further: ["服务目标","https://sre.google/sre-book/service-level-objectives/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+两家门店共用客服平台。坐席接到破损退换咨询后要查政策、写回复，再让主管把关。业务说“加一个 Agent”，真正的交付物却是一条能查来源、能追踪失败、能确定有没有收费的草稿。
+
+## 底层原理
+
+### 先切出一个可以完整验收的业务流程
+
+第一版只读工单与手册，生成建议并记录审核决定。工单是客户问题，运行是针对该问题的一次起草意图，尝试是一次具体执行。用户双击同一个按钮沿用运行号，主管要求重新起草则创建新运行。这个区别直接决定主键、费用和重试。
+
+谁能提交、谁能审核、什么时刻扣费必须先有答案。每个租户有独立的 120 点。受理冻结 12 点，生成成功收 8 点，进入人工审核。生成最终失败释放全部冻结。主管评价草稿质量不会改变这次生成已经发生的事实。
+
+## 业务场景
+
+### 写出三条可复验的故事
+
+门店 A 的 alice 提交 T1，应看到对应的退货政策。门店 B 的 bob 即使使用相同的运行号，也只能看本店结果。A 店 T2 第一次模拟超时，重试后应只有一笔费用。T3 连续失败三次，不能留下冻结。主管 ann 可以审核 A 店，不能审核 B 店。
+
+把操作耗时也拆开。用户拿到受理号、看到草稿、等到人工决定是三个时刻。测量自动流程时，从持久化受理到生成成功或明确失败，另报成功率。人工等待单独统计，避免把夜间无人审批误判成模型变慢。
+
+## 工程实践
+
+打开 [README.md](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/README.md) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+先在仓库根目录进入练习工程。运行演示会创建临时数据库、启动回环 HTTP 服务，结束后关闭。
+
+```bash
+cd examples/agent-desk
+npm ci
+npm run demo
+```
+
+下面把产品约定写成可执行断言的前身。假设每张运行独占一个初始钱包。
+
+```ts
+function expected(outcome:"queued"|"approved"|"rejected"|"failed"){
+ const held=outcome==="queued"?12:0;
+ const spent=["approved","rejected"].includes(outcome)?8:0;
+ return [120-held-spent,held,spent];
+}
+console.log([expected("queued"),expected("approved"),expected("rejected"),expected("failed")]);
+```
+
+<ExampleOutput topic="desk-scope" />
+
+三列为可用、冻结与已消费。演示脚本默认运行 T2，末行应是 112、0、8，尝试两次。若只验证 HTTP 成功，重复扣款仍可能漏掉。
+
+## 局限与取舍
+
+首版没有发送客户消息、退款、真实身份服务和模型。增加任一外部写操作，都要先说明超时怎样核对、是否可撤回、哪个角色负责。真实业务还要测试草稿质量和依据是否充分。
+
+## 后续演进
+
+沿[系统架构图](/technology/desk-architecture/)找出承载这些承诺的组件。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么用户再次点击生成，有时免费，有时要重新计费？</strong></summary>
+
+网络重试沿用原意图和原编号，返回已有结果。主动要求另一份草稿产生新的业务意图，应分配新编号并明确告知费用。
+
+</details>

@@ -1,0 +1,70 @@
+---
+id: "desk-draft"
+name: "Draft Agent"
+cn: "工单工具、知识快照与草稿生成"
+org: "AWS"
+date: "2023-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 实战 10 · 工单工具、知识快照与草稿生成"
+q: "怎样让坐席知道一条建议用了哪一版手册？"
+intro: "按租户和版本读取资料，区分固定生成器与未来模型接入点。"
+related: ["knowledge-service","cache-invalidation","desk-review"]
+source: "https://aws.amazon.com/about-aws/whats-new/2023/11/amazon-bedrock-knowledge-bases/"
+further: ["Redis 缓存","https://redis.io/docs/latest/develop/reference/client-side-caching/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+售后团队修改了手册。昨天批准的模板要求用户补充购买凭证，今天改成提供电子订单号。若排队中的工单每次都读取最新版本，同一运行重试后可能出现不同的依据。
+
+## 底层原理
+
+### 把最小 Agent 做成一条可追踪的路径
+
+DraftAgent.generate 接收已经领取的运行。读取 tickets 时同时使用 tenant 和 ticket，只允许一个工单只读操作。读取手册时使用运行的 rev，不重新查询 active。两个结果组成一条固定格式的建议。这个生成器让读者可以先测试工具、状态和费用，不需要模型账号。
+
+知识版本是本例最小的证据定位。缓存键由应用前缀、租户和版本组成。命中时仍读取当前工单，未命中时从对应发布记录取手册，再在事务外写入缓存。Redis 适配器设置 60 秒过期，本地 Map 随进程结束而清空。
+
+## 业务场景
+
+### 沿着一次版本变更复核
+
+A 店 alice 提交 T1 时固定到第 7 版。转发前把活动指针换成 8，r9 仍然输出“破损退换 · 请补充购买凭证”。下一张新运行才使用第 8 版。B 店 bob 的 T1 也使用第 7 版，却只能得到“保修咨询 · 请联系本店售后”。
+
+固定的是手册版本，工单主题本身按当前值读取。若要重现当时的全部输入，还需要固定工单修订号或保存最小输入快照。对真实知识库应继续记录文档、段落、检索索引和授权范围。
+
+## 工程实践
+
+打开 [src/execution.ts](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/src/execution.ts) 对照实现，或在[项目工作台](/project/#source)查看源码。
+
+下面只演示绑定一份已经授权的资料。没有找到原版本就返回明确缺失，不回退其他租户或最新版本。
+
+```ts
+const manual=new Map([["A:7","请补充购买凭证"],["A:8","请提供电子订单号"],["B:7","请联系本店售后"]]);
+function evidence(tenant:string,rev:number){
+ return manual.get(tenant+":"+rev)??"missing";
+}
+console.log([evidence("A",7),evidence("A",8),evidence("B",7),evidence("B",8)]);
+```
+
+<ExampleOutput topic="desk-draft" />
+
+遇到 missing 应阻止无依据的建议。示例将缺失视为可有限重试的生成错误，实际系统应区分发布配置错误和短暂依赖故障。
+
+## 局限与取舍
+
+当前工作流固定，未实现自由规划或向量检索。将来可在生成边界增加模型适配器，输入受限的证据对象，输出经校验的草稿与引用。不能让模型直接更新钱包或代替主管决策。
+
+## 后续演进
+
+进入[审核与计费](/technology/desk-review/)核对生成完成后的数据库变化。
+
+<details className="review">
+<summary><small>想一想</small><strong>所有门店的手册版本都从 1 开始，为什么缓存键不只用版本号？</strong></summary>
+
+版本只在租户内唯一。缺少租户会使不同门店命中同一份资料。若同店还有不同可见范围，也要在读取时加入权限过滤或继续细分键。
+
+</details>

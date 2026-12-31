@@ -2,14 +2,14 @@
 
 从 ELIZA 到托管智能体，沿着时间线追问一项技术为什么出现、解决了什么问题、还留下哪些局限。适合希望系统学习 AI 应用工程的开发者，也可以按问题做面试复习。
 
-[高并发性能实验室](https://ai-chronicle-3tl.pages.dev/performance/) · [跨区容灾实验室](https://ai-chronicle-3tl.pages.dev/availability/) · [企业 Agent 平台实验室](https://ai-chronicle-3tl.pages.dev/platform/) · [Coding Agent 实验室](https://ai-chronicle-3tl.pages.dev/coding/) · [记忆与长任务实验室](https://ai-chronicle-3tl.pages.dev/continuity/) · [多模态工程实验室](https://ai-chronicle-3tl.pages.dev/multimodal/) · [训练与微调实验室](https://ai-chronicle-3tl.pages.dev/training/) · [GPU 容量实验室](https://ai-chronicle-3tl.pages.dev/capacity/) · [AI 安全实验室](https://ai-chronicle-3tl.pages.dev/security/) · [LLMOps 发布实验室](https://ai-chronicle-3tl.pages.dev/llmops/) · [工作流实验室](https://ai-chronicle-3tl.pages.dev/workflow/) · [多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
+[Agent Desk 项目实战](https://ai-chronicle-3tl.pages.dev/project/) · [高并发性能实验室](https://ai-chronicle-3tl.pages.dev/performance/) · [跨区容灾实验室](https://ai-chronicle-3tl.pages.dev/availability/) · [企业 Agent 平台实验室](https://ai-chronicle-3tl.pages.dev/platform/) · [Coding Agent 实验室](https://ai-chronicle-3tl.pages.dev/coding/) · [记忆与长任务实验室](https://ai-chronicle-3tl.pages.dev/continuity/) · [多模态工程实验室](https://ai-chronicle-3tl.pages.dev/multimodal/) · [训练与微调实验室](https://ai-chronicle-3tl.pages.dev/training/) · [GPU 容量实验室](https://ai-chronicle-3tl.pages.dev/capacity/) · [AI 安全实验室](https://ai-chronicle-3tl.pages.dev/security/) · [LLMOps 发布实验室](https://ai-chronicle-3tl.pages.dev/llmops/) · [工作流实验室](https://ai-chronicle-3tl.pages.dev/workflow/) · [多智能体协作实验室](https://ai-chronicle-3tl.pages.dev/coordination/) · [提示词与 Harness 实验室](https://ai-chronicle-3tl.pages.dev/workbench/) · [企业知识库实验室](https://ai-chronicle-3tl.pages.dev/knowledge/) · [AI 高可用演练](https://ai-chronicle-3tl.pages.dev/reliability/) · [Agent 工程实战](https://ai-chronicle-3tl.pages.dev/agent/) · [推理实验室](https://ai-chronicle-3tl.pages.dev/lab/) · [在线阅读](https://ai-chronicle-3tl.pages.dev/) · [学习路线](https://ai-chronicle-3tl.pages.dev/paths/) · [技术图谱](https://ai-chronicle-3tl.pages.dev/graph/)
 
 ![AI演进志首页与交互时间线](docs/cover.png)
 
 ## 从哪里开始
 
-- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 283 个技术节点。支持左右方向键和触屏滑动。
-- **学习路线**　27 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
+- **时间线**　滑动或点击年份浏览里程碑，切换到「全部」查看 297 个技术节点。支持左右方向键和触屏滑动。
+- **学习路线**　28 条路线按业务问题组织。点击步骤序号或文章末尾的「标为已读」保存进度。再次打开路线会提示第一篇未读文章，末尾有场景自测。
 - **技术索引和图谱**　按 Ctrl + K 全文搜索，或围绕某个节点查看关联技术。图谱连线只表示关联阅读。
 - **专题**　每篇包含背景、原理、业务场景、TypeScript 示例和输出、取舍、演进、思考题与原始资料。时间指所引用的代表事件，早期研究和首次产品发布分开标注。
 - **Agent 工程实战**　用同一张订单演练正常改址、跨租户拒绝、物流超时、审批后封箱、回执丢失与双执行器接管。可以拒绝提案、回看步骤，比较原编号查询和同号重投。
@@ -34,6 +34,12 @@ npm run dev
 | `npm run check` | 校验专题结构、链接、学习路线与自测，执行示例，生成索引并检查组件类型 |
 | `npm run build` | 完成校验并输出静态站点到 `dist/` |
 | `npm run preview` | 在本机预览构建结果 |
+
+## 企业级 AI Agent 平台项目实战
+
+[22 步学习路线](https://ai-chronicle-3tl.pages.dev/paths/#project)沿一张售后工单讲解需求、架构、数据库、API、模块实现、故障测试和运维。[项目工作台](https://ai-chronicle-3tl.pages.dev/project/)提供交互架构图和源码。网页不请求后端。
+
+[独立 NestJS 项目](examples/agent-desk)在 Node.js 26 下使用 `npm ci --prefix examples/agent-desk`、`npm run demo:project` 和 `npm test --prefix examples/agent-desk`。默认使用 PGlite 和进程内分派，另附 PostgreSQL、Redis、BullMQ 的 Compose 练习。仅限本地使用，内置的角色选择器没有真实认证。模型与发送均不调用外部系统。
 
 ## 高并发与性能优化
 
