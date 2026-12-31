@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/agent/">
-        <span className="eyebrow">V1.4　/　AGENT</span>
-        <strong>订单已改，回执丢了。智能体该怎么办？</strong>
+      <a className="agent-promo" href="/reliability/">
+        <span className="eyebrow">V1.5　/　RELIABILITY</span>
+        <strong>主模型故障，客服还能回答多少问题？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

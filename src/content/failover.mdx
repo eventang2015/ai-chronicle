@@ -1,0 +1,76 @@
+---
+id: "failover"
+name: "Model Failover"
+cn: "模型故障切换"
+org: "AWS · Amazon Bedrock"
+date: "2024-08"
+kind: "工程实践"
+category: "工程系统"
+headline: "备用也要符合契约。"
+q: "主模型请求失败，何时可以自动换模型，何时必须停止生成？"
+intro: "故障切换是在原服务不可用时选择另一条满足业务约束的执行路径。这里用 Bedrock 的跨区域推理作为同模型多区域的例子，再讨论应用自行在不同模型间切换时需要补足的检查。"
+related: ["ai-gateway","breaker","degradation","routellm"]
+source: "https://aws.amazon.com/blogs/machine-learning/getting-started-with-cross-region-inference-in-amazon-bedrock/"
+further: ["Cloudflare · 统一端点和备用模型","https://blog.cloudflare.com/announcing-ai-gateway/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+大促时单个区域的推理容量紧张。另一个区域可能有同模型的可用容量，另一家供应商也可能提供兼容接口。它们处理故障的能力不同。同模型跨区主要分散区域容量风险，跨模型还能应对特定模型故障，却会改变提示词效果、分词、输出结构和工具行为。
+
+## 底层原理
+
+先做准入，再排序。对候选逐项检查允许的数据区域、模型能力、上下文长度、结构化输出约束、当前健康和可用并发。通过后再按成本与延时排序。健康模型也可能没有资格接手某个请求。例如只允许在指定区域处理的订单数据，不能因为故障就送到未授权区域。
+
+切换还取决于提交点。第一段内容交给客户端之前，纯读取任务可以丢弃本次生成，再以相同的证据快照请求备用模型。已经发送部分答案后，直接拼接另一模型的输出会破坏句意与引用。若写工具已发出且结果未知，必须先核对业务状态，不能让另一个模型重新决策一次。
+
+## 业务场景
+
+### 备用模型不能生成合规的售后结论
+
+客服系统要求返回政策版本和引用段落编号。主模型 A 连接失败，B 能输出自然语言却无法通过当前结构验证，C 能按契约返回但没有足够时间。服务此时可以显示已验证的原始政策条款，不能把 B 的一段自由文本伪装成完整判定。
+
+## 工程实践
+
+只考虑可重放、瞬时故障的请求。示例把区域和能力检查合并到具名字段中，单独测试对外输出与写入边界。
+
+```ts
+type Attempt = {
+  sentText: boolean; writePending: boolean; left: number;
+};
+function decide(a: Attempt) {
+  if (a.writePending) return "核对原操作";
+  if (a.sentText) return "标记回答中断";
+  const pool = [
+    { id: "B", allowed: true, schema: false, need: 300 },
+    { id: "C", allowed: true, schema: true, need: 700 },
+  ];
+  const found = pool.find(m =>
+    m.allowed && m.schema && m.need + 100 <= a.left);
+  return found?.id ?? "仅展示条款";
+}
+const a = { sentText: false, writePending: false, left: 750 };
+console.log([decide(a), decide({ ...a, left: 900 }),
+  decide({ ...a, sentText: true })]);
+```
+
+<ExampleOutput topic="failover" />
+
+750 毫秒时没有候选满足要求，900 毫秒时 C 可接管。第三次已经输出内容，即使换一台更快的服务器也要明确处理断流。在允许的产品交互中，可以让用户主动重新生成一份完整、独立标识的回答。
+
+## 局限与取舍
+
+备用模型可能平时只处理 5% 流量，主模型出故障后突然需要处理 100%。如果两个供应商共享出口或同一个限额账户，切换甚至会放大故障。用脱敏回放集持续检查备用模型的字段合规、引用质量和安全边界，演练限量切换与逐步回切。
+
+## 后续演进
+
+[RouteLLM](/technology/routellm/) 讨论健康状态下的成本与质量选择。依赖故障时还要配合[熔断器](/technology/breaker/)和[业务降级](/technology/degradation/)，把不可安全切换的请求导向可解释的结果。
+
+<details className="review">
+<summary><small>想一想</small><strong>主模型返回内容策略拒绝，能否自动换一家继续询问？</strong></summary>
+
+不能把策略拒绝当作容量故障。统一的应用政策应贯穿所有模型，按规则向用户说明可处理范围，独立记录拒绝原因和技术错误。
+
+</details>

@@ -1,0 +1,82 @@
+---
+id: "breaker"
+name: "Circuit Breaker"
+cn: "熔断与半开探测"
+org: "Martin Fowler"
+date: "2014-03"
+kind: "工程文章"
+category: "工程系统"
+headline: "让故障端点喘口气。"
+q: "主模型连续报错，如何在停止调用后知道它何时恢复？"
+intro: "熔断器维护一个跨请求共享的状态机。闭合时正常访问，打开后快速跳过故障端点。冷却时间到达时进入半开状态，只让少量探测请求验证恢复。"
+related: ["bulkhead","retry-budget","failover"]
+source: "https://martinfowler.com/bliki/CircuitBreaker.html"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+供应商发生故障，调用从 300 毫秒变成 3 秒超时。每个新用户都要重新等一次才能访问备用服务。即使上层有重试上限，系统仍在不断用新的用户请求重复验证同一个故障。熔断的价值在于复用近期证据，暂时停止这类尝试。
+
+## 底层原理
+
+常见状态为 Closed、Open 和 Half-open。Closed 表示电路接通。统计窗口达到最小样本量后，失败比例或慢调用比例越线就打开。Open 状态直接拒绝或改路由。冷却到期只意味着允许探测，不能直接认定已恢复。半开探测通过后逐渐放量，失败则重新计时。
+
+每次尝试都带上端点与熔断代次。打开之前已发出的慢请求可能在半开之后才返回。它属于旧一代，不能把自己的成功当成新探测的结果。按供应商、区域、模型等实际故障边界分桶。单个租户的额度耗尽不应把所有租户的主模型一起熔断。
+
+## 业务场景
+
+### 主模型故障后第一条请求做什么
+
+假设主模型连续两次服务端错误后打开 5 秒。第 3 秒的新请求直接检查备用能力。第 6 秒同时来了五个请求，只有拿到探测许可的一条可以访问主模型，其余仍走备用或降级。生产中可进一步用专门的低风险请求探测，避免让高价值任务承担恢复试错。
+
+## 工程实践
+
+以下最小实现按连续失败计数，在单进程内同步发放探测许可。完成回调携带代次，不能被重复结算。
+
+```ts
+let failures = 0, until = 0, epoch = 0, probing = false;
+function acquire(now: number) {
+  if (now < until || probing) return null;
+  const trial = until > 0, generation = epoch;
+  let settled = false;
+  probing = trial;
+  return (ok: boolean, end: number) => {
+    if (settled || generation !== epoch) return;
+    settled = true;
+    probing = false;
+    if (ok) { failures = 0; until = 0; return; }
+    if (trial || ++failures >= 2) {
+      until = end + 5000;
+      epoch++;
+    }
+  };
+}
+acquire(0)!(false, 100);
+acquire(200)!(false, 300);
+const skipped = !acquire(350);
+const probe = acquire(5300)!;
+const held = !acquire(5301);
+probe(true, 5400);
+console.log({ skipped, held, recovered: Boolean(acquire(5500)) });
+```
+
+<ExampleOutput topic="breaker" />
+
+第二次失败发生在 300 毫秒，5300 毫秒才允许第一次探测。探测尚未结束时另一个调用被挡住。成功后 5500 毫秒的请求重新获得许可。若失败，冷却从失败完成时重新计算。
+
+## 局限与取舍
+
+每次领取后都必须在成功、异常、取消或超时时结算，否则半开许可可能被永久占用。示例依赖调用方提供超时处理。多副本各自探测可能在恢复瞬间形成小高峰，可加入随机冷却、限制探测比例。业务校验失败、内容策略拒绝与系统故障应分开计数。
+
+## 后续演进
+
+[备用切换](/technology/failover/) 决定跳过主模型后谁能接手。[可观测性](/technology/trace-context/) 应能分辨主动跳过、上游实际失败和正常调用，否则熔断后看起来错误消失了，用户却仍在降级。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能让备用模型的成功关闭主模型的熔断器？</strong></summary>
+
+两者是不同故障域。备用成功只能说明业务绕行可用。主模型的健康状态需要它自己的新一代探测结果验证，不能由逻辑请求的最终成功倒推。
+
+</details>

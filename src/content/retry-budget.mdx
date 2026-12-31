@@ -1,0 +1,69 @@
+---
+id: "retry-budget"
+name: "Backoff & Jitter"
+cn: "截止时间与重试预算"
+org: "AWS · Marc Brooker"
+date: "2015-03"
+kind: "工程实践"
+category: "工程系统"
+headline: "重试也有预算。"
+q: "模型第一次调用超时，剩下的时间还够再试一次吗？"
+intro: "把用户能等的总时间转换为一条不可延长的截止线。失败后先判断是否允许重试，再从剩余时间中扣掉等待、生成与收尾成本。退避和随机抖动用于分散重试峰值。"
+related: ["breaker","failover","durable"]
+source: "https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/"
+further: ["RFC 9110 · Retry-After","https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客服入口承诺两秒内给出反馈。检索设置两秒超时，主模型也设置两秒，备用模型再等两秒。每个组件都遵守了自己的配置，用户却已经等了六秒。更糟的是，故障时几千个客户端同时等一秒再试，形成周期性的请求洪峰。
+
+## 底层原理
+
+从请求进入时开始计算总预算，在同一进程中使用单调时钟计算耗时。向下游传递受约束的剩余预算，跨主机不能直接比较各自单调时钟的读数。排队、检索、模型调用、退避和输出收尾共用同一笔时间。取消要沿着调用链传播，避免网关已经放弃，上游仍在耗费算力。
+
+可重试的瞬时故障采用有上限的指数退避。第 n 次等待的上界为基础间隔乘以 2 的 n 次方，再与最大值取小。Full Jitter 从零到这个上界之间随机取值。供应商给出 Retry-After 时，还要尊重其要求的最早重试时间。若等不起，就不发起这次重试。
+
+## 业务场景
+
+### 政策查询与退款提交要分开
+
+只读政策查询遇到连接重置，可以在未对外输出时追加一次尝试。已确认的退款工具请求丢失响应，需要查询原业务编号。模型重新生成相同的函数参数也不能证明重复调用安全。把自动重试集中到一层，并为整个集群另设可用重试额度。
+
+## 工程实践
+
+给定 2 秒总预算，保留 150 毫秒收尾，下一次至少需要 600 毫秒。传入固定的随机样本，使本地演算可复现。
+
+```ts
+function next(elapsed: number, retry: number,
+              sample: number, retryAfterMs: number) {
+  const remaining = 2000 - elapsed;
+  const cap = Math.min(800, 100 * 2 ** retry);
+  const wait = Math.max(retryAfterMs, Math.floor(sample * cap));
+  if (retry >= 2 || wait + 600 + 150 > remaining)
+    return { action: "停止" };
+  return { action: "重试", wait, timeout: remaining - wait - 150 };
+}
+console.log([next(900, 0, 0.6, 0), next(1100, 1, 0.5, 300)]);
+```
+
+<ExampleOutput topic="retry-budget" />
+
+第一次等待 60 毫秒，剩给新调用 890 毫秒。第二次服务端要求至少等 300 毫秒，等完只剩 600 毫秒，扣除收尾只够 450 毫秒，所以停止。真实调度器醒来时还要再看一次时钟。
+
+## 局限与取舍
+
+重试可以掩盖偶发错误，也会放大故障。若一分钟有 1000 条原始请求，最多允许 100 次附加尝试，应该让所有调用共享这份额度。只给每条请求设两次重试，极端情况下仍会打出 3000 次调用。显式区分无权限、请求格式错误、业务拒绝与临时不可用。
+
+## 后续演进
+
+[熔断器](/technology/breaker/) 依据多个请求的共同失败决定是否还值得访问某个端点。[模型故障切换](/technology/failover/) 也要消耗同一个总时间和调用预算。
+
+<details className="review">
+<summary><small>想一想</small><strong>某个模型的首字很快，为什么流式回答仍会拖垮连接池？</strong></summary>
+
+首字超时只约束第一段输出。后续还要考虑流空闲超时、完整响应截止时间和客户端断开。持续零碎输出可以绕过空闲超时，仍需独立的总时长限制。
+
+</details>

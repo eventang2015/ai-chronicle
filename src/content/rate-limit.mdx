@@ -1,0 +1,72 @@
+---
+id: "rate-limit"
+name: "Token Bucket"
+cn: "令牌桶与多维限流"
+org: "IETF · RFC 3290"
+date: "2002-05"
+kind: "技术规范"
+category: "工程系统"
+headline: "给突发流量留点余地。"
+q: "每秒只允许十次提问，为什么一份长合同仍能耗尽模型额度？"
+intro: "令牌桶按时间补充额度，请求到来时扣除预计成本。补充速率决定持续负载，桶容量决定短时间内能承受多大的突发。这里用 RFC 中的计量模型解释 AI 应用的请求预算。"
+related: ["bulkhead","ai-gateway","retry-budget"]
+source: "https://www.rfc-editor.org/rfc/rfc3290.html"
+further: ["RFC 6585 · HTTP 429","https://www.rfc-editor.org/rfc/rfc6585.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+10 点整发券，几千名客户同时询问退货政策。固定窗口按秒计数很容易实现，但上一秒末尾的十个请求与下一秒开头的十个请求可能在几毫秒内同时到达。另一方面，问一句退货期限和分析整份合同，即使都占一次请求，消耗的推理资源也很不一样。
+
+## 底层原理
+
+容量记为 B，补充速率为每秒 r 个额度。新请求到来时，按上次结算以来的时间差补充，最多回到 B。若余额至少为本次成本 c 就扣除，否则拒绝。满桶开始的一段 T 秒内，累计放行成本至多约为 B + r × T。这里的令牌是计量单位，可以与模型 token 建立换算关系。
+
+实际网关常同时限制每分钟请求数 RPM 和每分钟 token 数 TPM。请求进入时先预留输入估计和输出上限，结算时按供应商计费与限额规则处理差额。如果第一道扣成功而第二道失败，要原子回滚或一次判定两种预算。多实例可在共享存储内完成一次原子更新，统一使用可信时间源。
+
+## 业务场景
+
+### 一个商家导入五万张客服工单
+
+离线质检按租户和任务类型领取小份额度，在线问答另留保底份额。先判断单次请求是否超过整桶容量。若永远装不下，提示缩小输入或分批执行。临时额度不足时再计算等待时间，避免对永久不可能成功的请求反复返回相同的重试建议。
+
+## 工程实践
+
+示例用整数毫秒传入虚拟时间，允许余额带小数。容量为 6，每秒补充 2 个单位。
+
+```ts
+let balance = 6, last = 0;
+function admit(now: number, cost: number) {
+  if (!Number.isFinite(cost) || cost <= 0 || cost > 6)
+    return { ok: false, reason: "调整请求" };
+  const t = Math.max(last, now);
+  balance = Math.min(6, balance + (t - last) * 2 / 1000);
+  last = t;
+  if (balance < cost)
+    return { ok: false, waitMs: Math.ceil((cost - balance) * 500) };
+  balance -= cost;
+  return { ok: true, balance };
+}
+console.log([admit(0, 5), admit(250, 2), admit(500, 2)]);
+```
+
+<ExampleOutput topic="rate-limit" />
+
+第一笔消耗 5，剩余 1。250 毫秒后余额为 1.5，距离下一笔差 0.5，还需等待 250 毫秒。拒绝不会额外扣费。500 毫秒时刚好可放行。等待值只是在没有其他竞争者时的估计。
+
+## 局限与取舍
+
+每个 Node.js 进程独立放行 10 次每秒，扩成 8 个副本后上限可能变成 80。集中计数增加网络依赖，本地分配小份额度会牺牲一点精度。共享计数服务不可用时，可给低风险问答保守的本地限额，不能让昂贵任务无限通过。对外区分调用方超额与服务自身过载，临时限额可用 HTTP 429 并附合理的 Retry-After。
+
+## 后续演进
+
+[并发隔离](/technology/bulkhead/) 继续限制同时占住资源的请求数。[重试预算](/technology/retry-budget/) 则为被放行请求衍生的额外调用设上限。
+
+<details className="review">
+<summary><small>想一想</small><strong>每秒入站请求数没变，为什么系统还是过载？</strong></summary>
+
+平均执行时间从 200 毫秒升到 5 秒时，同样每秒 20 条稳定流量的平均在途量从约 4 增到 100。入口速率与在途并发要分别限制。
+
+</details>

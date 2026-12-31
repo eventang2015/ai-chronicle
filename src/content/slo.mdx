@@ -1,0 +1,69 @@
+---
+id: "slo"
+name: "SLO & Error Budget"
+cn: "服务等级目标与错误预算"
+org: "Google · The Site Reliability Workbook"
+date: "2019-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "按用户损失告警。"
+q: "主模型错误率达到 30%，但备用模型几乎全部接住。需要立刻叫醒值班人员吗？"
+intro: "服务等级指标 SLI 衡量实际体验，服务等级目标 SLO 规定一段时间内希望达到的标准。错误预算是目标允许的失败份额，燃烧率衡量当前消耗速度。时间节点取自 SRE 工作手册网页版的公开发布。"
+related: ["trace-context","degradation","breaker"]
+source: "https://sre.google/workbook/alerting-on-slos/"
+further: ["Google · SRE 工作手册网页版发布","https://cloud.google.com/blog/products/devops-sre/how-to-start-and-assess-your-sre-journey"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一台模型机器异常时，备用池可能完整地接住用户请求。另一种情况下所有接口都返回 200，用户却只能看到「稍后重试」。只盯机器错误会产生不必要的告警，也会漏掉业务真实受损的时刻。需要从最终使用者的任务定义可靠性。
+
+## 底层原理
+
+假设公开政策问答要求 30 天内 99.9% 的合规请求在 2 秒内获得带有效证据的结果。这里的合规请求指合同额度之内、参数合法、处于服务范围的请求。服务自身过载造成的拒绝仍要记入失败。若约定简版原文可以完成任务，可以把它计入最低可用性，但应另设完整生成率和质量抽检指标。
+
+目标为 99.9%，允许的失败比例就是 0.1%。某窗口实际失败率为 1.5%，燃烧率是 15 倍。对于按请求计数的目标，某窗口消耗了多少总预算还取决于这段时间占整月流量的比例。用长窗口观察持续性，短窗口确认故障仍在发生，可以减少已经恢复之后才响起的告警。
+
+## 业务场景
+
+### 大促第一小时是否要回滚
+
+按一个固定的教学样本计算。月内一共 100 万条合规请求，错误预算是 1000 条。故障小时里有 2 万条请求、300 条不达标，已经消耗整月预算的 30%。最近五分钟有 2000 条请求、40 条不达标，说明情况仍在恶化。短窗口包含在长窗口内，不能把 40 再加一次。
+
+## 工程实践
+
+示例使用长短窗口同时超过 14.4 倍的快速告警规则。阈值是一种教学配置，生产应结合业务目标、窗口和实际响应时间选择。
+
+```ts
+const allowed = 0.001;
+function burn(bad: number, total: number) {
+  return total === 0 ? null : bad / total / allowed;
+}
+const hour = burn(300, 20000);
+const recent = burn(40, 2000);
+const page = hour !== null && recent !== null &&
+  hour >= 14.4 && recent >= 14.4;
+console.log({ hour, recent, page,
+  spent: 300 / (1000000 * allowed) });
+```
+
+<ExampleOutput topic="slo" />
+
+一小时燃烧率 15，五分钟燃烧率 20，同时满足规则。spent 为 0.3。窗口没有请求时返回 null，不能直接当作健康。若正常应当有流量，另设探活或流量消失告警。
+
+## 局限与取舍
+
+错误预算衡量的是一种约定的体验，不能代替内容正确性、隐私或越权检查。低流量租户一两个错误就可能造成高燃烧率，需要结合样本数和关键流程探测。模型故障但切换成功时，也要持续观察备用池余量、成本和失去冗余的风险。
+
+## 后续演进
+
+用[分布式追踪](/technology/trace-context/)定位损失集中在哪个阶段，用[业务评测](/technology/tau-bench/)核对回答与真实状态。演练时可以比较开启[降级](/technology/degradation/)前后的最低可用率和完整回答率。
+
+<details className="review">
+<summary><small>想一想</small><strong>一个用户请求先失败两次，第三次在截止时间内成功，应该算几次失败？</strong></summary>
+
+上游尝试指标记两次失败和一次成功。业务可用性按一个逻辑请求结算，若满足时限、证据与质量要求就记一次成功。重试仍消耗费用和冗余容量，必须在独立指标里可见。
+
+</details>

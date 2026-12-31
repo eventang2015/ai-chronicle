@@ -20,6 +20,7 @@ const { t, i, doc } = Astro.props;
 import {labFor} from "../../experiments";
 import paths from "../../paths.json";
 const caseStudy = paths.find(r=>r.id==="production")?.steps.some(([id])=>id===t.id);
+const reliability = paths.find(r=>r.id==="resilience")?.steps.some(([id])=>id===t.id);
 const experiment = labFor(t.id);
 const Content = doc.Content;
 const sections = [
@@ -56,6 +57,7 @@ const sections = [
         <Lab id={t.id} client:load />
         {experiment && <a class="sim-cta" href={experiment.href}>动手实验 · {experiment.label} ↗</a>}
         {caseStudy && <a class="sim-cta" href="/agent/">Agent 工程实战 · 订单改址与故障恢复 ↗</a>}
+        {reliability && <a class="sim-cta" href="/reliability/">AI 高可用演练 · 模型故障与服务恢复 ↗</a>}
         <Content />
 
         <section class="sources" id="source">

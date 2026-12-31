@@ -14,7 +14,21 @@ import { InferenceLab } from "../components/InferenceLab";
     <p>
       拖动参数，对照同一批请求的结果。所有数据均为教学模拟，浏览器本地计算，不调用模型。
     </p>
-    <a class="sim-cta" href="/agent/">切换到 Agent 工程实战 · 订单改址与故障恢复 →</a>
+    <div class="lab-directory">
+      <a class="sim-cta" href="/reliability/">
+        AI 高可用演练 →
+      </a>
+      <a class="sim-cta" href="/agent/">
+        Agent 工程实战 →
+      </a>
+    </div>
+    <style>
+      .lab-directory {
+        display: flex;
+        gap: 0 26px;
+        flex-wrap: wrap;
+      }
+    </style>
     <InferenceLab client:load />
   </section>
 </Layout>

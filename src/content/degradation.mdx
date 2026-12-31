@@ -1,0 +1,72 @@
+---
+id: "degradation"
+name: "Graceful Degradation"
+cn: "业务降级与过载保护"
+org: "Google · Site Reliability Engineering"
+date: "2016-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "少做一步，仍然可信。"
+q: "两个模型都不可用，售后客服还能提供什么有用、可信的服务？"
+intro: "先明确哪些功能可以减少，哪些业务约束必须始终满足。生成服务不可用时，可以展示经过权限、版本与时效校验的原文。无法核实的个性化结论则明确暂停。"
+related: ["failover","rag","slo"]
+source: "https://sre.google/sre-book/handling-overload/"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+模型故障之后，团队给每次异常都返回「请放心，您的申请正在处理」。错误率立刻下降，客服工单却暴涨。用户把这句话理解成申请已经提交，实际订单系统没有任何记录。降级设计需要先回答用户此时可以依赖哪一部分结果。
+
+## 底层原理
+
+把一次请求拆成必需能力与可选能力。对于公开政策，生效版本、可见范围和原文来源是必需能力，模型整理自然语言是可选能力。对于订单退款，确认身份、校验状态和写入回执缺一不可。两类请求不能共用同一个兜底文案。
+
+过载发生时优先减少非关键工作，例如关闭额外的查询改写、二次润色与后台摘要，再考虑只提供权威原文。事先把公开政策快照放到独立存储，带上版本、适用地区与失效时间。若兜底仍依赖同一台故障中的向量库，故障高峰会把流量再次压回原依赖。
+
+## 业务场景
+
+### 退货期与退款进度不能混答
+
+用户问「这周大促的退货期限是多少」，系统可返回适用活动的有效规则和原始链接，同时标记为简版。另一个用户问「我的退款到了吗」，必须查本人订单服务。订单不可用时，明确显示暂时无法查询，不能用历史问答缓存推断当前到账状态。
+
+## 工程实践
+
+用一个判别联合表达可以返回的结果，让调用方显式区分政策原文、业务查询与暂停。
+
+```ts
+type Task = "policy" | "order";
+type Snapshot = { region: string; until: number; url: string };
+function fallback(task: Task, region: string, now: number,
+                  doc: Snapshot | null) {
+  if (task === "order")
+    return { kind: "check-order" } as const;
+  if (!doc || doc.region !== region || now >= doc.until)
+    return { kind: "unavailable" } as const;
+  return { kind: "source", href: doc.url } as const;
+}
+const doc = { region: "CN", until: 60, url: "/policy/v7" };
+console.log([fallback("policy", "CN", 59, doc),
+  fallback("policy", "CN", 60, doc),
+  fallback("order", "CN", 59, doc)]);
+```
+
+<ExampleOutput topic="degradation" />
+
+在时刻 59 可以引用政策，时刻 60 已失效。第三项只指示去查订单，绝不宣称订单已处理。例子假定文档已通过公开可见性和来源校验，生产环境还要验证活动范围和使用者资格。
+
+## 局限与取舍
+
+降级通道也需要做容量规划。若每分钟起初只有 20 人转人工，故障后突然有 2000 人，排队时间会急剧上升。应限制进入人工队列的速率，给出可核实的排队状态。恢复时分档开放生成能力，避免积压流量同时涌回。
+
+## 后续演进
+
+在[服务等级目标](/technology/slo/)中分别追踪完整回答和仍有帮助的简版。结合[链路追踪](/technology/trace-context/)记录触发降级的具体原因，才能区分模型中断、政策过期和系统主动保护。
+
+<details className="review">
+<summary><small>想一想</small><strong>把所有失败都改成 HTTP 200 并附带简版提示，能说明服务恢复了吗？</strong></summary>
+
+不能。传输成功、业务可用与完整服务是三种口径。终端要能识别当前结果类型，监控要能看到简版比例和实际完成率，恢复判定还要结合主链路的探测。
+
+</details>

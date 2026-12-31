@@ -1,0 +1,79 @@
+---
+id: "bulkhead"
+name: "Bulkhead"
+cn: "并发隔离与背压"
+org: "Netflix · Hystrix"
+date: "2012-11"
+kind: "工程实践"
+category: "工程系统"
+headline: "把慢任务隔开。"
+q: "模型响应从半秒涨到十秒，为什么连不调用模型的订单查询也开始超时？"
+intro: "舱壁隔离把有限的连接、执行位置和队列按用途划分。背压则让生产者在下游处理不过来时放慢、暂停或拒绝接收，避免把所有压力堆进内存。"
+related: ["rate-limit","breaker","distserve"]
+source: "https://netflixtechblog.com/introducing-hystrix-for-resilience-engineering-13531c1ab362"
+further: ["Netflix · Hystrix 的线程池与隔离","https://github.com/Netflix/Hystrix/wiki/How-it-Works"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+高峰期，在线客服和批量摘要共用一个连接池。摘要任务占满套接字，查询单号也要排队。Node.js 可以在等待 I/O 时执行其他回调，但未完成的 Promise、流连接、请求体和计时器仍然占用资源。给服务器再加一些异步函数并不会增加下游容量。
+
+## 底层原理
+
+Netflix 在 Hystrix 的实践中将依赖隔离到有限的线程池或信号量中。迁移到 Node.js 可以按模型端点建立并发许可池，再给交互和离线业务分配不同份额。进入前尝试领取，完成或真正取消后归还。将等待队列设为有界，并给每个队列项附截止时间，调度前清理已过期项。
+
+在稳定状态下，平均在途请求数近似等于到达率乘以平均停留时间。若每秒 30 次、平均占用 2 秒，就有约 60 个请求同时占位。这个关系只能作为起点。流式回答的许可要一直持有到流结束或上游取消确认，首个字到达时还不能释放。
+
+## 业务场景
+
+### 为查单保留独立资源
+
+同一服务接入两个模型和一个订单接口。给批量摘要两个位置，在线问答两个位置，订单查询另用独立连接池。离线队列满时暂停拉取消息，在线队列超出等待预算则走简版政策。若最终都依赖同一个没有限额的代理连接池，逻辑分组仍然会互相挤占。
+
+## 工程实践
+
+用一个返回释放函数的许可池模拟同步准入。释放函数只生效一次，防止取消回调和正常结束都归还许可。
+
+```ts
+function pool(capacity: number) {
+  let busy = 0;
+  return () => {
+    if (busy >= capacity) return null;
+    busy++;
+    let returned = false;
+    return () => {
+      if (returned) return;
+      returned = true;
+      busy--;
+    };
+  };
+}
+const batch = pool(1), online = pool(1);
+const release = batch()!;
+const blocked = batch() === null;
+const live = online();
+release(); release();
+console.log({ blocked, online: Boolean(live),
+  again: Boolean(batch()), overbooked: Boolean(batch()) });
+```
+
+<ExampleOutput topic="bulkhead" />
+
+第二个离线任务被挡住，在线请求仍有可用位置。重复释放没有增加容量。真实调用应以 try/finally 管理完整生命周期，若直接返回一个可读流，就要把归还动作绑定到流结束、出错或取消事件。
+
+## 局限与取舍
+
+只用 Promise.race 让调用者先收到超时，并不会终止底层请求。此时释放许可，看起来并发受控，上游却还在执行。应该向支持取消的客户端传递 AbortSignal，分开记录本地等待结束和远端任务实际终止。进程内信号量也不能代替整个集群的上限。
+
+## 后续演进
+
+发现单个依赖持续失败时，[熔断器](/technology/breaker/) 可以减少无意义占位。若瓶颈在模型推理阶段，还可用 [DistServe](/technology/distserve/) 的思路分开处理长输入和逐步输出。
+
+<details className="review">
+<summary><small>想一想</small><strong>把队列从 100 扩到 10000 能消除超时吗？</strong></summary>
+
+短突发可能被吸收，持续超载时只会延长队尾等待。按可用吞吐和允许的排队时间反推队列上限。任务超过截止时间应主动移除，不能让重试和原任务一起占位。
+
+</details>

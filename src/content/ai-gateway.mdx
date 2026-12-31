@@ -1,0 +1,72 @@
+---
+id: "ai-gateway"
+name: "AI Gateway"
+cn: "AI 网关与故障域"
+org: "Cloudflare"
+date: "2023-09"
+kind: "产品发布"
+category: "工程系统"
+headline: "一次提问，几次调用？"
+q: "主模型不可用时，客服还能答什么？哪些请求根本不能交给备用模型？"
+intro: "AI 网关位于业务应用与模型服务之间，集中处理模型选择、调用限额、超时和观测。一次用户提问可以产生多次上游尝试，最后只应向用户交付一个明确结果。"
+related: ["rate-limit","failover","trace-context"]
+source: "https://blog.cloudflare.com/announcing-ai-gateway/"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+大促首日，售后机器人需要解释退换货政策。原型把模型 SDK 直接放在 HTTP 处理函数里。流量上来后，网页重试一次，业务服务重试一次，模型 SDK 也重试一次。最坏情况下同一问题发出八次模型请求。每层都记录一次“最终成功”，账单和用户等待时间却同时上升。
+
+## 底层原理
+
+先划分职责。入口从认证结果得到租户和用户，业务层判断是否需要订单权限、检索哪一版政策、是否允许简版回答。网关接收带有截止时间、允许模型集合和输出契约的请求，管理每次尝试。模型适配器负责供应商协议、取消和流式事件。写入订单的权力留在订单服务。这里以 Cloudflare 发布 AI Gateway 为时间节点，后面的设计是一个独立教学方案。
+
+再划分故障域。控制面保存路由配置、配额和模型能力，数据面按已验证的配置处理每个请求。两个网关实例跨可用区运行，各自持有带版本、失效时间的配置快照。拉取失败时可以在有效期内沿用旧路由。权限撤销与地域约束要求更严格，无法证明仍然允许时停止相应调用。
+
+## 业务场景
+
+### 两个模型共用一条出口
+
+主模型 A 与备用 B 虽然来自不同厂商，却都经过同一个出站代理。代理故障时切换模型依然失败。把调用链画到最后一跳，列出认证、检索、网关、网络出口、推理服务和业务数据库。逐项演练一次依赖不可用的后果，找到哪些后备路径还需要原来的故障组件。
+
+## 工程实践
+
+在发起调用之前，先从已授权的候选中筛掉能力不符、缺少剩余预算和共享故障出口的模型。
+
+```ts
+type Model = {
+  id: string; region: string; exit: string;
+  structured: boolean; neededMs: number;
+};
+const candidates: Model[] = [
+  { id: "A", region: "east", exit: "e1", structured: true, neededMs: 700 },
+  { id: "B", region: "east", exit: "e2", structured: true, neededMs: 600 },
+  { id: "C", region: "west", exit: "e3", structured: true, neededMs: 300 },
+];
+const left = 850, reserve = 150;
+const plan = candidates.filter(m =>
+  m.region === "east" && m.structured &&
+  m.exit !== "e1" && m.neededMs + reserve <= left);
+console.log(plan.map(m => m.id));
+```
+
+<ExampleOutput topic="ai-gateway" />
+
+只有 B 可以尝试。A 仍在失败出口上，C 虽然快却不在允许区域。600 毫秒是教学用的预计时长，实际执行仍要设置硬截止并检查响应内容。
+
+## 局限与取舍
+
+网关本身也可能成为单点。无状态扩容需要处理全局配额、配置版本和容量接管。两个可用区平时各跑 60% 的额定负载，掉一个区后剩余实例要承受 120%。即使健康检查全绿也装不下所有请求。需要预留容量、控制接入或明确保留哪类业务。
+
+## 后续演进
+
+入口用[令牌桶](/technology/rate-limit/)分配流量，用[并发隔离](/technology/bulkhead/)保护关键资源。遇到故障再按[模型切换](/technology/failover/)的条件决定是否允许第二次尝试。
+
+<details className="review">
+<summary><small>想一想</small><strong>只要有两个模型地址，就能承诺高可用吗？</strong></summary>
+
+先问两个地址共享什么。账户额度、区域、出口、凭据服务甚至向量检索都可能同时失效。把每类故障对应的备用路径、剩余容量和最低可交付结果写出来，再做断依赖演练。
+
+</details>

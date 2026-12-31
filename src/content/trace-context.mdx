@@ -1,0 +1,70 @@
+---
+id: "trace-context"
+name: "Trace Context"
+cn: "可观测性与分布式追踪"
+org: "W3C · Trace Context"
+date: "2021-11"
+kind: "技术规范"
+category: "工程系统"
+headline: "沿一次请求找时间。"
+q: "用户等了 1.7 秒，模型监控只显示 500 毫秒。剩下的时间花在哪里？"
+intro: "一条 Trace 表示一次业务请求的完整轨迹。每个 Span 表示一次操作，记录起止时间、父子关系和结果。W3C Trace Context 定义了跨服务传播追踪上下文的通用格式。"
+related: ["ai-gateway","slo","retry-budget"]
+source: "https://www.w3.org/TR/trace-context/"
+further: ["OpenTelemetry · 分布式追踪","https://opentelemetry.io/docs/concepts/signals/traces/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+入口网关认为请求成功，主模型报了超时，备用模型又返回成功。按供应商统计是两次调用，按客服工单统计是一次提问。团队如果没有统一的关联标识，就很容易把同一个慢请求拆成三条互不相干的日志。
+
+## 底层原理
+
+指标回答整体发生了什么，日志记录具体判断，追踪还原一次请求经过哪些步骤。入口创建或受控地延续 Trace，检索、主模型、备用模型和结果校验各有自己的 Span。HTTP 服务之间可以传播 traceparent。由 OpenTelemetry 等工具负责上下文传递与导出，应用额外记录业务结果和策略版本。
+
+要区分四段时间。排队从接收到拿到许可，模型首字从发出模型请求到首个有效 token，用户首字从入口收到请求到客户端得到首段内容，总时长要等流完成。并行阶段不能简单把子 Span 用时相加。分析延迟时先画时间轴，再定位真正阻挡下一步的操作。
+
+## 业务场景
+
+### 一次提问有两个模型尝试
+
+请求进入后排队 100 毫秒，政策检索和用户资料并行读取，分别用 200 和 120 毫秒。主模型等到超时用了 800 毫秒，备用生成 500 毫秒，结果校验 100 毫秒。根请求耗时 1700 毫秒。仅看成功模型的延时会漏掉大部分等待。
+
+## 工程实践
+
+用相对毫秒记录一段按时间排序的模拟轨迹。合并重叠区间，计算被记录步骤覆盖的墙钟时间。
+
+```ts
+const spans = [
+  [0, 100], [100, 300], [100, 220],
+  [300, 1100], [1100, 1600], [1600, 1700],
+];
+let covered = 0, end = 0, sum = 0;
+for (const [from, to] of spans) {
+  sum += to - from;
+  covered += Math.max(0, to - Math.max(from, end));
+  end = Math.max(end, to);
+}
+console.log({ sum, covered, overlap: sum - covered });
+```
+
+<ExampleOutput topic="trace-context" />
+
+各段相加是 1820 毫秒，覆盖的时间是 1700 毫秒。资料读取与政策检索重叠 120 毫秒。覆盖区间只能告诉我们哪些时段有活动，严格的关键路径还需要任务间依赖和等待关系。
+
+## 局限与取舍
+
+把完整提示、订单原文、凭证或个人地址放进追踪系统会扩大数据暴露面。默认只记录阶段、模型别名、用量和错误类别。请求编号属于高基数字段，适合在脱敏日志或 Trace 中定位，不适合作为指标标签。追踪可能被采样，业务成功率要用独立的全量计数器统计。
+
+## 后续演进
+
+从[错误预算告警](/technology/slo/)找到异常时段，再选取慢请求追踪，定位是[重试放大](/technology/retry-budget/)还是[备用切换](/technology/failover/)耗时。修复后要看相同业务类别的请求分布是否改善。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能平均五个实例各自的 P99，作为服务整体的 P99？</strong></summary>
+
+分位数没有这种可加性。实例的请求量和分布不同。应先合并相同边界的直方图桶计数，再估计总体分位数，另保留各实例视角以识别局部热点。
+
+</details>
