@@ -34,14 +34,15 @@ export class RedisBus implements Bus {
   private readonly queue: Queue<Key>;
   private readonly cache: Redis;
   private worker?: Worker<Key>;
-  private readonly host: string;
-  constructor(host: string) {
-    this.host = host;
+  private readonly connection: { host: string; password?: string };
+  constructor(host: string, password?: string) {
+    this.connection = { host, password };
     this.queue = new Queue<Key>("desk-drafts", {
-      connection: { host, maxRetriesPerRequest: 1 },
+      connection: { host, password, maxRetriesPerRequest: 1 },
     });
     this.cache = new Redis({
       host,
+      password,
       maxRetriesPerRequest: 1,
       commandTimeout: 1000,
     });
@@ -50,7 +51,7 @@ export class RedisBus implements Bus {
   }
   start(h: Handler) {
     this.worker = new Worker<Key>("desk-drafts", (job) => h(job.data), {
-      connection: { host: this.host, maxRetriesPerRequest: null },
+      connection: { ...this.connection, maxRetriesPerRequest: null },
       concurrency: 4,
     });
     this.worker.on("error", () => console.warn("worker disconnected"));

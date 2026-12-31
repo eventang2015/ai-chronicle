@@ -1,0 +1,68 @@
+---
+id: "prod-metrics"
+name: "Operational Signals"
+cn: "结构化日志与业务监控"
+org: "Prometheus"
+date: "2016-07"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 08 · 结构化日志与业务监控"
+q: "API 全部返回成功，为什么客户仍在排队？"
+intro: "用请求日志、最老待发年龄和余额定位卡点。"
+related: ["platform-trace","prod-compose","prod-lock"]
+source: "https://prometheus.io/blog/2016/07/18/prometheus-1-0-released/"
+further: ["指标命名与维度","https://prometheus.io/docs/practices/naming/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+坐席报告草稿一直未出，网关显示 HTTP 202 全部成功。202 只说明运行已受理。值班人员需要沿请求、派发、生成和结算找到最后成功的一步。
+
+## 底层原理
+
+### 从请求事件到业务快照
+
+accessLog 给请求分配 UUID，响应头 X-Request-Id 可与日志对照。完成时记录路由模板、门店、状态和耗时，跳过 Authorization、原始 URL、请求正文和草稿。业务事件另存 events，执行日志用 tenant、run 与 attempt 标记。这里 HTTP 请求号没有自动传到 Worker，要用受理回执中的运行号衔接。
+
+GET /v1/metrics 复用主管的汇总查询。待发数、最老待发年龄、冻结点数和六种状态数量都是当前快照，所以使用 gauge。把状态做成有限标签，运行号留在日志。对账 SQL 用一条语句校验 spent 与流水和、held 与未完成运行数，避免跨语句快照错位。
+
+## 业务场景
+
+A 店最老待发超过 60 秒，冻结不变。先看执行事件有没有 started，再看 attempts 和投递次数。若只有 queued，检查转发器和队列连接。若已经 started，检查执行租期和生成耗时。若 review 增长，瓶颈可能已转到人工席位。
+
+## 工程实践
+
+[打开完整实现](/production/#code-monitor) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+在 smoke:secure 输出中确认每个状态都存在，即使值为零。以下把阈值作为值班练习假设。
+
+```ts
+function triage(age:number,held:number,balanced:boolean,auditAge:number){
+ if(auditAge>60)return "check-scheduler";
+ if(!balanced)return "reconcile";
+ if(age>60&&held>0)return "inspect-worker";
+ return "observe";
+}
+console.log([triage(90,12,true,20),triage(0,0,false,10),triage(0,0,true,90)]);
+```
+
+<ExampleOutput topic="prod-metrics" />
+
+最后一项说明空队列不能证明对账正常。auditAge 需要从日志时间计算，当前接口没有直接输出该值。设置持续窗口以过滤瞬时抖动，并单独监测采集失败。
+
+## 局限与取舍
+
+指标接口按门店授权，不能用一个门店的读数代表全平台。本机只提供文本接口和标准输出。长期运行应配专用只读采集身份、Prometheus 抓取与告警规则、日志留存和访问控制。大表聚合要评估索引和预计算。
+
+## 后续演进
+
+下一步读[四服务部署与扩容](/technology/prod-compose/)。在 WSL 里启动独立的四服务练习环境。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么不把每个运行号做成指标标签？</strong></summary>
+
+运行号持续增加会制造大量时间序列。先按有限状态观察趋势，再用日志和事件表查单笔详情。
+
+</details>

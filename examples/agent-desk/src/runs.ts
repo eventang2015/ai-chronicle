@@ -1,3 +1,4 @@
+import { within } from "./db";
 import {
   Inject,
   Injectable,
@@ -59,7 +60,7 @@ export class Store {
 export class Runs {
   constructor(private readonly store: Store) {}
   submit(p: Profile, id: string, ticket: string) {
-    return this.store.db.transaction(async (q) => {
+    return within(this.store.db, p.tenant, async (q) => {
       await this.store.authorize(q, p, "agent");
       const params = [p.tenant, id, ticket, p.actor];
       const created = await q(
@@ -86,7 +87,7 @@ export class Runs {
     });
   }
   view(p: Profile, id: string) {
-    return this.store.db.transaction(async (q) => {
+    return within(this.store.db, p.tenant, async (q) => {
       const r = await this.store.get(q, { tenant: p.tenant, id }, true);
       await this.store.authorize(
         q,
@@ -115,7 +116,7 @@ export class Runs {
     });
   }
   decide(p: Profile, id: string, decision: "approved" | "rejected") {
-    return this.store.db.transaction(async (q) => {
+    return within(this.store.db, p.tenant, async (q) => {
       await this.store.authorize(q, p, "reviewer");
       const r = await this.store.get(q, { tenant: p.tenant, id }, true);
       if (r.state === decision && r.reviewer === p.actor)
@@ -131,7 +132,7 @@ export class Runs {
     });
   }
   overview(p: Profile) {
-    return this.store.db.transaction(async (q) => {
+    return within(this.store.db, p.tenant, async (q) => {
       await this.store.authorize(q, p, "reviewer");
       const [wallet] = await q(
         "SELECT available,held,spent FROM tenants WHERE tenant=$1",

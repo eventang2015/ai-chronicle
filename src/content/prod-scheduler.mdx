@@ -1,0 +1,65 @@
+---
+id: "prod-scheduler"
+name: "BullMQ Job Scheduler"
+cn: "周期调度与可靠投递"
+org: "BullMQ"
+date: "2024-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 06 · 周期调度与可靠投递"
+q: "双 Worker 会不会把每十五秒的对账变成两份？"
+intro: "沿两条不同的任务路径追踪草稿和周期对账。"
+related: ["desk-worker","prod-lock","prod-redis"]
+source: "https://github.com/taskforcesh/bullmq/releases/tag/v5.16.0"
+further: ["Job Schedulers","https://docs.bullmq.io/guide/job-schedulers/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+草稿必须跟随每张已受理的工单。财务只想知道当前账本是否平衡，偶尔晚几秒可以接受。把两类工作塞进同一个定时器，容易把漏掉一次观察和丢失一笔业务混为一谈。
+
+## 底层原理
+
+### 两种工作来源
+
+desk-drafts 的来源是数据库 outbox。转发器每 250 毫秒尝试扫描，按租户用 SKIP LOCKED 领取至多 16 条，提交后再发往 Redis。Worker 按运行代次领用。BullMQ 的 attempts 为 2，只处理作业抛出的异常。模型返回失败时业务层记一次 retry，最多尝试 3 次，重试次数与队列作业数不同。
+
+desk-audit 的来源是 Job Scheduler。每个 Worker 启动时都为 A、B 调用 upsertJobScheduler，同一个队列内使用稳定的 balance-A 和 balance-B 作为调度器标识。相同标识会更新同一安排。每 15 秒是目标间隔，上一份作业开始处理后调度器才创建下一份，队列拥挤时实际间隔可能更长。
+
+## 业务场景
+
+晚高峰将 worker 从一份扩到两份，每个进程的草稿 Worker 并发是 4，所以最多同时处理 8 个草稿回调。每店仍只有一份周期配置。对账任务放入独立队列，但两个队列仍共用 Redis、连接池和进程资源。
+
+## 工程实践
+
+[打开完整实现](/production/#code-schedule) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+对照 maintenance 的 start 和 Relay.tick。下面模拟注册表的覆盖行为，注意调度标识与执行记录之间的区别。
+
+```ts
+const registry=new Map<string,number>();
+for(const worker of ["w1","w2"])for(const tenant of ["A","B"])
+ registry.set("balance-"+tenant,15000);
+console.log([registry.size,...registry.keys()]);
+```
+
+<ExampleOutput topic="prod-scheduler" />
+
+扩容后观察连续几轮 reconcile。两台进程都可能出现在日志里。要核查的是门店与执行时间，不能把一个进程没输出视为停机。
+
+## 局限与取舍
+
+周期快照不保证补齐漏掉的每个时间窗口。若任务变成每日正式结账，需为门店、日期和结算规则版本建立持久唯一键，主动扫描缺失窗口，允许人工补跑。门店下线还要回收旧调度器。
+
+## 后续演进
+
+下一步读[分布式锁与过期写入](/technology/prod-lock/)。区分互斥、租约和数据库里的执行代次。
+
+<details className="review">
+<summary><small>面试追问</small><strong>设置相同调度器 ID 后为什么还需要幂等？</strong></summary>
+
+它约束计划数量。执行超时、进程退出和重新投递仍可能让同一业务重复运行。
+
+</details>

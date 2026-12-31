@@ -1,3 +1,4 @@
+import { within } from "./db";
 import { Inject, Injectable, Module } from "@nestjs/common";
 import {
   FEE,
@@ -23,20 +24,24 @@ export class DraftAgent {
       throw Error("simulated timeout");
     const cacheKey = "desk:v1:manual:" + run.tenant + ":" + run.rev;
     const cached = await this.bus.lookup(cacheKey);
-    const { subject, manual } = await this.store.db.transaction(async (q) => {
-      const [t] = await q<{ subject: string }>(
-        "SELECT subject FROM tickets WHERE tenant=$1 AND id=$2",
-        [run.tenant, run.ticket],
-      );
-      if (!t) throw Error("missing ticket");
-      if (cached) return { subject: t.subject, manual: cached };
-      const [doc] = await q<{ manual: string }>(
-        "SELECT manual FROM releases WHERE tenant=$1 AND rev=$2",
-        [run.tenant, run.rev],
-      );
-      if (!doc) throw Error("missing manual");
-      return { subject: t.subject, manual: doc.manual };
-    });
+    const { subject, manual } = await within(
+      this.store.db,
+      run.tenant,
+      async (q) => {
+        const [t] = await q<{ subject: string }>(
+          "SELECT subject FROM tickets WHERE tenant=$1 AND id=$2",
+          [run.tenant, run.ticket],
+        );
+        if (!t) throw Error("missing ticket");
+        if (cached) return { subject: t.subject, manual: cached };
+        const [doc] = await q<{ manual: string }>(
+          "SELECT manual FROM releases WHERE tenant=$1 AND rev=$2",
+          [run.tenant, run.rev],
+        );
+        if (!doc) throw Error("missing manual");
+        return { subject: t.subject, manual: doc.manual };
+      },
+    );
     if (!cached) await this.bus.remember(cacheKey, manual);
     return subject + " · " + manual;
   }
@@ -71,7 +76,7 @@ export class Processor {
     await this.store.log(q, r, status);
   }
   async claim(k: Key) {
-    return this.store.db.transaction(async (q) => {
+    return within(this.store.db, k.tenant, async (q) => {
       const r = await this.store.get(q, k, true);
       if (r.state !== "queued" && !(r.state === "running" && r.expired))
         return null;
@@ -89,7 +94,7 @@ export class Processor {
     });
   }
   async complete(claim: Run, draft: string | null) {
-    return this.store.db.transaction(async (q) => {
+    return within(this.store.db, claim.tenant, async (q) => {
       const r = await this.store.get(q, claim, true);
       if (r.state !== "running" || r.attempt !== claim.attempt || r.expired)
         return "stale";
@@ -117,14 +122,27 @@ export class Processor {
     try {
       draft = await this.agent.generate(claim);
     } catch {
-      console.warn("draft unavailable", {
-        tenant: k.tenant,
-        id: k.id,
-        attempt: claim.attempt,
-      });
+      console.warn(
+        JSON.stringify({
+          event: "draft unavailable",
+          tenant: k.tenant,
+          id: k.id,
+          attempt: claim.attempt,
+        }),
+      );
     }
     // SQL errors must propagate. A failed commit is not a failed model call.
-    await this.complete(claim, draft);
+    const result = await this.complete(claim, draft);
+    if (this.store.db.scopes)
+      console.log(
+        JSON.stringify({
+          event: "execution",
+          tenant: k.tenant,
+          run: k.id,
+          attempt: claim.attempt,
+          result,
+        }),
+      );
   }
 }
 @Injectable()
@@ -134,14 +152,20 @@ export class Relay {
     @Inject(BUS) private readonly bus: Bus,
   ) {}
   async tick() {
-    const jobs = await this.store.db.transaction((q) =>
-      q<Key>(`WITH picked AS (
+    const db = this.store.db;
+    const jobs: Key[] = [];
+    for (const tenant of db.scopes ?? [""]) {
+      jobs.push(
+        ...(await within(db, tenant, (q) =>
+          q<Key>(`WITH picked AS (
      SELECT o.tenant,o.id FROM outbox o JOIN runs r USING(tenant,id)
      WHERE o.next_at<=now() AND (r.state='queued' OR r.lease_until<=now())
      ORDER BY o.next_at,o.tenant,o.id LIMIT 16 FOR UPDATE OF o SKIP LOCKED
     ) UPDATE outbox o SET next_at=now()+interval '10 seconds',deliveries=deliveries+1
      FROM picked p WHERE o.tenant=p.tenant AND o.id=p.id RETURNING o.tenant,o.id`),
-    );
+        )),
+      );
+    }
     for (const k of jobs) await this.bus.publish(k);
     return jobs.length;
   }

@@ -1,0 +1,65 @@
+---
+id: "prod-compose"
+name: "Compose Deployment"
+cn: "四服务部署与扩容"
+org: "Docker"
+date: "2022-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 09 · 四服务部署与扩容"
+q: "让 API 先启动，如何在队列恢复后继续处理？"
+intro: "在 WSL 里启动独立的四服务练习环境。"
+related: ["desk-deploy","prod-drill","prod-metrics"]
+source: "https://www.docker.com/blog/announcing-compose-v2-general-availability/"
+further: ["启动顺序与健康依赖","https://docs.docker.com/compose/how-tos/startup-order/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+开发机上能跑 npm start，并不意味着换到独立数据库与两份 Worker 后仍能启动。镜像、角色、持久化卷和启动条件决定服务在什么时间具备处理请求的能力。
+
+## 底层原理
+
+### 一份应用镜像，两种入口职责
+
+Dockerfile 在构建阶段按锁文件安装依赖、编译 TypeScript、移除开发包。运行层使用 node 用户。compose.secure.yaml 让 API 和 Worker 共用 secure.js，API 只暴露回环 3131，Worker 连接内部 Redis。API 依赖数据库健康，Worker 还依赖 Redis 健康。API 可以在派发暂停时保存少量待办，额度约束会限制继续受理。
+
+空卷初始化依次执行 schema.sql 与 isolate.sql。管理员口令留给数据库容器。应用使用 desk_app 的单独口令，签发私钥不在构建上下文中。数据库已有数据时初始化脚本不会重跑。丢失本地配置后重新生成一个口令不会更新数据库里的登录角色。
+
+## 业务场景
+
+WSL 中的 Docker 引擎需要读取 Linux 路径。Windows 目录在 WSL 下通过 /mnt/e 挂载。从工程目录调用 Compose，挂载 SQL 时使用相对路径，避免把盘符当成容器路径。先检查配置，再构建一次 API 镜像，扩容时复用同一镜像。
+
+## 工程实践
+
+[打开完整实现](/production/#code-compose) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+在工作台复制启动命令。对照数据库健康、Redis 健康、身份配置三项，预测哪些进程能进入可用状态。
+
+```ts
+function ready(db:boolean,redis:boolean,config:boolean){
+ return {api:db&&config,worker:db&&redis&&config};
+}
+console.log([ready(true,false,true),ready(true,true,true),ready(true,true,false)]);
+```
+
+<ExampleOutput topic="prod-compose" />
+
+/live 观察 HTTP 进程能否回应，/ready 尝试访问数据库。启动时另有角色和 RLS 自检。Worker 没有 HTTP 端口，应结合 ready 日志、周期核账和实际工单检查。
+
+## 局限与取舍
+
+Compose 的依赖健康条件只帮助控制启动。进程运行后仍要处理掉线、超时和重连。单宿主机的卷无法替代异地备份。练习的环境变量可能被 Docker 管理者查看，正式交付要使用受管密钥、传输加密与独立迁移流程。
+
+## 后续演进
+
+下一步读[双租户联调与恢复验收](/technology/prod-drill/)。用同号工单、停机恢复和数据库断言验收版本。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么更新 SQL 后重建镜像没有改表？</strong></summary>
+
+初始化 SQL 在数据库空数据目录创建时执行。已有卷应通过可审查、可回退的增量迁移升级，不能用删卷代替。
+
+</details>

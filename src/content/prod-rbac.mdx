@@ -1,0 +1,66 @@
+---
+id: "prod-rbac"
+name: "Live RBAC"
+cn: "角色、资源与撤权"
+org: "NIST"
+date: "1992-10"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 02 · 角色、资源与撤权"
+q: "主管被调离后，未过期的令牌还能审批吗？"
+intro: "结合角色、门店和工单归属决定谁能操作。"
+related: ["desk-review","prod-rls","prod-jwt"]
+source: "https://csrc.nist.gov/pubs/conference/1992/10/13/rolebased-access-controls/final"
+further: ["NestJS 授权机制","https://github.com/nestjs/docs.nestjs.com/blob/master/content/security/authorization.md"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+早上 ann 是 A 店主管，下午转岗。若服务把角色直接保存在五分钟有效的令牌里，转岗与凭证到期之间会留下旧权限。工单又有第二个约束，坐席只能查询自己的运行。
+
+## 底层原理
+
+### 从动作到具体对象
+
+RBAC 将角色映射成允许的动作。Allow 装饰器把动作写进路由元数据，守卫用 Reflector 读取。agent 能提交和读取，reviewer 能读取、审核和查看汇总。缺少动作声明时拒绝访问。只接受数据库中 enabled 的当前成员，身份声明里的角色不参加决策。
+
+动作通过后，Runs.view 还要检查资源归属。读取别人的运行需要本店审核资格。Runs.decide 在事务里重新校验成员，再锁定目标运行，只有 review 状态才能首次决策，提交者不能自审。同一审核者重复同一决定可以重放，改判返回 409。
+
+## 业务场景
+
+请求过守卫后，管理员与审核事务并发。成员查询的 FOR SHARE 与修改该成员的写锁冲突。如果撤权先提交，业务事务读不到有效成员。如果审核先锁住成员，撤权等待本次事务结束。这样可以解释一个已在处理的审批为何仍然完成。
+
+## 工程实践
+
+[打开完整实现](/production/#code-runs) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+先定位 Allow，再读 Store.enabled 和 decide。以下函数把“允许进读取接口”和“允许看到这张单”合成一次判定。
+
+```ts
+function canRead(role:"agent"|"reviewer",enabled:boolean,sameStore:boolean,own:boolean){
+ return enabled && sameStore && (role==="reviewer"||own);
+}
+console.log([canRead("agent",true,true,false),canRead("reviewer",true,true,false),
+ canRead("reviewer",false,true,false),canRead("reviewer",true,false,true)]);
+```
+
+<ExampleOutput topic="prod-rbac" />
+
+用同一个未过期 JWT 先读汇总，再在独立测试库禁用成员，下一次请求应从 200 变成 403。跨店查询在目标店找不到本地记录时是 404。
+
+## 局限与取舍
+
+每次请求多一次成员查询。若缓存权限，要明确允许多久的撤权延迟，决定是否按成员版本主动失效。对审批、结算和导出仍应在写入边界复核。现有单角色成员表需要扩展才能支持多角色。
+
+## 后续演进
+
+下一步读[多租户行级安全](/technology/prod-rls/)。验证应用账号只能读写当前门店的数据。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么守卫后还要查成员？</strong></summary>
+
+守卫决定是否进入接口。事务中的复核将授权与一次具体写入绑定，缩短检查和使用之间的时间差。
+
+</details>

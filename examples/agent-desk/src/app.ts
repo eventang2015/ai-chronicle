@@ -6,6 +6,7 @@ import {
   type INestApplicationContext,
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { AUTH, type AccessTokens } from "./access";
 import { DB, embedded, postgres, type Database } from "./db";
 import { BUS, LocalBus, RedisBus, type Bus } from "./transport";
 import { Processor, Relay, ExecutionModule } from "./execution";
@@ -14,23 +15,37 @@ import { HttpModule, validation } from "./api";
 @Global()
 @Module({})
 class Resources {
-  static provide(db: Database, bus: Bus): DynamicModule {
+  static provide(
+    db: Database,
+    bus: Bus,
+    tokens: AccessTokens | null = null,
+  ): DynamicModule {
     return {
       module: Resources,
       providers: [
+        { provide: AUTH, useValue: tokens },
         { provide: DB, useValue: db },
         { provide: BUS, useValue: bus },
       ],
-      exports: [DB, BUS],
+      exports: [DB, BUS, AUTH],
     };
   }
 }
 @Module({})
 export class DeskModule {
-  static register(db: Database, bus: Bus): DynamicModule {
+  static register(
+    db: Database,
+    bus: Bus,
+    tokens: AccessTokens | null = null,
+  ): DynamicModule {
+    if (db.scopes && !tokens) throw Error("JWT verifier required");
     return {
       module: DeskModule,
-      imports: [Resources.provide(db, bus), ExecutionModule, HttpModule],
+      imports: [
+        Resources.provide(db, bus, tokens),
+        ExecutionModule,
+        HttpModule,
+      ],
     };
   }
 }
@@ -44,7 +59,9 @@ export function pump(app: INestApplicationContext, bus: Bus) {
       pending = relay
         .tick()
         .then(() => {})
-        .catch(() => console.warn("relay unavailable"))
+        .catch(() =>
+          console.warn(JSON.stringify({ event: "relay_unavailable" })),
+        )
         .finally(() => {
           pending = null;
         });

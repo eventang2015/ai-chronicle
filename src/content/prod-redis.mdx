@@ -1,0 +1,63 @@
+---
+id: "prod-redis"
+name: "Redis Operations"
+cn: "缓存与队列的资源边界"
+org: "Redis"
+date: "2022-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 05 · 缓存与队列的资源边界"
+q: "缓存能丢，为什么同一台 Redis 却禁止淘汰？"
+intro: "把手册缓存、队列数据和持久化故障分开处理。"
+related: ["desk-queue","prod-scheduler","prod-pg"]
+source: "https://redis.io/blog/redis-7-generally-available/"
+further: ["BullMQ 生产配置","https://docs.bullmq.io/guide/going-to-production"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+同一份售后手册一分钟内可能被数百张工单反复读取。缓存能减少回源。此时 Redis 还保存 BullMQ 的队列结构，若把两种数据都按普通缓存淘汰，可能在负载最高的时候失去任务状态。
+
+## 底层原理
+
+### 相同的 Redis，不同的故障语义
+
+RedisBus 把手册按门店和发布版本分键，设置 60 秒 TTL。运行受理时固定 rev，所以发布第 8 版不会改变第 7 版工单的输入。读取失败按未命中处理，由 PostgreSQL 提供该版本。写缓存失败也不撤销已完成的业务读取。
+
+BullMQ 则依赖一组关联键。练习环境启用 AOF 持久化与 noeviction，避免为腾出内存主动淘汰队列数据。达到有效内存上限时，新增写入可能报错。发件箱仍在 PostgreSQL，下轮可重新发布。生产者限制单请求重试，消费者保持可重连的阻塞连接。
+
+## 业务场景
+
+Redis 短时断连。已领取任务可以回源拿手册，尚未发布的任务保留冻结，API 仍能受理。恢复后要观察最老待发年龄下降，并核对每张工单的唯一账单。若 Redis 和数据库同时承压，回源会扩大故障。
+
+## 工程实践
+
+[打开完整实现](/production/#code-transport) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+对照 transport.ts 与 DraftAgent.generate。下例估算每秒 200 次手册读取在不同命中率下带给数据库的额外查询。
+
+```ts
+const key=(tenant:string,rev:number)=>["desk","v1","manual",tenant,rev].join(":");
+console.log([key("A",7),key("B",7),key("A",8),...[0.95,0].map(hit=>Math.round(200*(1-hit)))]);
+```
+
+<ExampleOutput topic="prod-redis" />
+
+命中率从 95% 落到零会让手册查询从每秒 10 次变成 200 次。它还没有算工单查询、账本写入和扫描。
+
+## 局限与取舍
+
+本机共享实例便于复现，未设置显式内存硬上限。正式环境要分开缓存与队列容量，估算峰值、碎片和持久化额外开销，再设置告警与限额。AOF 的落盘策略也存在丢失窗口。
+
+## 后续演进
+
+下一步读[周期调度与可靠投递](/technology/prod-scheduler/)。沿两条不同的任务路径追踪草稿和周期对账。
+
+<details className="review">
+<summary><small>面试追问</small><strong>只靠延长 TTL 能解决版本串读吗？</strong></summary>
+
+不能。门店和版本决定内容身份，TTL 只决定缓存驻留时间。命中错误内容往往比未命中更难发现。
+
+</details>

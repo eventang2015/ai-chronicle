@@ -1,0 +1,69 @@
+name: chronicle-desk31
+x-app: &app
+  build: .
+  image: chronicle-desk31:local
+  command: ["node","dist/secure.js"]
+  depends_on:
+    db:
+      condition: service_healthy
+  stop_grace_period: 45s
+  init: true
+  restart: on-failure:3
+  cap_drop: [ALL]
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: desk
+      POSTGRES_PASSWORD: ${DESK_ADMIN:?run setup}
+      DESK_APP: ${DESK_APP:?run setup}
+    volumes:
+      - pg31:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/001.sql:ro
+      - ./isolate.sql:/docker-entrypoint-initdb.d/002.sql:ro
+    healthcheck:
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","postgres","-d","desk"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDISCLI_AUTH: ${DESK_REDIS:?run setup}
+    command: ["sh","-ec","exec redis-server --appendonly yes --maxmemory-policy noeviction --requirepass \"$$REDISCLI_AUTH\""]
+    volumes:
+      - cache31:/data
+    healthcheck:
+      test: ["CMD-SHELL","redis-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  api:
+    <<: *app
+    environment:
+      DESK_MODE: api
+      DESK_APP: ${DESK_APP:?run setup}
+      DESK_PUBLIC: ${DESK_PUBLIC:?run setup}
+    ports: ["127.0.0.1:3131:3030"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3030/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  worker:
+    <<: *app
+    environment:
+      DESK_MODE: worker
+      DESK_APP: ${DESK_APP:?run setup}
+      DESK_PUBLIC: ${DESK_PUBLIC:?run setup}
+      DESK_REDIS: ${DESK_REDIS:?run setup}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+volumes:
+  pg31:
+  cache31:

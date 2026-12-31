@@ -1,0 +1,64 @@
+---
+id: "prod-lock"
+name: "Redis Lease"
+cn: "分布式锁与过期写入"
+org: "Redis"
+date: "2022-04"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 07 · 分布式锁与过期写入"
+q: "旧执行者在租约过期后才返回，谁有权提交？"
+intro: "区分互斥、租约和数据库里的执行代次。"
+related: ["task-lease","prod-metrics","prod-scheduler"]
+source: "https://redis.io/blog/redis-7-generally-available/"
+further: ["Redis 分布式锁","https://redis.io/docs/latest/manual/patterns/distributed-locks/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+两个对账任务几乎同时启动时，重复扫描账本浪费资源。更严重的情况是第一个进程停顿，租约到期，第二个进程已经接手，第一个却恢复并尝试释放锁或写入结果。
+
+## 底层原理
+
+### 同一个键，两次不同的所有权
+
+leased 生成随机 owner，使用 SET key owner PX 8000 NX 把占用和过期绑定成一次 Redis 操作。其他持有者看到键存在就跳过本轮只读对账。释放时在 Lua 中比较当前 owner，只有相等才删除。若客户端先 GET 再 DEL，两个请求之间锁可能已换人。
+
+所有者标识解决释放问题，却不能让旧进程停止。生成结果写回时，数据库先锁定运行行，比较 running、attempt 与 lease_until。旧代次或过期结果会返回 stale，账单由同一事务中的唯一键再约束一次。这里执行代次承担了针对单次运行的栅栏作用。
+
+## 业务场景
+
+0 秒 W1 获得 8 秒对账锁，9 秒 W2 获得同一键，10 秒 W1 苏醒。它可能多输出一次只读结果，但不会释放 W2 的锁。若任务改为扣费，仍需在持久层判断哪次结果可以生效。
+
+## 工程实践
+
+[打开完整实现](/production/#code-schedule) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+阅读 schedule.ts 中的 finally 和 execution.ts 中的 complete。把两个动作放到同一条时间线上。
+
+```ts
+function release(current:string,owner:string){return current===owner?null:current}
+function commit(active:number,attempt:number,valid:boolean){return active===attempt&&valid}
+console.log([release("W2","W1"),release("W2","W2"),commit(2,1,true),commit(2,2,false),commit(2,2,true)]);
+```
+
+<ExampleOutput topic="prod-lock" />
+
+将 8 秒改短会增加重复执行窗口，改长则增加崩溃后的等待。看执行耗时分布与允许的恢复时间，再决定租期和是否需要带所有权检查的续租。
+
+## 局限与取舍
+
+单 Redis 节点故障或异步复制切换可能失去锁记录。这里选择的保护对象是可重复的只读核对。外部扣款等副作用必须把稳定操作号交给接收方，并为结果未知保留查证流程。
+
+## 后续演进
+
+下一步读[结构化日志与业务监控](/technology/prod-metrics/)。用请求日志、最老待发年龄和余额定位卡点。
+
+<details className="review">
+<summary><small>面试追问</small><strong>Lua 原子释放可以保证任务只执行一次吗？</strong></summary>
+
+不能。它只保证释放时的比较和删除不可被插入。旧进程生成的结果是否生效由接收写入的一方决定。
+
+</details>

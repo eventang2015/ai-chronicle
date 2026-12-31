@@ -1,0 +1,68 @@
+---
+id: "prod-drill"
+name: "Release Acceptance"
+cn: "双租户联调与恢复验收"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 10 · 双租户联调与恢复验收"
+q: "如何证明并发重放只扣一次，且没有串店？"
+intro: "用同号工单、停机恢复和数据库断言验收版本。"
+related: ["desk-ops","prod-jwt","prod-compose"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["事务隔离与并发","https://www.postgresql.org/docs/16/transaction-iso.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+灰度前最后一道题是让两家店用同一编号同时提交两种工单。A 店又因为浏览器重试多发了一份。单看返回码，三次请求都应该成功。最终必须证明只有两笔运行、两份正确草稿与两条费用流水。
+
+## 底层原理
+
+### 先固定输入和不变量
+
+smoke:secure 在宿主机签发短期凭证，先确认旧的演示身份选择器不再生效，坐席也读不到指标。然后用 Promise.all 提交 A 店 T2 两次、B 店 T1 一次，编号都是 accept31。联合主键决定同店的相同请求可重放，跨店编号仍相互独立。
+
+A 店第一次生成模拟超时，第二次成功，主管批准。B 店一次成功并停在 review。脚本核对返回文本、次数、点数与 A 店完整事件序列。重复执行同一个脚本应复用相同编号。账本唯一性与余额再用独立 SQL 核对，避免只看接口投影。
+
+## 业务场景
+
+第一次运行前暂停 Worker，在另一个终端启动验收。等 queued 出现后确认每店冻结 12 点，在脚本的轮询窗口内恢复。若超时，恢复后用相同编号重跑。已完成的环境应使用新的隔离练习项目做首次停机演练。
+
+## 工程实践
+
+[打开完整实现](/production/#code-verify) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+对照 verify.ts。把验收规则写成能识别重复和跨店遗漏的断言。
+
+```ts
+type Fee=[string,string,number];
+function valid(rows:Fee[]){
+ const expected=new Set(["A/accept31","B/accept31"]);
+ return rows.every(([t,id,fee])=>fee===8&&expected.delete(t+"/"+id))&&expected.size===0;
+}
+const a:Fee=["A","accept31",8],b:Fee=["B","accept31",8];
+console.log([valid([a,b]),valid([a,a]),valid([a]),valid([b,a,a])]);
+```
+
+<ExampleOutput topic="prod-drill" />
+
+两个 A 店流水合计也可能是 16 点。只核总额会漏掉 B 店缺失。实际核账还要检查未冻结、无遗留待发和审批终态。
+
+## 局限与取舍
+
+这个验收覆盖单机双进程与模拟草稿，不能推出跨区域一致性或吞吐上限。真实模型有长尾和取消窗口，替换时要复核租约时间、输出质量、隐私与外部副作用。
+
+## 后续演进
+
+进入[高并发成本与质量门槛](/technology/perf-gate/)，为扩容与发布增加量化条件。
+
+<details className="review">
+<summary><small>面试追问</small><strong>回退镜像时为什么保留发件箱？</strong></summary>
+
+发件箱是已受理却尚未结算的承诺。先确认旧版本兼容现有表与消息格式，再恢复消费，最后核对同一组业务编号。
+
+</details>

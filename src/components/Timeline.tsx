@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/project/">
-        <span className="eyebrow">V3.0　/　AGENT DESK</span>
-        <strong>从一张工单开始，搭建企业 Agent 平台</strong>
+      <a className="agent-promo" href="/production/">
+        <span className="eyebrow">V3.1　/　AGENT DESK</span>
+        <strong>两家门店，同一个工单号，如何隔离？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

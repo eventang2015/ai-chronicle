@@ -1,17 +1,22 @@
 openapi: 3.1.1
 info:
   title: Agent Desk local exercise
-  version: 3.0.0
-  description: Local role selector only. Do not expose this demo API publicly.
+  version: 3.1.0
+  description: Use the demo selector only on 3030 and JWT only on 3131. Both are local exercises.
 servers:
   - url: http://127.0.0.1:3030
+  - url: http://127.0.0.1:3131
+security:
+  - Demo: []
+  - AccessToken: []
 components:
-  parameters:
-    User:
+  securitySchemes:
+    AccessToken: { type: http, scheme: bearer, bearerFormat: JWT }
+    Demo:
+      type: apiKey
       name: X-Demo-User
       in: header
-      required: true
-      schema: { type: string, enum: [alice, ann, bob, ben] }
+  parameters:
     Id:
       name: id
       in: path
@@ -49,7 +54,6 @@ paths:
     post:
       summary: Submit or replay a request as alice or bob
       parameters:
-        - $ref: '#/components/parameters/User'
         - name: Idempotency-Key
           in: header
           required: true
@@ -79,7 +83,6 @@ paths:
     get:
       summary: Load the current state and audit events
       parameters:
-        - $ref: '#/components/parameters/User'
         - $ref: '#/components/parameters/Id'
       responses:
         "200":
@@ -95,7 +98,6 @@ paths:
     post:
       summary: Record an approval or rejection as ann or ben
       parameters:
-        - $ref: '#/components/parameters/User'
         - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
@@ -126,8 +128,6 @@ paths:
   /v1/overview:
     get:
       summary: Read a tenant summary as reviewer
-      parameters:
-        - $ref: '#/components/parameters/User'
       responses:
         "200":
           description: Wallet, run counts and pending delivery summary
@@ -144,10 +144,23 @@ paths:
         "403": { description: Reviewer only }
   /live:
     get:
+      security: []
       responses:
         "200": { description: HTTP process responds }
   /ready:
     get:
+      security: []
       responses:
         "200": { description: Database schema reachable }
         "500": { description: Database query failed }
+  /v1/metrics:
+    get:
+      summary: Current tenant metrics for reviewers
+      responses:
+        "200":
+          description: Prometheus text exposition
+          content:
+            text/plain:
+              schema: { type: string }
+        "401": { description: Identity required }
+        "403": { description: Reviewer only }

@@ -1,0 +1,149 @@
+---
+import Layout from "../components/Layout.astro";
+import { ProductionLab } from "../components/ProductionLab";
+import "../styles/project.css";
+import "../styles/production.css";
+import { Code } from "astro:components";
+const source = import.meta.glob<string>(
+  "../../examples/agent-desk/{src/*.ts,isolate.sql,compose.secure.yaml}",
+  { query: "?raw", import: "default", eager: true },
+);
+const repo =
+  "https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/";
+const listing = [
+  ["src/fixture.ts", "离线签发环境"],
+  ["src/access.ts", "验签与角色守卫"],
+  ["src/api.ts", "控制器与权限声明"],
+  ["isolate.sql", "受限角色和八张表的行级策略"],
+  ["src/db.ts", "事务与租户上下文"],
+  ["src/runs.ts", "受理、资源授权与审批"],
+  ["src/transport.ts", "BullMQ 与缓存连接"],
+  ["src/execution.ts", "租约领取和结果复核"],
+  ["src/schedule.ts", "分布式锁与周期对账"],
+  ["src/monitor.ts", "请求日志与指标"],
+  ["src/app.ts", "NestJS 装配与扫描"],
+  ["src/secure.ts", "启动自检和退出"],
+  ["src/access.test.ts", "授权与对账测试"],
+  ["src/verify.ts", "双租户并发验收"],
+  ["compose.secure.yaml", "容器编排与健康检查"],
+].map(([name, label]) => {
+  const body = source["../../examples/agent-desk/" + name];
+  if (!body) throw Error("Missing source " + name);
+  return {
+    name,
+    label,
+    body,
+    key: name.endsWith(".test.ts")
+      ? "access-test"
+      : name.replace("src/", "").split(".")[0],
+    lang: name === "Dockerfile" ? "docker" : name.split(".").at(-1)!,
+  };
+});
+const setup = "cd examples/agent-desk\nnpm ci\nnpm test\nnpm run setup:secure",
+  start =
+    '$dc = @("compose","--env-file",".env.desk31","-f","compose.secure.yaml")\nwsl -d Ubuntu-24.04 -- docker @dc config --quiet\nwsl -d Ubuntu-24.04 -- docker @dc build api\nwsl -d Ubuntu-24.04 -- docker @dc up -d --no-build --wait --scale worker=2\nnpm run smoke:secure\nwsl -d Ubuntu-24.04 -- docker @dc logs --tail=12 worker';
+---
+
+<Layout
+  title="Agent Desk · 生产化改造"
+  desc="用两家门店的同号工单验证 JWT、RBAC、PostgreSQL 行级安全、Redis 租约与双 Worker 调度。"
+  page="lab"
+>
+  <section class="wrap inner ad">
+    <div class="eyebrow">AGENT DESK　/　PRODUCTION LAB</div>
+    <h1>两家门店，同一个工单号</h1>
+    <p>
+      A 店与 B 店都提交了
+      accept31。两份草稿正在等主管审核。切换身份与操作，看看哪一步决定了请求能否继续，以及最终能读到哪张工单。
+    </p>
+    <nav class="ad-links" aria-label="生产化导航">
+      <a href="/paths/#desk-live">14 步学习路线 ↗</a>
+      <a href="#start">启动服务 ↓</a>
+      <a href="#accept">双店验收 ↓</a>
+      <a href="#source">完整源码 ↓</a>
+      <a href="/project/">回到项目基础 ↗</a>
+    </nav>
+    <ProductionLab client:load />
+    <p class="ad-note">
+      每次选择都从两店均待审核的快照开始。图中按逻辑层解释结果，成员查询本身也受行级策略约束。网页不发令牌，不连接真实服务。
+    </p>
+    <article>
+      <h2 id="start">从本地练习切换到独立服务</h2>
+      <p>
+        使用 Node.js 26 与 WSL Ubuntu-24.04 中的 Docker
+        Compose。在仓库根目录打开 PowerShell。只在首次初始化时运行
+        setup:secure，它会保存本机专用的配置和签发私钥。请勿分享或提交这两个文件。
+      </p>
+      <Code lang="powershell" code={setup} />
+      <p>
+        继续在同一窗口执行。API 只监听宿主机回环地址的 3131 端口，两个 Worker
+        争取处理同一个发件箱。启动前先确认 Docker 引擎已运行。
+      </p>
+      <Code lang="powershell" code={start} />
+      <h2 id="accept">验收时查四份证据</h2>
+      <div class="ad-table">
+        <b>认证与权限</b>
+        <span>
+          只有演示头返回 401，坐席访问本店监控返回 403，主管访问返回 200。
+        </span>
+        <b>同号工单</b>
+        <span>
+          A 店 T2 模拟一次超时，重试后批准。B 店 T1 一次完成，保持待审。A
+          店的并发重放复用同一笔运行。
+        </span>
+        <b>费用与余额</b>
+        <span>
+          初始各 120 点。每店均有一条 8 点的流水，可用 112，冻结 0。A
+          店的审批不重复扣费。
+        </span>
+        <b>周期对账</b>
+        <span>
+          查看两店的 reconcile 日志与 balanced
+          值。再确认最老待发年龄和冻结点数归零。
+        </span>
+      </div>
+      <p>
+        停止本次服务并保留数据卷。再次启动时复用原配置。按
+        <a href={repo + "PRODUCTION.md"}>部署验收手册 ↗</a>
+        练习暂停消费、恢复和独立 SQL 核验。
+      </p>
+      <Code lang="powershell" code="wsl -d Ubuntu-24.04 -- docker @dc down" />
+      <p>
+        这是生产化教学环境。离线签发只服务于练习，生成器使用固定样本，审核不会对外发送。正式接入前仍需企业身份提供方、传输加密、受管密钥、容量保护和备份恢复演练。
+      </p>
+      <h2 id="source">对照真实工程读源码</h2>
+      <p>
+        以下文件从同一份 NestJS 项目构建。基础表、镜像与依赖见
+        <a href="/project/#source">基础工程</a>。接口见
+        <a href={repo + "openapi.yaml"}>OpenAPI 契约 ↗</a>。
+      </p>
+      {listing.map(({ name, key, label, body, lang }) => (
+        <details id={"code-" + key}>
+          <summary>
+            {name} · {label}
+          </summary>
+          <a href={repo + name}>在 GitHub 打开 ↗</a>
+          <Code lang={lang} code={body} />
+        </details>
+      ))}
+    </article>
+  </section>
+</Layout>
+<script>
+  function revealProductionSource() {
+    const key = location.hash.slice(1);
+    const target = document.getElementById(key);
+    if (target instanceof HTMLDetailsElement && key.startsWith("code-")) {
+      target.open = true;
+      target.scrollIntoView({ block: "start" });
+    }
+  }
+  window.addEventListener("hashchange", revealProductionSource);
+  document.addEventListener("click", (event) => {
+    const link =
+      event.target instanceof Element ? event.target.closest("a") : null;
+    if (link?.hash === location.hash && link.hash.startsWith("#code-"))
+      revealProductionSource();
+  });
+  revealProductionSource();
+</script>

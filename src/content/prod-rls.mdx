@@ -1,0 +1,64 @@
+---
+id: "prod-rls"
+name: "Row Level Security"
+cn: "多租户行级安全"
+org: "PostgreSQL"
+date: "2016-01"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 03 · 多租户行级安全"
+q: "两家店都有 T1，漏掉筛选条件时谁来隔离？"
+intro: "验证应用账号只能读写当前门店的数据。"
+related: ["desk-schema","prod-pg","prod-rbac"]
+source: "https://www.postgresql.org/docs/release/9.5.0/"
+further: ["行安全策略","https://www.postgresql.org/docs/16/ddl-rowsecurity.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+A 店 T1 是破损退换，B 店 T1 是保修咨询。两个请求的 URL 可以一模一样。即使控制器传入了正确租户，也需要让后续新加的统计 SQL 默认看不到另一店。
+
+## 底层原理
+
+### 行级安全如何参与 SQL
+
+表的联合主键和外键以 tenant 开头，约束引用关系。PostgreSQL 的行级安全 RLS 再对应用角色可见的行施加策略。USING 过滤既有行，WITH CHECK 约束插入或修改后的行。两者缺一，读取和写入就可能使用不同的边界。
+
+isolate.sql 在八张表上启用 RLS。desk_app 既不是表所有者，也没有 BYPASSRLS。策略读取事务变量 desk.tenant，没有上下文时与 A、B 都不相等。secure.ts 在启动时验证八张表的行安全对当前角色生效，并用没有租户过滤的查询验证每次只看见一家门店。
+
+## 业务场景
+
+一次值班排查需要查所有待发记录。Worker 从固定名单逐店开启短事务，依次给 A、B 派发，避免给后台进程全库特权。用户传来的参数不能决定扫描哪些租户。手册缓存和队列消息也保留 tenant，行策略只覆盖数据库。
+
+## 工程实践
+
+[打开完整实现](/production/#code-isolate) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+在练习库按手册切到 desk_app，用同一条查询分别观察没有上下文、A 店和 B 店。下例模拟可见集。
+
+```ts
+const tickets=[["A","T1"],["A","T2"],["A","T3"],["B","T1"]];
+const visible=(tenant?:string)=>tickets.filter(([store])=>store===tenant).map(([,id])=>id);
+console.log([visible(),visible("A"),visible("B")]);
+```
+
+<ExampleOutput topic="prod-rls" />
+
+用管理员身份查询会看到所有记录。做隔离验收时必须确认 current_user 和 row_security_active，再测试跨店写入失败与回滚。
+
+## 局限与取舍
+
+应用角色能设置事务变量。该方案依赖可信的应用身份绑定，主要防止查询遗漏租户条件。若要求抵御整个应用账号失陷，需评估分库、独立角色与独立凭证。新增表也要同步纳入策略和启动检查。
+
+## 后续演进
+
+下一步读[连接池与事务上下文](/technology/prod-pg/)。在真实连接池里传递租户，计算双 Worker 的连接预算。
+
+<details className="review">
+<summary><small>面试追问</small><strong>有了 RLS 为什么还保留 WHERE tenant？</strong></summary>
+
+显式条件表达业务范围，支持组合索引，也让代码评审看得出操作对象。策略承担第二层约束。
+
+</details>

@@ -1,0 +1,66 @@
+---
+id: "prod-pg"
+name: "PostgreSQL Pool"
+cn: "连接池与事务上下文"
+org: "PostgreSQL"
+date: "2023-09"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 04 · 连接池与事务上下文"
+q: "为什么归还连接前要结束事务？"
+intro: "在真实连接池里传递租户，计算双 Worker 的连接预算。"
+related: ["desk-submit","prod-redis","prod-rls"]
+source: "https://www.postgresql.org/about/news/postgresql-16-released-2715/"
+further: ["node-postgres 事务","https://node-postgres.com/features/transactions"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+轻量版把 SQL 交给进程内数据库。换成 PostgreSQL 后，一个请求可以先后向池借两次连接，而同一个连接也会依次服务多家门店。把门店挂到长期连接上会破坏隔离。
+
+## 底层原理
+
+### 同一个事务需要同一条连接
+
+postgres 适配器从 Pool 借出 client，执行 BEGIN，将只持有该 client 的查询函数交给业务回调。within 在第一条业务语句前调用 set_config，第三个参数 true 把设置限制在本次事务内。所有读写必须使用传进来的 q。全局 pool.query 可能借到别的物理连接。
+
+工作成功后 COMMIT。失败时尝试 ROLLBACK，若回滚也失败，release(true) 丢弃这条状态未知的连接。提交响应丢失时不能据异常断言事务已撤销，客户端应保留原门店与运行编号，重新查结果。
+
+## 业务场景
+
+连接池上限是每进程 4 条。一个 API 和两个 Worker 最多有 12 条应用连接。若三者在发布期间同时保留新旧两批，最坏是 24 条。还要为监控、迁移和管理员预留余量。连接等待与 SQL 耗时应分别记录。
+
+## 工程实践
+
+[打开完整实现](/production/#code-db) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+检查 db.ts 内的连接等待、语句超时和事务空闲超时。用下例演算一台假设上限 30、预留 8 的练习数据库。
+
+```ts
+function budget(api:number,worker:number,copies:number){
+ const need=(api+worker)*4*copies;
+ return {need,spare:30-8-need};
+}
+console.log([budget(1,2,1),budget(1,2,2)]);
+```
+
+<ExampleOutput topic="prod-pg" />
+
+滚动发布期间少两条连接。可分批替换进程，或结合等待时间下调单池上限。不要把一次模型生成包在持有连接的事务里。
+
+## 局限与取舍
+
+statement_timeout 限制一条 SQL，不能代表整个请求的截止时间。生成、网络重试和排队应另外设置预算。真实跨主机接入还要配置受信 CA、主机名校验和凭证轮换。
+
+## 后续演进
+
+下一步读[缓存与队列的资源边界](/technology/prod-redis/)。把手册缓存、队列数据和持久化故障分开处理。
+
+<details className="review">
+<summary><small>面试追问</small><strong>为什么 /ready 正常仍会出现池耗尽？</strong></summary>
+
+一次短查询成功只证明当时可借到连接。并发上升或长事务拖住连接后，排队时间才会放大。
+
+</details>

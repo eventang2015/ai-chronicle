@@ -11,8 +11,10 @@ const repo =
 const listing = [
   ["schema.sql", "八张表与演示数据"],
   ["src/db.ts", "PGlite 与 pg 事务适配器"],
-  ["openapi.yaml", "六个 HTTP 接口"],
-  ["src/api.ts", "守卫、DTO 与控制器"],
+  ["openapi.yaml", "七个 HTTP 接口"],
+  ["src/api.ts", "DTO 与控制器"],
+  ["src/access.ts", "身份守卫与角色权限"],
+  ["src/monitor.ts", "日志和指标"],
   ["src/runs.ts", "受理、账本查询和审核"],
   ["src/transport.ts", "本地分派、BullMQ 和 Redis 缓存"],
   ["src/execution.ts", "转发器、执行器与草稿生成"],
@@ -64,6 +66,7 @@ Invoke-RestMethod -Uri "$base/overview" -Headers $ann`;
       为两家门店搭建售后助手。坐席提交工单，助手读取手册并起草建议，主管决定是否批准。沿架构图重放一次请求，核对每一步的余额、草稿和审计事件。
     </p>
     <nav class="ad-links" aria-label="项目导航">
+      <a href="/production/">v3.1 生产化改造 ↗</a>
       <a href="/paths/#project">22 步学习路线 ↗</a>
       <a href="#local">本地启动 ↓</a>
       <a href="#tables">数据与接口 ↓</a>

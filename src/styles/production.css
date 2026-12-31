@@ -1,0 +1,101 @@
+.prod-box {
+  border: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  margin: 22px 0 16px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.prod-controls,
+.prod-result {
+  padding: clamp(16px, 3vw, 32px);
+  min-width: 0;
+}
+.prod-controls {
+  background: var(--tint);
+  display: grid;
+  align-content: start;
+  gap: 24px;
+}
+.prod-box fieldset {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.prod-box fieldset:first-child {
+  grid-template-columns: 1fr 1fr;
+}
+.prod-box legend {
+  font-weight: 600;
+  margin-bottom: 9px;
+  font-size: 14px;
+}
+.prod-controls button {
+  font-size: 14px;
+  line-height: 1.5;
+  min-height: 44px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  padding: 8px 4px;
+  justify-content: center;
+}
+.prod-controls button[aria-pressed="true"] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: white;
+}
+.prod-endpoint,
+.prod-line {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 14px 0;
+}
+.prod-endpoint {
+  border-bottom: 1px solid var(--rule);
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 0;
+}
+.prod-endpoint code {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.prod-endpoint b {
+  color: #b9602f;
+  font: 600 24px monospace;
+}
+.prod-endpoint b[data-ok="true"] {
+  color: var(--blue);
+}
+.prod-line small {
+  font-family: monospace;
+}
+.prod-line p {
+  margin: 3px 0 0;
+  font-size: 14px;
+}
+.prod-line + .prod-line {
+  border-top: 1px dashed var(--rule);
+}
+.prod-result {
+  min-height: 410px;
+}
+@media (max-width: 820px) {
+  .prod-box {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .prod-result {
+    min-height: 0;
+  }
+  .prod-controls {
+    gap: 14px;
+  }
+  .prod-controls button {
+    font-size: 13px;
+  }
+}

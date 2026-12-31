@@ -7,7 +7,20 @@ export type Query = <T extends Row = Row>(
   sql: string,
   params?: unknown[],
 ) => Promise<T[]>;
+export async function within<T>(
+  db: Database,
+  tenant: string,
+  work: (q: Query) => Promise<T>,
+) {
+  if (!db.scopes) return db.transaction(work);
+  if (!db.scopes.includes(tenant)) throw Error("unknown tenant");
+  return db.transaction(async (q) => {
+    await q("SELECT set_config('desk.tenant',$1,true)", [tenant]);
+    return work(q);
+  });
+}
 export interface Database {
+  scopes?: readonly string[];
   transaction<T>(work: (q: Query) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
@@ -31,16 +44,23 @@ export async function embedded(): Promise<Database> {
   };
 }
 // Use a dedicated exercise database initialized with schema.sql.
-export function postgres(host: string, password: string): Database {
+export function postgres(
+  host: string,
+  password: string,
+  scopes?: readonly string[],
+): Database {
   const pool = new Pool({
     host,
     password,
-    user: "desk",
+    user: scopes ? "desk_app" : "desk",
+    statement_timeout: 5000,
+    idle_in_transaction_session_timeout: 10000,
     database: "desk",
     max: 4,
     connectionTimeoutMillis: 5000,
   });
   return {
+    scopes,
     async transaction(work) {
       const client = await pool.connect();
       let broken = false;

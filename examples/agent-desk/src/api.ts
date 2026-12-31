@@ -1,16 +1,13 @@
 import {
   Body,
-  CanActivate,
   Controller,
   ExecutionContext,
   Get,
   Headers,
   HttpCode,
-  Injectable,
   Module,
   Param,
   Post,
-  UnauthorizedException,
   UseGuards,
   ValidationPipe,
   createParamDecorator,
@@ -18,25 +15,9 @@ import {
 } from "@nestjs/common";
 import { IsIn, Matches } from "class-validator";
 import { Runs, RunsModule, Store, type Profile } from "./runs";
-const actors = new Map([
-  ["alice", "A"],
-  ["ann", "A"],
-  ["bob", "B"],
-  ["ben", "B"],
-]);
-type Request = { headers: Record<string, unknown>; profile: Profile };
-@Injectable()
-class DemoGuard implements CanActivate {
-  canActivate(c: ExecutionContext) {
-    // Local fixture selector only. Replace with verified identity before any public exposure.
-    const req = c.switchToHttp().getRequest<Request>();
-    const actor = req.headers["x-demo-user"];
-    if (typeof actor !== "string" || !actors.has(actor))
-      throw new UnauthorizedException();
-    req.profile = { actor, tenant: actors.get(actor)! };
-    return true;
-  }
-}
+import { AccessGuard, Allow, type DeskRequest as Request } from "./access";
+import { Header } from "@nestjs/common";
+import { metrics } from "./monitor";
 const Current = createParamDecorator(
   (_: unknown, c: ExecutionContext) =>
     c.switchToHttp().getRequest<Request>().profile,
@@ -58,9 +39,10 @@ export const validation = () =>
     forbidNonWhitelisted: true,
   });
 @Controller("v1")
-@UseGuards(DemoGuard)
+@UseGuards(AccessGuard)
 class DeskController {
   constructor(private readonly runs: Runs) {}
+  @Allow("submit")
   @Post("runs")
   @HttpCode(202)
   submit(
@@ -72,10 +54,12 @@ class DeskController {
       throw new BadRequestException("invalid Idempotency-Key");
     return this.runs.submit(p, id, input.ticket);
   }
+  @Allow("read")
   @Get("runs/:id")
   view(@Current() p: Profile, @Param() path: RunParams) {
     return this.runs.view(p, path.id);
   }
+  @Allow("decide")
   @Post("runs/:id/decision")
   @HttpCode(200)
   decide(
@@ -85,6 +69,13 @@ class DeskController {
   ) {
     return this.runs.decide(p, path.id, input.decision);
   }
+  @Allow("overview")
+  @Get("metrics")
+  @Header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+  async report(@Current() p: Profile) {
+    return metrics(await this.runs.overview(p));
+  }
+  @Allow("overview")
   @Get("overview")
   overview(@Current() p: Profile) {
     return this.runs.overview(p);
@@ -103,7 +94,7 @@ class HealthController {
 }
 @Module({
   imports: [RunsModule],
-  providers: [DemoGuard],
+  providers: [AccessGuard],
   controllers: [DeskController, HealthController],
 })
 export class HttpModule {}

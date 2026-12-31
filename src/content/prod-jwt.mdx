@@ -1,0 +1,65 @@
+---
+id: "prod-jwt"
+name: "JWT Access Token"
+cn: "短期令牌与身份边界"
+org: "IETF"
+date: "2020-02"
+kind: "工程实践"
+category: "工程系统"
+headline: "Agent Desk 生产化 01 · 短期令牌与身份边界"
+q: "拿着有效凭证，为何还要区分签发者和接收者？"
+intro: "将演示身份切换成只认指定签发方的 JWT。"
+related: ["desk-guard","prod-rbac","prod-drill"]
+source: "https://www.rfc-editor.org/rfc/rfc8725.html"
+further: ["NestJS 身份认证","https://github.com/nestjs/docs.nestjs.com/blob/master/content/security/authentication.md"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+v3.0 用 X-Demo-User 选择角色，便于本地调试。一旦两家门店共用 API，服务必须能回答谁证明了请求者的身份、凭证发给哪个系统、证明能用多久。先把这三个问题从工单业务中拆出。
+
+## 底层原理
+
+### 信任从哪里开始
+
+练习脚本充当离线签发方。setup:secure 生成一对 RSA 密钥，私钥停在宿主机，API 从配置读取公钥。客户端带上 Bearer 令牌。JWT 的头部与载荷可以被读取，所以只携带主体 sub、当前门店 tid、签发者 iss、接收方 aud 和时间字段，订单详情留在数据库。
+
+AccessTokens.read 只接受 RS256，并指定本地信任的公钥、issuer 和 audience。库完成验签、有效期和最大年龄校验后，应用再要求 iat 与 exp 均为整数秒，签发时间不能在未来，生命周期最多 300 秒。任何一步失败都返回统一的 401。解析出 JSON 只是读取声明，不能据此建立用户上下文。
+
+## 业务场景
+
+alice 的身份提供方也给报表站签发凭证。即使两套服务信任同一个签发者，报表站的凭证也不能进入工单 API。aud 把这两种用途分开。若同一员工兼任两店，切换门店要由身份提供方确认资格后签发对应凭证，再由 API 查询成员关系。
+
+## 工程实践
+
+[打开完整实现](/production/#code-access) · [部署与验收手册](https://github.com/eventang2015/ai-chronicle/blob/main/examples/agent-desk/PRODUCTION.md)
+
+在 verify.ts 找到 issue 和 call，沿着 access.ts 进入守卫。下面只重演验签后的时间边界，完整验签由 @nestjs/jwt 处理。
+
+```ts
+function active(iat:number,exp:number,now:number){
+ return iat<=now && now<exp && exp-iat<=300;
+}
+console.log([active(100,400,399),active(100,400,400),active(101,401,100),active(100,401,200)]);
+```
+
+<ExampleOutput topic="prod-jwt" />
+
+到期那一秒已经无效。读 access.test.ts，检查过期、接收方不匹配和缺少签发时间三种情况。测试使用临时密钥，网页不接收任何凭证。
+
+## 局限与取舍
+
+本地签发器仅用于固定练习账户。它没有用户登录、MFA 和刷新会话。上线时由企业身份提供方处理登录与续期，API 校验可信的公钥集合，密钥轮换期间为仍有效的旧令牌保留受控验证窗口。禁用成员则应立即影响后续请求。
+
+## 后续演进
+
+下一步读[角色、资源与撤权](/technology/prod-rbac/)。结合角色、门店和工单归属决定谁能操作。
+
+<details className="review">
+<summary><small>面试追问</small><strong>验签成功能保证主管有审批权限吗？</strong></summary>
+
+验签建立凭证来源和用途的可信度。下一步要检查此人在该店的当前角色、资源归属与工单状态。
+
+</details>
