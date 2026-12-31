@@ -1,0 +1,140 @@
+---
+import Layout from "../../components/Layout.astro";
+import { chapters, lessons, num, path, guide } from "../../lessons/catalog";
+import "../../styles/course.css";
+---
+
+<Layout
+  title="AI 基础与实验 · 46 课"
+  desc="为后端开发者设计的 AI 基础课。用大白话、交互实验和 TypeScript 从分词走到架构面试。"
+  page="course"
+>
+  <section class="wrap cr">
+    <div class="cr-cover">
+      <div>
+        <div class="eyebrow">AI CHRONICLE　/　V4.0</div>
+        <h1>把 AI 讲明白</h1>
+        <p>
+          46 节短课，陪你从第一个 Token 走到能自己设计 AI
+          应用。先读生活里的例子，动手改一个条件，再用自己的话讲给别人听。
+        </p>
+        <a class="cr-start" href={path(lessons[0])}>
+          开始第 01 课 →
+        </a>
+        <a class="cr-guide" href={guide}>
+          本地实验手册 ↗
+        </a>
+      </div>
+      <svg viewBox="0 0 400 226" class="cr-art" aria-hidden="true">
+        {Array.from({ length: 21 }, (_, i) => (
+          <path
+            d={`M12 ${38 + i * 8} C120 ${38 + i * 8} 140 ${210 - i * 12} 224 ${160 - i * 6} S320 ${18 + i * 10} 388 ${12 + i * 10}`}
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            opacity={0.34 + i * 0.033}
+          />
+        ))}
+        {[0, 5, 10, 15, 20].map((i) => (
+          <circle cx="388" cy={12 + i * 10} r="4" fill="currentColor" />
+        ))}
+      </svg>
+    </div>
+    <div class="cr-bar">
+      <span id="cr-count">已完成 0 / 46</span>
+      <progress value="0" max="46" aria-label="课程进度"></progress>
+      <span>进度仅保存在本机浏览器</span>
+    </div>
+    <div class="cr-filter">
+      <input
+        type="search"
+        id="cr-find"
+        aria-label="查找课程"
+        placeholder="查课程或关键词，例如 QKV、RAG"
+      />
+      <button id="cr-only" aria-pressed="false">
+        待复习
+      </button>
+    </div>
+    <p id="cr-none" hidden>
+      没有匹配的课程。可清空关键词或关闭待复习筛选。
+    </p>
+    {chapters.map((ch, j) => (
+      <section class="cr-unit" id={"v" + (37 + j)}>
+        <div>
+          <div class="eyebrow">
+            V{ch.list[0].version}　/　{ch.list.length} LESSONS
+          </div>
+          <h2>{ch.title}</h2>
+          <p>{ch.hint}</p>
+        </div>
+        <ol>
+          {ch.list.map((t) => (
+            <li
+              data-slug={t.slug}
+              data-query={[t.slug, t.lead, t.how, t.links.join(" ")]
+                .join(" ")
+                .toLowerCase()}
+            >
+              <a href={path(t)}>
+                <small>{num(lessons.indexOf(t) + 1)}</small>
+                <span>{t.title}</span>
+                <i>↗</i>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </section>
+    ))}
+  </section>
+</Layout>
+<script>
+  const find = document.querySelector<HTMLInputElement>("#cr-find")!;
+  const only = document.querySelector<HTMLButtonElement>("#cr-only")!;
+  function refresh() {
+    const items = Array.from(
+      document.querySelectorAll<HTMLElement>(".cr-unit li"),
+    );
+    let done = 0,
+      visible = 0,
+      first = "";
+    for (const item of items) {
+      let status = "";
+      try {
+        status =
+          localStorage.getItem("chronicle-course-" + item.dataset.slug) || "";
+      } catch {}
+      if (status === "done") done++;
+      else if (!first) first = item.querySelector("a")!.pathname;
+      item.querySelector("i")!.textContent =
+        status === "done" ? "已完成" : status === "again" ? "待复习" : "↗";
+      item.hidden =
+        !(item.textContent + " " + item.dataset.query)
+          .toLowerCase()
+          .includes(find.value.trim().toLowerCase()) ||
+        (only.ariaPressed === "true" && status !== "again");
+      if (!item.hidden) visible++;
+    }
+    for (const group of document.querySelectorAll<HTMLElement>(".cr-unit"))
+      group.hidden = !group.querySelector("li:not([hidden])");
+    document.querySelector<HTMLElement>("#cr-none")!.hidden = !!visible;
+    document.querySelector("progress")!.value = done;
+    document.querySelector("#cr-count")!.textContent =
+      "已完成 " + done + " / " + items.length;
+    const start = document.querySelector<HTMLAnchorElement>(".cr-start")!;
+    start.href = first || "/course/interviews/";
+    start.textContent =
+      done === items.length
+        ? "去面试自测 →"
+        : done
+          ? "继续学习 →"
+          : "开始第 01 课 →";
+  }
+  find.oninput = refresh;
+  only.onclick = () => {
+    only.ariaPressed = String(only.ariaPressed !== "true");
+    refresh();
+  };
+  window.addEventListener("pageshow", refresh);
+  refresh();
+</script>

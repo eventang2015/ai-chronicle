@@ -1,0 +1,161 @@
+---
+import { lessons, path } from "../lessons/catalog";
+const { slug } = Astro.props;
+const terms = [
+  [
+    "Token · 词元",
+    "分词器交给模型的基本单位，可能小于一个字，也可能包含多个字。",
+  ],
+  ["Embedding · 嵌入", "把文本编码成数列，给相似检索等任务使用。"],
+  ["Attention · 注意力", "按当前查询给各位置分配权重并汇总信息。"],
+  ["Q / K / V", "查询与键负责匹配，值负责带回信息。"],
+  ["Logit · 原始分数", "还没有归一化的候选分数，能为负数。"],
+  ["Softmax", "把一组分数转成总和为 1 的分布。"],
+  ["KV Cache", "复用前文各层的键和值，减少重复计算。"],
+  ["Context · 上下文", "当前调用能看到的消息、资料和工具结果。"],
+  ["SFT · 监督微调", "用示范输入和理想回答训练模型。"],
+  ["LoRA · 低秩适配", "固定原权重，学习较小的矩阵来表达更新。"],
+  ["RAG · 检索增强生成", "先查证据，再根据证据生成。"],
+  ["Chunk · 文档块", "可独立召回且保留出处的一段原文。"],
+  ["Recall@K · 召回率", "标准相关项中有多少进入了前 K 名。"],
+  ["Reranker · 重排器", "联合阅读问题与候选，重新排列候选。"],
+  ["RRF · 倒数排名融合", "把多路检索名次换算成可相加的分数。"],
+  ["Prompt · 提示", "给模型的任务说明、材料、示范与限制。"],
+  ["Agent · 智能体", "根据目标和观察选择行动的系统。"],
+  ["ReAct", "交替选择动作与接收观察的一种方法。"],
+  ["Function Calling · 函数调用", "模型输出结构化的工具调用建议，由宿主执行。"],
+  ["Workflow · 工作流", "把已知的任务步骤、条件和状态显式组织起来。"],
+  ["Checkpoint · 检查点", "可供执行器从中恢复的状态记录。"],
+  ["MCP · 模型上下文协议", "连接宿主与提供工具和资料等能力的服务。"],
+  ["A2A · 智能体间协议", "让独立智能体交换消息、任务和产物。"],
+  ["Harness · 执行环境", "围绕模型配置工具、约束、反馈和验证的程序。"],
+  ["TTFT · 首个 Token 耗时", "从请求发出到收到首个输出 Token 的时间。"],
+  ["Idempotency · 幂等", "同一业务操作重放多次仍保留同一个业务结果。"],
+];
+const events = [
+  ["1966", "eliza", "ELIZA 用规则回应对话"],
+  ["1986", "backprop", "反向传播让多层网络按误差调整"],
+  ["2013", "word2vec", "词与词的关系映进向量空间"],
+  ["2017", "transformer", "注意力成为序列处理的核心"],
+  ["2020", "rag", "生成时查阅外部资料"],
+  ["2022", "react", "交替行动与观察"],
+  ["2024", "mcp", "标准化宿主与工具的连接"],
+  ["2025", "a2a", "跨智能体交接任务"],
+];
+const cases = [
+  [
+    "多门店问答 · 每秒 20 次，平均 2 秒",
+    "用户问不同城市的退换制度，门店规则每天更新。怎样阻止跨店引用？",
+    "先校验身份和门店，再选生效快照，检索阶段按租户和地区过滤，返回时复核版本与引用。无依据时说明缺口。用门店同名、条款冲突和已过期三类样本验收。平均在途约 40 次。",
+  ],
+  [
+    "跨日售后 · 每秒 2 次，机器处理平均 5 秒",
+    "审批前后可能重启，申请已经写入但确认消息丢失，能否自动重试？",
+    "保存流程版本、审批人和审批对象摘要。写入端以稳定业务键做幂等，恢复先查回执，状态不明则进入核对。约 10 份机器任务在途，等待主管的单据单独存储，不占计算槽位。",
+  ],
+  [
+    "物流协作 · 每秒 5 次，平均 4 秒",
+    "外部物流智能体很慢，多个渠道会提交同一查询。页面需要先显示可信信息。",
+    "先返回有时间戳的最近状态，后台复用授权范围内的同一查询。按任务号接收更新并忽略旧版本，超时保留查询入口。约 20 次请求在途，分开测首屏延迟和状态新鲜度。",
+  ],
+];
+---
+
+{slug === "map" && (
+  <div class="cr-extra">
+    {events.map(([year, id, label]) => (
+      <a href={"/technology/" + id + "/"}>
+        <b>{year}</b>　{label} ↗
+      </a>
+    ))}
+  </div>
+)}
+{slug === "glossary" && (
+  <div class="cr-extra">
+    <input
+      aria-label="查找术语"
+      type="search"
+      placeholder="筛选 26 个术语，例如「重排」"
+      id="cr-word"
+    />
+    <dl>
+      {terms.map(([word, desc]) => (
+        <div>
+          <dt>{word}</dt>
+          <dd>{desc}</dd>
+        </div>
+      ))}
+    </dl>
+    <span id="cr-empty" hidden>
+      没有匹配项，试试输入英文缩写。
+    </span>
+  </div>
+)}
+{slug === "interviews" && (
+  <div class="cr-extra">
+    <h2>46 道口述题</h2>
+    {lessons.map((l, i) => (
+      <details>
+        <summary>
+          {i + 1}. {l.question}
+        </summary>
+        <p>{l.answer}</p>
+        <a href={path(l)}>回到本课 ↗</a>
+      </details>
+    ))}
+  </div>
+)}
+{slug === "whiteboard" && (
+  <div class="cr-extra">
+    {cases.map(([name, q, a]) => (
+      <div>
+        <h3>{name}</h3>
+        <p>{q}</p>
+        <details>
+          <summary>展开参考设计</summary>
+          <p>{a}</p>
+        </details>
+      </div>
+    ))}
+  </div>
+)}
+{slug === "roadmap" && (
+  <div class="cr-extra">
+    <h2>结课验收清单</h2>
+    {[
+      "01　手算一次 Q、K、V 与采样",
+      "02　演示一次完整本地检索问答",
+      "03　记录三组对照实验的错误案例",
+      "04　说清没有证据时如何停止",
+    ].map((t, j) => (
+      <a
+        href={
+          [
+            "/course/qkv/",
+            "/course/mini-rag/",
+            "/course/rag-review/",
+            "/course/grounding/",
+          ][j]
+        }
+      >
+        {t} ↗
+      </a>
+    ))}
+  </div>
+)}
+<script>
+  const field = document.querySelector<HTMLInputElement>("#cr-word");
+  if (field)
+    field.oninput = () => {
+      const items = Array.from(
+        document.querySelectorAll<HTMLElement>(".cr-extra dl div"),
+      );
+      for (const d of items)
+        d.hidden = !d.textContent
+          ?.toLowerCase()
+          .includes(field.value.toLowerCase().trim());
+      document.querySelector<HTMLElement>("#cr-empty")!.hidden = items.some(
+        (d) => !d.hidden,
+      );
+    };
+</script>

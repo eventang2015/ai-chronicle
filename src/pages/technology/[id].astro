@@ -37,6 +37,8 @@ const availability = paths.find(r=>r.id==="availability")?.steps.some(([id])=>id
 const performanceLab = paths.find(r=>r.id==="performance")?.steps.some(([id])=>id===t.id);
 const project = paths.find(r=>r.id==="project")?.steps.some(([id])=>id===t.id);
 const experiment = labFor(t.id);
+import {lessons,path as lessonPath} from "../../lessons/catalog";
+const shortLesson=lessons.find(l=>l.links.includes(t.id));
 const Content = doc.Content;
 const sections = [
   "背景与问题",
@@ -69,6 +71,11 @@ const sections = [
         <blockquote>{t.q}</blockquote>
         <h2 id="plain">通俗理解</h2>
         <p>{t.intro}</p>
+        {shortLesson && <details class="plain-lesson">
+          <summary>大白话与随堂实验 · {shortLesson.title}</summary>
+          <p>{shortLesson.story}</p>
+          <a class="sim-cta" href={lessonPath(shortLesson)}>动手试一试 →</a>
+        </details>}
         <Lab id={t.id} client:load />
         {experiment && <a class="sim-cta" href={experiment.href}>动手实验 · {experiment.label} ↗</a>}
         {caseStudy && <a class="sim-cta" href="/agent/">Agent 工程实战 · 订单改址与故障恢复 ↗</a>}

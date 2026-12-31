@@ -25,6 +25,7 @@ const links = [
   ["home", "时间线", "/"],
   ["index", "技术索引", "/topics/"],
   ["graph", "技术图谱", "/graph/"],
+  ["course", "基础课", "/course/"],
   ["paths", "学习路线", "/paths/"],
   ["lab", "实验室", "/lab/"],
   ["future", "未来观察", "/future/"],

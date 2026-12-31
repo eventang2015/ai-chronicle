@@ -1,0 +1,189 @@
+---
+import Layout from "../../components/Layout.astro";
+import { lessons, chapters, path, guide, num } from "../../lessons/catalog";
+import { all, url } from "../../data";
+import { Practice } from "../../components/Practice";
+import FinalReview from "../../components/FinalReview.astro";
+import "../../styles/course.css";
+import source from "../../lessons/play.ts?raw";
+import models from "../../../examples/agent-desk/course-models.mts?raw";
+import mcp from "../../../examples/agent-desk/course-mcp.mts?raw";
+import { Code } from "astro:components";
+export function getStaticPaths() {
+  return lessons.map((lesson, i) => ({
+    params: { slug: lesson.slug },
+    props: { lesson, i },
+  }));
+}
+const { lesson: t, i } = Astro.props;
+const chapter = chapters.find((c) => c.list.some((l) => l.slug === t.slug))!;
+const live = t.version === "3.8" && i <= 20;
+const sdk = t.slug === "mcp-pair";
+const snippet = source
+  .split("export function ")
+  .find((s) => s.startsWith(t.fn + "("));
+if (!snippet) throw Error(t.fn);
+const example =
+  "type Sample = [string, Record<string, number>]\nfunction " +
+  snippet.trim() +
+  "\n\nconsole.log(" +
+  t.fn +
+  "(0))";
+const relevant = all.filter((d) => t.links.includes(d.id));
+const targets = Array.from({ length: 3 }, (_, j) => i - 1 + j);
+---
+
+<Layout title={num(i + 1) + " · " + t.title} desc={t.lead} page="course">
+  <div class="wrap cr cr-reader">
+    <div class="cr-crumb">
+      <a href={"/course/#v" + t.version.replace(".", "")}>← 课程目录</a>
+      <span>{num(i + 1)} / 46</span>
+    </div>
+    <div class="cr-grid">
+      <article>
+        <div class="eyebrow">
+          V{t.version}　/　{chapter.title}
+        </div>
+        <h1>{t.title}</h1>
+        <p class="cr-lead">{t.lead}</p>
+        <h2>打个比方</h2>
+        <p>{t.story}</p>
+        <h2>拆开看原理</h2>
+        <p>{t.how}</p>
+        <h2>动手改一个条件</h2>
+        <p>{t.example}</p>
+        <Practice fn={t.fn} buttons={t.buttons} client:load />
+        <p class="cr-task">
+          <b>试一试　</b>
+          {t.task}
+        </p>
+        <details class="cr-code">
+          <summary>查看这次实验的 TypeScript 代码</summary>
+          <p>
+            把最后一行的 0 改为 1
+            即可运行第二组。图表与这里共用同一函数，返回说明文字和数值。
+          </p>
+          <Code code={example} lang="ts" />
+          <a href={guide}>本地运行说明 ↗</a>
+        </details>
+        {(live || sdk) && (
+          <details class="cr-code">
+            <summary>
+              {sdk
+                ? "实跑 MCP · 注册、发现、调用"
+                : "实跑四个模型 · 完整代码与实测"}
+            </summary>
+            {sdk ? (
+              <p>
+                在 examples/agent-desk 目录安装已有依赖后，用 Node 26 执行 node
+                course-mcp.mts。实测 track 返回 T1 已签收。
+              </p>
+            ) : (
+              <>
+                <p>
+                  在 examples/agent-desk
+                  目录按手册备好权重。独立练习依次执行聊天、多轮、向量检索、融合重排和生成。网页不向模型发送数据。
+                </p>
+                <Code
+                  lang="powershell"
+                  code={
+                    "$dc = @('compose','-f','compose.course.yaml')\nwsl -d Ubuntu-24.04 -- docker @dc up -d small large embed rerank\nwsl -d Ubuntu-24.04 -- docker @dc run --rm --no-deps practice\nwsl -d Ubuntu-24.04 -- docker @dc down"
+                  }
+                />
+                <p>
+                  一次 WSL 实测中，0.5B
+                  被要求缩短到十字以内，却回了“音箱，即音箱，是一种用于播放声音的设备。”。可以用
+                  Array.from(answer).length
+                  验证包含标点的码点数，再决定是否退回修改。
+                </p>
+                <p>
+                  换货条款的余弦相似度约 0.748，重排后仍排第一，1.5B
+                  输出“需要提供外包装照片和购买凭证。”。关键词命中仅作初筛，仍需对照原文。
+                </p>
+              </>
+            )}
+            <a href={guide}>准备环境与运行步骤 ↗</a>
+            <Code code={sdk ? mcp : models} lang="ts" />
+          </details>
+        )}
+        {t.version === "4.0" && <FinalReview slug={t.slug} />}
+        <h2>一分钟面试</h2>
+        <p>{t.question}</p>
+        <details class="cr-answer">
+          <summary>对照参考答案</summary>
+          <p>{t.answer}</p>
+        </details>
+        <div class="cr-mark" data-key={t.slug}>
+          <button data-state="done" aria-pressed="false">
+            已掌握
+          </button>
+          <button data-state="again" aria-pressed="false">
+            待复习
+          </button>
+          <small role="status">进度保存在本机</small>
+        </div>
+        <h2>深入阅读</h2>
+        <div class="cr-reading">
+          {relevant.map((d) => (
+            <a href={url(d.id)}>{d.cn} ↗</a>
+          ))}
+          <a href={t.ref} target="_blank" rel="noopener">
+            原始资料 · {new URL(t.ref).hostname} ↗
+          </a>
+        </div>
+        <div class="cr-next">
+          {targets
+            .filter((k) => k !== i)
+            .map((k) => (
+              <a href={lessons[k] ? path(lessons[k]) : "/course/"}>
+                {k < i ? "← " : ""}
+                {lessons[k] ? num(k + 1) + " " + lessons[k].title : "课程目录"}
+                {k > i ? " →" : ""}
+              </a>
+            ))}
+        </div>
+      </article>
+      <aside>
+        <h3>本章目录</h3>
+        {chapter.list.map((l) => (
+          <a
+            href={path(l)}
+            aria-current={l.slug === t.slug ? "page" : undefined}
+            data-unit={l.slug}
+          >
+            <small>{num(lessons.indexOf(l) + 1)}</small>
+            {l.title}
+          </a>
+        ))}
+        <a href="/course/">查看全部 46 课 →</a>
+      </aside>
+    </div>
+  </div>
+</Layout>
+<script>
+  const bar = document.querySelector<HTMLElement>(".cr-mark")!;
+  const buttons = bar.querySelectorAll<HTMLButtonElement>("button");
+  const key = "chronicle-course-" + bar.dataset.key;
+  function paint(choice: string) {
+    try {
+      const current = localStorage.getItem(key);
+      const value = choice ? (choice === current ? "" : choice) : current;
+      if (choice) localStorage.setItem(key, value || "");
+      buttons.forEach(
+        (button) =>
+          (button.ariaPressed = String(button.dataset.state === value)),
+      );
+      bar.querySelector("small")!.textContent =
+        value === "done"
+          ? "已记录，点击可取消"
+          : value === "again"
+            ? "已加入待复习"
+            : "进度保存在本机";
+    } catch {
+      bar.querySelector("small")!.textContent = "浏览器未允许保存进度";
+    }
+  }
+  buttons.forEach((b) => (b.onclick = () => paint(b.dataset.state!)));
+  window.addEventListener("pageshow", () => paint(""));
+  paint("");
+</script>

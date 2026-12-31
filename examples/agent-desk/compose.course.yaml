@@ -1,0 +1,66 @@
+name: chronicle-course40
+x-model: &model
+  image: ghcr.io/ggml-org/llama.cpp:server@sha256:70418097fb0c345b461a32359a2ac0273e7bf455180037ee4ebc0952dbe220c2
+  restart: on-failure:3
+  networks: [inference]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+x-encoder: &encoder
+  image: ghcr.io/ggml-org/llama.cpp:server@sha256:70418097fb0c345b461a32359a2ac0273e7bf455180037ee4ebc0952dbe220c2
+  networks: [retrieval]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  small:
+    <<: *model
+    volumes:
+      - type: bind
+        source: ${DESK_MODELS:-../../../models}/qwen2.5-0.5b-instruct-q4_k_m.gguf
+        target: /models/model.gguf
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["-m","/models/model.gguf","--alias","desk-0.5b","-c","2048","-t","4","-np","1","--host","0.0.0.0","--port","8080"]
+  large:
+    <<: *model
+    volumes:
+      - type: bind
+        source: ${DESK_MODELS:-../../../models}/qwen2.5-1.5b-instruct-q4_k_m.gguf
+        target: /models/model.gguf
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["-m","/models/model.gguf","--alias","desk-1.5b","-c","2048","-t","4","-np","1","--host","0.0.0.0","--port","8080"]
+  embed:
+    <<: *encoder
+    volumes:
+      - type: bind
+        source: ${DESK_MODELS:-../../../models}/bge-small-zh-v1.5-f16.gguf
+        target: /models/bge.gguf
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["-m","/models/bge.gguf","--alias","bge-small-zh","--embedding","--pooling","cls","-c","512","-b","512","-ub","512","-np","1","-t","3","--host","0.0.0.0","--port","8080"]
+  rerank:
+    <<: *encoder
+    volumes:
+      - type: bind
+        source: ${DESK_MODELS:-../../../models}/bge-reranker-base-Q4_K_M.gguf
+        target: /models/rank.gguf
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["-m","/models/rank.gguf","--alias","bge-reranker","--reranking","-c","512","-b","512","-ub","512","-np","1","-t","3","--host","0.0.0.0","--port","8080"]
+  practice:
+    image: node:26-bookworm-slim
+    profiles: [tools]
+    networks: [inference, retrieval]
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["./course-models.mts:/lab/lesson.mts:ro"]
+    command: ["node", "/lab/lesson.mts"]
+networks:
+  inference: {internal: true}
+  retrieval: {internal: true}

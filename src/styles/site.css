@@ -1823,3 +1823,17 @@ article h3 {
     font-size: 14px;
   }
 }
+
+.plain-lesson { margin: 18px 0; border-left: 3px solid var(--blue); padding: 14px 18px; background: var(--tint); }
+.plain-lesson summary { color: var(--blue); font-weight: 600; cursor: pointer; line-height: 1.6; }
+@media (min-width:741px) and (max-width:1380px) {
+  .top nav {gap: 1.45vw}
+  .top .brand small {display:none}
+}
+@media (min-width:741px) and (max-width:1000px) {
+  .top {gap:12px}
+  .top .search span, .top kbd {display:none}
+  .top .tools {padding:0;gap:12px}
+  .top nav a {font-size:13px}
+  .top nav {gap:1.25vw}
+}

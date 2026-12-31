@@ -214,11 +214,11 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/unified/">
-        <span className="eyebrow">V3.6　/　MODEL GATEWAY</span>
-        <strong>一张售后单，究竟花了多少 Token？</strong>
+      <a className="agent-promo" href="/course/">
+        <span className="eyebrow">V4.0　/　46 LESSONS</span>
+        <strong>从第一个 Token 到亲手搭出 AI 助手</strong>
         <span>
-          动手演练 <ArrowRight size={17} />
+          进入课程 <ArrowRight size={17} />
         </span>
       </a>
       <section className="below">
