@@ -1,0 +1,74 @@
+---
+id: "episodic-memory"
+name: "Episodic Memory"
+cn: "情景记忆与事件回放"
+org: "Maharana 等 · LoCoMo"
+date: "2024-02"
+kind: "研究论文"
+category: "智能体"
+headline: "重建当时发生了什么，保留后来纠正的线索。"
+q: "工单昨天改过两次，怎样证明当时依据的是哪条消息？"
+intro: "从多会话事件链出发，区分事件发生、到达和提交顺序。用稳定事件号处理迟到与重复投递。"
+related: ["semantic-memory","longmemeval","memory-write"]
+source: "https://arxiv.org/abs/2402.17753"
+further: ["Zep","https://arxiv.org/abs/2501.13956"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客户问“昨天是谁把预约改成下午的？”当前表里只有一个时段字段。它能回答现在是什么，却无法还原这次修改由谁提出、系统是否确认以及当时看到了哪些证据。这类有上下文的经历适合保存为情景记忆。
+
+## 底层原理
+
+### 先保留事件，再派生可读片段
+
+LoCoMo 用跨会话的长对话评估记忆能力。业务落地时可以把一次目标连续、参与者明确的交互当作一个情景。例如从客户提出改期开始，到排班返回、用户确认和预约服务出具回执结束。情景里允许存在相互矛盾的说法，最终状态由事实源裁决。
+
+每个事件至少要能定位主体、工单、来源、事件号、发生时间和记录时间。还要区分用户提出、助手推断、服务受理和实际完成。“客户想改期”没有表达“改期成功”。把它们压成同一句话，后续检索很难还原证据等级。
+
+## 业务场景
+
+### 迟到消息改变历史视图
+
+排班服务在 10 点确认下午，回调晚到两分钟。客服在 10 点 01 分只知道已提交。如果回放时把尚未到达的确认也塞进上下文，会错误地认为客服当时应该知道结果。
+
+先按当时可见的记录时间过滤，再按业务来源给出的版本排序。同一来源重复投递只保留一份。多个系统间缺少可比较版本时，保留因果引用与并发关系，不要强行靠本机时间排出一条确定顺序。
+
+## 工程实践
+
+下例只有一个权威来源，序号表示其提供的业务顺序，seen 表示本地首次或重复收到消息的分钟数。
+
+```ts
+const log=[
+  {seq:2,seen:2,state:"confirmed"},
+  {seq:1,seen:0,state:"requested"},
+  {seq:1,seen:3,state:"requested"}
+];
+function replay(at:number){
+  const events=new Map<number,string>();
+  for(const e of log)if(e.seen<=at)events.set(e.seq,e.state);
+  return [...events].sort(([a],[b])=>a-b).map(([,state])=>state);
+}
+console.log([replay(1),replay(3)]);
+```
+
+<ExampleOutput topic="episodic-memory" />
+
+一分钟时只能看到申请，三分钟时可以还原两步。重复的申请没有把最终状态退回去。生产应同时检查同一序号的内容是否一致，碰到不同载荷要隔离并核对。
+
+## 局限与取舍
+
+保存经历有额外存储与访问成本。只保存必要事件和受控的证据引用，为可撤回内容建立删除路径。长期分析时应按完整情景切分数据，避免把同一次维修的前后两段分到训练和测试两侧。
+
+## 后续演进
+
+从[双时间事实](/technology/semantic-memory/)学习如何将事件整理成可查询的有效偏好，再看[长任务交接](/technology/agent-handoff-log/)如何恢复已确认的进度。
+
+<details className="review">
+<summary><small>想一想</small><strong>对话越长，情景边界越应该按固定消息数切分吗？</strong></summary>
+
+先按目标切换、工单号和业务结果划分，再对超长片段分块。固定长度容易把用户更正与原请求切开，也可能把两张并行工单混入同一段。
+
+</details>

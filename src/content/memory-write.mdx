@@ -1,0 +1,78 @@
+---
+id: "memory-write"
+name: "Mem0"
+cn: "长期记忆提取与写入决策"
+org: "Chhikara 等"
+date: "2025-04"
+kind: "研究论文"
+category: "智能体"
+headline: "候选偏好通过哪些检查才能成为长期记录？"
+q: "客户说“这次方便下午”，后台该不该更新用户画像？"
+intro: "区分候选抽取与正式提交，给新增、更新、重复和冲突分配不同路径，用版本条件拦截慢任务。"
+related: ["semantic-memory","user-profile","forgetting"]
+source: "https://arxiv.org/abs/2504.19413"
+further: ["Zep","https://arxiv.org/abs/2501.13956"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+售后助手每轮结束后都异步更新用户画像。客户先说“以后优先上午”，第二天又说“这单下午吧”。后台提取器只抓到了“下午”，慢任务又在客户撤回偏好后才结束。模型的两次提取即使都猜对了时段，最终记录也可能完全错误。
+
+## 底层原理
+
+### 候选提取和正式写入是两个阶段
+
+Mem0 研究把对话里的关键信息提取出来，并与已有记忆比较。工程中可以先让提取器输出结构化候选，带主体、字段、建议值、适用范围、原话位置和来源事件。原话来自哪条已验证的会话由服务端绑定，不能交给模型自由指定。
+
+第二步用主体和字段定位现有事实，再辅助检索语义近似项。完全相同的事件不重复处理。原值相同的独立证据可以补充来源。新值冲突时检查是否为明确更正，缺少有效时间或范围不清就先追问。相似度高只能表明两句话谈论相近主题，无法判断“喜欢上午”和“不喜欢上午”哪句生效。
+
+## 业务场景
+
+### 快速返回与延迟提取怎样兼容
+
+当前任务的明确选择应同步写入工作区，否则下一轮可能仍读到旧值。跨会话提取可以放到后台。提交时带上读取时的事实版本和撤回代次。若期间发生过修改，重新读取再判断，不能只把旧候选换个版本号再写一遍。
+
+来源事件的处理记录与正式事实最好在同一次本地事务中提交。不同字段可以用事件号加字段名去重。只有成功提交后才更新检索索引，读侧仍按当前版本核对。
+
+## 工程实践
+
+下面先从两个受控短句中提取时间和范围。只对已授权主体的时段字段做决策，假设现有版本为 4，当前值为上午。
+
+```ts
+type Candidate={scope:string;version:number;value:string;explicit:boolean};
+function decide(c:Candidate){
+  if(c.scope==="ticket:A")return "local";
+  if(c.scope!=="profile"||!c.explicit)return "ask";
+  if(c.version!==4)return "reload";
+  return c.value==="AM"?"keep":"revise";
+}
+function extract(text:string,version:number):Candidate{
+  const m=/(这单|以后)优先(上午|下午)/.exec(text);
+  if(!m||m[0]!==text)return {scope:"unknown",version,value:"",explicit:false};
+  return {scope:m[1]==="这单"?"ticket:A":"profile",
+    version,value:m[2]==="上午"?"AM":"PM",explicit:true};
+}
+console.log([decide(extract("这单优先下午",4)),decide(extract("以后优先下午",3)),
+  decide(extract("下午可能可以",4)),decide(extract("以后优先下午",4))]);
+```
+
+<ExampleOutput topic="memory-write" />
+
+确定的当次例外留在工单，旧版本重读，模糊表达追问，明确的长期更正进入更新。示例只接受完整匹配的短句。自由对话还要处理否定、引述、时间和指代，并核验候选的原文位置。最后的 revise 只是准备写入。真正写入时要让数据库检查版本仍等于 4，并检查受影响行数，防止判断与提交之间再次发生并发更新。
+
+## 局限与取舍
+
+抽取器的置信度可能随模型版本漂移。按字段统计错误持久化、漏记、用户纠正和撤回后复现次数。一次不必要的追问与一个长期错误偏好的影响不同，阈值应结合后果设置。
+
+## 后续演进
+
+阅读[用户画像](/technology/user-profile/)确定读取优先级，并在[主动遗忘](/technology/forgetting/)中追踪过时的后台工作。
+
+<details className="review">
+<summary><small>想一想</small><strong>如果两次表达文字不同但意思相同，应该给画像加两票吗？</strong></summary>
+
+先核对是否来自同一原始事件或其摘要。派生文本不算独立证据。即使来自两次真实对话，也要确认用户表达的是长期意图，再决定是否增加支持记录。
+
+</details>

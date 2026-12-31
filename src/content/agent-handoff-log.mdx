@@ -1,0 +1,72 @@
+---
+id: "agent-handoff-log"
+name: "Long-running Harness"
+cn: "长任务计划与进度交接"
+org: "Anthropic"
+date: "2025-11"
+kind: "工程文章"
+category: "智能体"
+headline: "新进程接手时，第一件事是验证上次留给它的进度。"
+q: "一场维修跨越三天和多次上下文切换，如何避免重头再做？"
+intro: "把目标拆成可验收步骤，用进度日志、依赖检查与证据版本恢复下一步，区分待办清单和已完成事实。"
+related: ["task-wait","durable","agent-dag"]
+source: "https://www.anthropic.com/research/effective-harnesses-for-long-running-agents"
+further: ["Agent Workflow Memory","https://arxiv.org/abs/2409.07429"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+第一天确认设备，第二天等配件，第三天预约工程师。原进程可能升级，模型可能换了版本，聊天窗口早已放不下全部排查过程。新进程看到一句“基本完成”，既不清楚完成了哪一步，也不知道还欠谁的确认。
+
+## 底层原理
+
+### 为下一次执行留下可检查的材料
+
+Anthropic 在长时间运行的编程 Agent 实践中讨论了初始化、进度记录与分步验证。迁移到售后业务，可以把一次任务拆成稳定目标、依赖关系、验收条件和证据引用。计划列出要做的事，日志记录已经尝试过什么，检查点提供恢复位置，外部回执证明动作结果。
+
+每个步骤保存输入版本与结果版本。验收只接受与当前输入匹配的证据。换了上门地址，设备型号验证仍然可用，区域排班查询和上门报价就要重算。对有外部副作用的旧步骤，即使当前计划已经不同，也必须先查清原操作有没有生效。
+
+## 业务场景
+
+### 新进程的第一轮应该做什么
+
+加载任务当前版本、最近一次有效检查点、未决外部操作和剩余预算。优先核对结果未知的写操作。之后按依赖找出可以继续的最小步骤，为本轮限定工具调用次数和执行时长。每完成一步，就把证据与下一步条件一起提交。
+
+如果等待三天，预算里应区分日历截止时间与实际计算时间。不能每次重启都重新发放一整份模型预算。多次接手没有新增证据时转人工，避免用不同措辞重复同一次失败。
+
+## 工程实践
+
+用线性计划演示“首个未通过的验收条件”。正式流程可以用依赖图找出可并行步骤。
+
+```ts
+type Progress={device:boolean;quoteVersion:number;confirmed:boolean;pending:boolean};
+function next(p:Progress,version:number){
+  if(p.pending)return "reconcile";
+  if(!p.device)return "identify";
+  if(p.quoteVersion!==version)return "quote";
+  return p.confirmed?"prepare":"wait";
+}
+const p={device:true,quoteVersion:3,confirmed:false,pending:false};
+console.log([next(p,3),next(p,4),next({...p,pending:true},4)]);
+```
+
+<ExampleOutput topic="agent-handoff-log" />
+
+当前报价可用就等待确认，地址版本发生变化就重新报价。即便报价已经陈旧，只要原预约结果还未知，仍要先对账。重新报价后也必须使旧确认失效，真实系统应将确认绑定到报价版本。
+
+## 局限与取舍
+
+进度日志是交接材料，不能直接执行其中的自然语言。保留机器可验证的状态枚举、事件版本和迁移逻辑。应用升级时用历史快照测试新代码能否恢复旧分支，必要时保留兼容的执行器。
+
+## 后续演进
+
+进入[持久等待](/technology/task-wait/)实现跨天唤醒，再看[事务发件箱](/technology/task-outbox/)如何核实外部动作。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么有了完整聊天历史，还需要独立的验收记录？</strong></summary>
+
+聊天里可能同时包含计划、推测、重试和实际完成。验收记录明确标识当前输入版本、可核验的输出与最后一步状态，恢复进程不必再从一段自然语言推断事实。
+
+</details>

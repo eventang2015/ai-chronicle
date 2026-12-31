@@ -1,0 +1,73 @@
+---
+id: "memory-eval"
+name: "Longitudinal Evaluation"
+cn: "跨会话回放与记忆验收"
+org: "Wu 等 · LongMemEval"
+date: "2024-10"
+kind: "研究论文"
+category: "智能体"
+headline: "把改口、撤回、重启和重复执行放在同一条测试时间线上。"
+q: "记忆命中率上升，为什么用户反而收到更多错误确认？"
+intro: "沿时间顺序回放多轮事件，分开评价应该记住、应该忘记、应当追问和动作是否重复。"
+related: ["longmemeval","forgetting","task-outbox"]
+source: "https://arxiv.org/abs/2410.10813"
+further: ["LoCoMo","https://arxiv.org/abs/2402.17753"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+新版本找回了更多历史资料，客户却开始投诉“我说过只改这一次”。另一个助手在测试里正确回答了预约结果，但后台实际上创建了两张单。要评价长期记忆，必须同时检查系统说了什么和实际做了什么。
+
+## 底层原理
+
+### 把一道题展开成事件时间线
+
+LongMemEval 关注跨会话推理、时间、知识更新和应当拒答等能力。企业可以把一张工单写成事件脚本，在每个关键节点插入断言。第 1 天录入默认上午，第 2 天只为 A 单选择下午，第 5 天补录第 3 天生效的晚间偏好，最后撤回默认。每次只向系统交付当时已经到达的信息。
+
+为每个节点同时准备目标答案、允许使用的来源、禁止出现的旧值和预期业务状态。用单独的客户与相同文本检测范围隔离。将某个事实替换成相反值，其他输入不变，观察输出是否真正跟随变化。删除试验应覆盖摘要、旧索引和重启后的读取。
+
+## 业务场景
+
+### 分清系统在哪一步失分
+
+先看提取器有没有抓到正确字段和范围，再检查写入是否通过、预期来源有没有出现、装入模型的上下文是否仍保留限定词。最后比较自然语言回答和预约服务回执。给模型直接提供正确的当前事实再重跑，可以区分召回失误和推理失误。
+
+“总是追问”的系统可能完全不泄漏旧值，但对有明确偏好的用户没有帮助。要同时统计应答题准确率、应当追问题的强答率和重复业务动作。每项都应保留分母为零的情况。
+
+## 工程实践
+
+空值表示应当追问或实际追问。以每一笔独立操作的真实创建数量统计额外预约。
+
+```ts
+function score(expected:(string|null)[],actual:(string|null)[],created:number[]){
+  if(expected.length!==actual.length)throw Error("length");
+  const known=expected.filter(x=>x!==null).length;
+  const unknown=expected.length-known;
+  const correct=expected.filter((v,i)=>v!==null&&v===actual[i]).length;
+  const forced=expected.filter((v,i)=>v===null&&actual[i]!==null).length;
+  return {answer:known?correct/known:null,forced:unknown?forced/unknown:null,
+    extras:created.reduce((s,n)=>s+Math.max(0,n-1),0)};
+}
+console.log(score(["AM","PM","late",null],["AM","PM","AM","AM"],[1,2]));
+```
+
+<ExampleOutput topic="memory-eval" />
+
+前三道应答题答对两道，唯一一次应该追问的请求仍然给出了旧值。两笔操作总共多创建了一张单。重复动作不能用文本相似度代替核查，还应另测零次创建的漏执行情况。
+
+## 局限与取舍
+
+分母小的指标需要同时报告计数。保存对照版本、模型参数、工具夹具和事件顺序，按客户分组留出盲测，避免把同一段历史拆散。线上监测应以必要的结构化结果为主，避免为了评测无限保存聊天原文。
+
+## 后续演进
+
+回到[记忆与长任务实验室](/continuity/)重放故障，再沿[评测数据集](/technology/eval-data/)沉淀可重复的回归案例。
+
+<details className="review">
+<summary><small>想一想</small><strong>能否先把用户所有未来对话建好索引，再逐日测试？</strong></summary>
+
+只有严格按当时已知信息隔离每个索引版本才可行。未来摘要、画像、派生向量或排序统计都会提前泄露变化，更稳妥的基线是按事件顺序逐步构建与查询。
+
+</details>

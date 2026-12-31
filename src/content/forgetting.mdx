@@ -1,0 +1,76 @@
+---
+id: "forgetting"
+name: "MemoryBank"
+cn: "主动遗忘、撤回与派生清理"
+org: "Zhong 等"
+date: "2023-05"
+kind: "研究论文"
+category: "智能体"
+headline: "不再记得和已经删除，需要两套验收方法。"
+q: "用户已要求忘记偏好，旧摘要和后台重试为什么还能把它写回来？"
+intro: "理解记忆强度与衰减的作用边界。用撤回版本、派生关系和恢复演练阻止过期内容被重新使用。"
+related: ["memory-write","memory-eval","data-min"]
+source: "https://arxiv.org/abs/2305.10250"
+further: ["LongMemEval","https://arxiv.org/abs/2410.10813"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客户说“别再记我的默认上门时间”。主表很快删掉了偏好，但昨晚构建的摘要还写着“喜欢上午”。第二天后台又从这份摘要提取出相同值。排查时需要先问，系统做的是降低访问频率、停止使用，还是完成了清理？
+
+## 底层原理
+
+### 三种不同的遗忘
+
+MemoryBank 借鉴遗忘曲线，让访问概率或保留强度随时间变化。工程中可以用随时间递减的分数减少低价值经历对上下文的占用。这种优化仍保留数据。到期则是明确的读取边界，超过时间就不能使用。主动撤回还需要追踪原始来源及其派生物，控制后续写入。
+
+给每个可独立撤回的字段设置递增代次。异步提取工作携带启动时的代次。撤回时在同一事务中推进代次并关闭读取入口，发布清理工作。后台工作提交前再次检查代次。仅靠失效消息通知缓存，会在消息尚未送达的时间内留下旧读窗口。
+
+## 业务场景
+
+### 沿来源关系清理
+
+一条偏好可能进入摘要、向量、缓存和预先装配的提示。维护来源到派生物的反向引用，可以从被撤回记录向下找依赖。多来源摘要先停止使用，再从仍可用的证据重建。若只在原字符串里删除“上午”，同义改写仍可能泄漏偏好。
+
+演练还要覆盖旧快照恢复。恢复环境对外提供读取之前先应用撤回记录或等效的版本过滤。分别追踪停止服务旧值和清理完成的时间。预约事实与偏好是不同用途，删除推荐偏好并不会自动撤销已确认的预约。
+
+## 工程实践
+
+用队列计算需要失效的派生物。多条路径可能到达同一个缓存，访问集合可以防止重复处理或循环。
+
+```ts
+const deps:Record<string,string[]>={
+  p:["summary","vector"],summary:["cache"],vector:["cache"]
+};
+function impacted(root:string){
+  const seen=new Set([root]),queue=[root];
+  for(let i=0;i<queue.length;i++){
+    for(const child of deps[queue[i]]??[]){
+      if(!seen.has(child)){seen.add(child);queue.push(child)}
+    }
+  }
+  return queue;
+}
+console.log({targets:impacted("p"),allow:((captured:number)=>captured===3)(2)});
+```
+
+<ExampleOutput topic="forgetting" />
+
+根记录、两份派生物和共享缓存都需要处理。代次 2 的旧工作不能在代次 3 提交。示例只列出目标，真实删除还需要存储端确认、失败重试和抽查。
+
+## 局限与取舍
+
+反向索引不完整会漏掉离线导出与历史备份。逐项登记存储用途和清理周期。若数据已经参与训练，清理线上外部记忆也不会直接改写模型参数，必须单独治理训练数据与模型版本。
+
+## 后续演进
+
+进入[跨会话验收](/technology/memory-eval/)回放撤回事件，或在[记忆实验室](/continuity/)观察旧写入和已确认预约。
+
+<details className="review">
+<summary><small>想一想</small><strong>设置一天的缓存过期时间，能否满足立即停止使用的要求？</strong></summary>
+
+不能。缓存命中前需要核验当前可用性或有效代次。关键字段无法确认时应暂时不提供个性化结果，同时在后台重试清理并记录完成情况。
+
+</details>

@@ -1,0 +1,72 @@
+---
+id: "task-outbox"
+name: "Transactional Outbox"
+cn: "任务发件箱与未知结果核对"
+org: "AWS"
+date: "2023-08"
+kind: "工程文章"
+category: "工程系统"
+headline: "预约已生效，成功响应却在路上丢了。"
+q: "恢复进程还能再发一次预约请求吗？"
+intro: "用事务发件箱连接本地状态与外部动作，区分业务操作、消息与尝试。沿着四个故障点核对回执与重试条件。"
+related: ["durable","task-wait","task-lease"]
+source: "https://aws.amazon.com/blogs/compute/implementing-the-transactional-outbox-pattern-with-amazon-eventbridge-pipes/"
+further: ["AWS 幂等 API 设计","https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+工单 A 已确认下午上门。工作进程调用预约服务，服务创建 R42 并提交，返回途中进程退出。本地状态仍是待投递。新进程如果为这次重试生成新的业务编号，客户可能收到两张预约。
+
+## 底层原理
+
+### 把本地双写收敛成一次提交
+
+在同一个数据库事务里保存确认后的状态和待发消息，这张待发消息表叫事务发件箱。事务提交之前，外部投递器看不到它。提交之后，即使原进程退出，另一进程仍可领取消息。业务操作号在确认这次意图时生成，始终绑定同一主体、工单、时段和请求内容。
+
+分清三个编号。业务操作号代表这一次已确认的预约，消息号代表通知或投递记录，尝试号代表某一次网络请求。传输重试可以更换尝试号，不能因此更换业务操作号。客户真的改期则是新意图，需要先核对旧预约并走变更流程。
+
+## 业务场景
+
+### 逐个检查四个中断位置
+
+提交前崩溃，本地事务回滚，查不到确认记录就不能直接发送。提交后发送前崩溃，恢复进程可以领取已存在的待发记录。对方已执行而本地未收到结果时，按原操作号向权威服务查询，状态不明就等待核对。回执已在本地落盘以后，再次收到同一消息直接返回已知结果。
+
+外部服务要把去重键、请求指纹和实际预约一起持久化。相同键但不同参数需要拒绝。查询“未找到”可能是读副本延迟。只有对方仍提供有效的去重保证，才考虑在允许的重试范围内复用原键投递。
+
+## 工程实践
+
+给恢复器传入下游查询结果。这里把超时或不可判定统一视作 unknown，只有可确认缺失且原键仍受保护时才允许再次发送。
+
+```ts
+type Remote="confirmed"|"pending"|"absent"|"unknown";
+function recover(local:boolean,remote:Remote,protectedKey:boolean){
+  if(local)return "done";
+  if(remote==="confirmed")return "save-receipt";
+  if(remote==="absent"&&protectedKey)return "retry-same-key";
+  return "reconcile";
+}
+console.log([recover(false,"confirmed",true),recover(false,"unknown",true),
+  recover(false,"absent",false),recover(false,"absent",true)]);
+```
+
+<ExampleOutput topic="task-outbox" />
+
+第一组只补记回执。超时和原键失效都应保持待核对。到[记忆与长任务实验室](/continuity/)查看 SQLite 实例，分别让进程停在投递之前和远端成功之后，检查实际创建数量。
+
+## 局限与取舍
+
+发件箱保证本地意图和待发消息一起提交，跨服务仍可能重复投递。下游没有幂等契约也无法查询时，自动恢复必须停在人工核对。需要为积压、未知结果停留时长和同键异参冲突设置告警。
+
+## 后续演进
+
+回到[持久化执行](/technology/durable/)理解重放边界，再读[记忆验收](/technology/memory-eval/)把实际预约数量纳入测试。
+
+<details className="review">
+<summary><small>想一想</small><strong>业务操作号应该在每次消费者启动时生成吗？</strong></summary>
+
+应在同一次已确认意图第一次持久化时确定。消费者启动、程序重试和租约接管都属于不同执行尝试，它们应复用该标识，并在本地保存可核验的外部引用。
+
+</details>

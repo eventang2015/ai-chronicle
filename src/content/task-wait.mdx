@@ -1,0 +1,75 @@
+---
+id: "task-wait"
+name: "Durable Wait"
+cn: "持久等待、回调与截止时间"
+org: "AWS"
+date: "2021-03"
+kind: "工程文章"
+category: "工程系统"
+headline: "三天后才回来的确认，怎样只唤醒正确的一轮？"
+q: "确认、过期和取消几乎同时发生时，谁能推进任务？"
+intro: "学习将等待状态落盘，用等待代次与原子条件转换处理重发、迟到和超时。"
+related: ["task-lease","interrupt","task-outbox"]
+source: "https://aws.amazon.com/blogs/compute/integrating-aws-step-functions-callbacks-and-external-systems/"
+further: ["Step Functions 集成模式","https://docs.aws.amazon.com/step-functions/latest/dg/connect-to-resource.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+售后代理给客户发出两个候选时段，允许次日再确认。Node.js 进程里创建一个持续等待的 Promise 很方便，但重启后回调就找不到原来的闭包。更麻烦的是，旧报价的确认可能晚于下一轮报价到达。
+
+## 底层原理
+
+### 把等待本身建成状态
+
+AWS Step Functions 的回调模式允许工作流把任务交给外部，等到匹配的结果回来再继续。自行实现时可以把等待记录持久化，包含工单、等待代次、报价版本、截止时刻、预期响应者和当前状态。写入等待记录与待发通知后释放执行资源。用户回复、定时扫描和取消命令都是尝试推进记录的事件。
+
+假设业务规则以服务端受理时间为准，确认必须严格早于截止时刻，恰好到期按超时处理。确认操作本身要检查时间。仅依靠后台定时器把状态改成超时，会在扫描延迟期间误收过期确认。
+
+## 业务场景
+
+### 晚到和重复分别处理
+
+报价 2 失效后发出报价 3，两轮都属于工单 A。旧回复即使来自正确的用户，也不能批准新价格。验证用户身份和报价内容后，再用工单、代次、等待状态和截止时间执行原子条件更新。回调成功但响应丢失时，根据事件号返回原受理结果。
+
+如果要按网关收到请求的时间裁决，而处理队列可能延迟，则应先持久化可信的接收时刻，并在超时裁决时检查已受理的事件。两种口径必须预先约定。
+
+## 工程实践
+
+用整数时间演示当前第 3 轮，截止点为 100。每次 run 都是一张独立的等待记录。
+
+```ts
+type Signal=[number,number,"yes"|"cancel"|"timer"];
+function run(events:Signal[]){
+  for(const [round,t,kind] of events){
+    if(round!==3)continue;
+    if(t>=100)return "expired";
+    if(kind==="timer")continue;
+    return kind==="yes"?"approved":"cancelled";
+  }
+  return "waiting";
+}
+console.log([run([[2,50,"yes"]]),run([[3,100,"yes"]]),
+  run([[3,88,"cancel"],[3,89,"yes"]]),run([[3,80,"timer"],[3,90,"yes"]])]);
+```
+
+<ExampleOutput topic="task-wait" />
+
+旧轮确认被忽略。边界时刻的确认过期。取消先完成时，之后的确认不能复活原任务。提前触发的定时器也不会吞掉仍在有效期内的回复。
+
+## 局限与取舍
+
+示例的顺序代表已序列化的受理顺序。多副本系统应让数据库或工作流引擎裁决，终态与后续消息一并落盘。长等待期间还可能更换负责人、撤销权限或耗尽库存，真正执行之前仍需复查。
+
+## 后续演进
+
+阅读[执行租约](/technology/task-lease/)解决多个进程同时接手的问题，再看[审批恢复](/technology/interrupt/)。
+
+<details className="review">
+<summary><small>想一想</small><strong>客户点击两次确认，第二次得到已处理，是否意味着业务动作已经完成？</strong></summary>
+
+只能说明等待状态已有结果。后续派单可能还在队列中，或已经送达但回执未知。显示确认状态与实际预约状态时应分别查询。
+
+</details>

@@ -59,6 +59,8 @@ console.log([lookup("shop/O17"),lookup("shop/O17","c1"),lookup("shop/O22","c3")]
 
 <GraphSnippet section="snapshot" />
 
+用户换设备以后，按[跨会话映射](/technology/session-state/)定位原任务，再用[等待代次](/technology/task-wait/)拦截旧确认。
+
 ## 局限与取舍
 
 MemorySaver 在进程内保存数据。实验的[重启演示](/workflow/#restart)手动保存特定版本的内部结构，仅适合本机教学。部署多副本可使用 PostgresSaver，先在受控迁移阶段执行 setup，再让所有实例连接同一数据库。为每条线程串行受理恢复请求，单独设计备份、保留期和删除流程。快照里只放必要字段，大附件存引用和校验信息。

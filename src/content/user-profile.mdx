@@ -1,0 +1,68 @@
+---
+id: "user-profile"
+name: "LaMP"
+cn: "用户画像与个性化边界"
+org: "Salemi 等"
+date: "2023-04"
+kind: "研究论文"
+category: "智能体"
+headline: "默认偏好可以帮助提问，不能代替客户确认。"
+q: "家庭成员共用一个账号，能否沿用上一次的预约习惯？"
+intro: "将偏好拆成带来源与适用范围的字段，在当前指令、项目约定和长期默认之间选择，并保留未知状态。"
+related: ["memory-write","session-state","memory-recall"]
+source: "https://arxiv.org/abs/2304.11406"
+further: ["LongMemEval","https://arxiv.org/abs/2410.10813"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一家公司有多台设备，前台和机房管理员共用售后入口。前台喜欢上午接待，机房管理员只在夜间值班。如果用公司账号作为唯一画像键，助手会把一个人的作息推广给整个组织。
+
+## 底层原理
+
+### 从历史样本生成个性化条件
+
+LaMP 研究用用户历史材料辅助个性化任务。工程上有两种常用表示。第一种是检索相似的历史案例，保留原始情境，适合风格示范。第二种是将稳定偏好整理成字段，读取代价小，也便于用户逐条纠正。两者可以共存，但要先确认当前主体和用途。
+
+画像的每个字段需要注明作用范围、证据、时间和是否由用户确认。例如“上门时段”属于人和站点，“报告格式”可以属于团队，“本次预约时间”只属于工单。连续三次上午成功可能只是供应商下午没有空位。观察到的行为不能直接当成用户的明确意愿。
+
+## 业务场景
+
+### 决策顺序要与业务约束分开
+
+先排除不可用的时段和不属于当前主体的记录。工单内明确提出的例外优先于默认偏好。没有例外时按站点、个人默认依次建议。偏好不可满足时给出冲突，请用户选择其他时间。对于必须确认的动作，推荐结果不会自动生成同意记录。
+
+家庭账号无法识别当前成员时，可以正常询问本次安排，暂停个性化读取。还应支持只清除一个站点的偏好，保留其他独立范围的设置。
+
+## 工程实践
+
+用参数默认值区分“没有当次指令”和“明确表示不采用旧偏好”。空值在这里有业务含义，不能直接用空值合并运算回退到历史记录。
+
+```ts
+function suggest(known:boolean,choice:string|null=known?"AM":null){
+  if(!choice)return "ask";
+  return ["AM","PM"].includes(choice)?"suggest "+choice:"conflict";
+}
+console.log([suggest(true),suggest(true,null),suggest(false),suggest(false,"PM"),suggest(true,"night")]);
+```
+
+<ExampleOutput topic="user-profile" />
+
+明确清空后不会再次显示上午。即使没有可确认的画像，本次主动指定的下午仍然可以作为候选。晚间没有空位时返回冲突，避免悄悄换回默认值。
+
+## 局限与取舍
+
+高点击率可能来自默认勾选带来的惯性。评测时保留不使用画像的对照组，比较首次建议采纳、错误预填、后续改期和主动清除率。展示简短的推荐依据，让用户可以直接改正。
+
+## 后续演进
+
+到[跨会话状态](/technology/session-state/)检查主体和任务的映射，再用[记忆召回](/technology/memory-recall/)选择最有用的证据。
+
+<details className="review">
+<summary><small>想一想</small><strong>用户主动清除某个偏好，能否第二天从历史行为自动推断回来？</strong></summary>
+
+必须区分暂时无值与主动撤回。撤回记录应约束历史来源的重新提取。若用户后来重新明确提供偏好，应按新的来源和范围独立处理。
+
+</details>

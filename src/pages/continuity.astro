@@ -1,0 +1,78 @@
+---
+import Layout from "../components/Layout.astro";
+import { ContinuityLab } from "../components/ContinuityLab";
+import { Code } from "astro:components";
+import engine from "../continuity.ts?raw";
+import sqlite from "../../scripts/resume-sqlite.ts?raw";
+---
+
+<Layout
+  title="记忆与长任务实验室"
+  desc="按两个时间维度查询客户偏好，切换进程中断位置，核对真实创建数量与工作流回执。"
+  page="lab"
+>
+  <section class="wrap inner cy">
+    <div class="eyebrow">AGENT MEMORY　/　RECOVERY LAB</div>
+    <h1>记忆与长任务实验室</h1>
+    <p>
+      客户默认选上午，A 单单独确认了下午。第 5 天才补录的晚间偏好从第 3
+      天生效。现在回看第 4 天，新工单 B 应该推荐哪个时段？
+    </p>
+    <nav class="cy-links" aria-label="记忆实验导航">
+      <a href="/paths/#continuity">学习路线 ↗</a>
+      <a href="#resume">任务恢复 ↓</a>
+      <a href="#guide">实验指南 ↓</a>
+      <a href="#source">TypeScript ↓</a>
+    </nav>
+    <ContinuityLab client:load />
+    <article>
+      <h2 id="guide">三个值得重放的瞬间</h2>
+      <ol>
+        <li>
+          <strong>回到第 4 天。</strong>
+          比较「当时所知」和「补录更正」。业务日期没有变，系统掌握的信息却发生了变化。M1
+          是最初记录。第 5 天更正后，M2 表示前两天的上午，M3 从第 3
+          天起代表晚间。将查询日移到第 2 天，观察两个区间在哪里交接。
+        </li>
+        <li>
+          <strong>撤回长期偏好。</strong>先在「补录更正」中尝试写回第 1
+          版，再选择「撤回偏好」重试。过期工作不能覆盖新值，也不能重新激活已撤回的来源。当前撤回优先于历史视角。A
+          单是独立确认的意图，清除推荐偏好并没有取消 A 单。
+        </li>
+        <li>
+          <strong>回执丢失。</strong>
+          在任务事件里选「执行中断」，比较实际预约和本地回执。前进一步，再勾选换号重发，观察多出的
+          R43。切换到「查询超时」，恢复进程没有可靠结果时应留在待核对。选择「投递之前」并关闭去重保证，查看系统为何停止自动发送。
+        </li>
+      </ol>
+      <h2>哪些是模拟，哪些是真正落盘？</h2>
+      <p>
+        网页用虚构数据计算有效区间、版本冲突、投递决策和预约数量。两个实验相互独立，不读取个人资料、不连接真实模型或预约服务。切换场景会重建状态，撤回开关只模拟读取与写入限制。实际清理路径见
+        <a href="/technology/forgetting/">主动遗忘</a>。
+      </p>
+      <p>
+        下方的命令行示例使用两个独立的 SQLite
+        文件。第一个保存任务与发件箱，第二个模拟支持按操作号去重的预约方。子进程分别在投递前、预约已提交而回执未保存时退出。随后启动两个新的恢复进程依次处理同一笔操作，并核验最终只有一张预约。
+      </p>
+      <h2 id="source">本地复现与源码</h2>
+      <p>
+        在项目根目录用 Node.js 26
+        运行。演练会创建并清理自己的临时文件。它只模拟顺序接管与本地事务，未覆盖真实网络分区、多副本并发或下游去重过期。
+      </p>
+      <Code
+        lang="bash"
+        code={
+          "npm run demo:continuity\nnode --test scripts/continuity.test.mjs"
+        }
+      />
+      <details>
+        <summary>continuity.ts · 偏好查询与任务事件</summary>
+        <Code lang="ts" code={engine} />
+      </details>
+      <details>
+        <summary>resume-sqlite.ts · 双库与跨进程恢复</summary>
+        <Code lang="ts" code={sqlite} />
+      </details>
+    </article>
+  </section>
+</Layout>

@@ -1,0 +1,72 @@
+---
+id: "procedure-memory"
+name: "Agent Workflow Memory"
+cn: "程序性记忆与流程复用"
+org: "Wang 等"
+date: "2024-09"
+kind: "研究论文"
+category: "智能体"
+headline: "把一次成功经验提炼成别人也能验证的步骤。"
+q: "一次人工补救成功以后，怎样让助手下次少走弯路？"
+intro: "对比情景、语义与程序性记忆，从轨迹抽取有前提的流程，并通过反例和版本控制限制适用范围。"
+related: ["reflexion","continual-learning","agent-handoff-log"]
+source: "https://arxiv.org/abs/2409.07429"
+further: ["Voyager","https://arxiv.org/abs/2305.16291"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+资深客服处理过一次特殊情况。客户确认以后门店改了排班，客服先查旧预约，再取消并取得回执，最后创建新预约。把整段聊天作为下一次提示，很容易连上次的预约号和上门时间也复制过来。
+
+## 底层原理
+
+### 把经历变成有前提的流程
+
+情景记忆回答那次做了什么，语义记忆描述当前成立的事实。程序性记忆描述在某些条件下可以采用什么方法。Agent Workflow Memory 研究从经验中归纳可复用工作流。可以把多次成功轨迹对齐，找出稳定的步骤顺序，去掉具体客户值，把变量换成需要从当前任务读取的参数。
+
+一次成功不代表每一步都必要。对照失败轨迹，判断哪里缺少前置检查，哪里只是偶然的兜底动作。每个流程应记录适用工具版本、前置条件、成功证据、停止条件和维护者。模型可以推荐流程，执行权限仍由当前业务服务决定。
+
+## 业务场景
+
+### 拆开可以复用和不能复用的部分
+
+“改期前先查旧预约”适用于多张工单。“撤销这一张预约”的授权却只覆盖当时的客户、内容与操作。运行新任务时只能加载方法，再从本单获得确认。若供应商升级为原地改期接口，直接沿用旧流程可能增加一次不必要的取消。
+
+把候选经验先放到离线环境，回放旧预约不存在、旧结果未知、客户没有同意和接口升级等反例。确认流程能在不满足前提时安全停下，再按版本发布。
+
+## 工程实践
+
+下面的流程只建议下一项动作。旧接口不受这份流程支持，状态未知不能自动取消。
+
+```ts
+type Status="confirmed"|"unknown"|"absent";
+function suggest(version:number,state:Status,approved:boolean){
+  if(version!==2)return "unsupported";
+  if(state==="unknown")return "reconcile";
+  if(state==="absent")return "check-new-request";
+  return approved?"reschedule":"ask";
+}
+console.log([suggest(1,"confirmed",true),suggest(2,"unknown",true),
+  suggest(2,"confirmed",false),suggest(2,"confirmed",true)]);
+```
+
+<ExampleOutput topic="procedure-memory" />
+
+第四组可以进入改期节点。执行器还需要重新核对审批绑定、库存和业务操作号。建议动作与真实执行应保持分离。
+
+## 局限与取舍
+
+流程库太大时，相近名称会增加误选。先按服务、工具版本和允许动作过滤，再通过任务语义检索。记录调用后的有效完成率、人工接管和副作用，过时流程应可以单独停用。
+
+## 后续演进
+
+比较[语言反思](/technology/reflexion/)和[持续学习](/technology/continual-learning/)，判断一次失败应该修改流程、补充示例还是调整模型参数。
+
+<details className="review">
+<summary><small>想一想</small><strong>为什么不能直接把高分轨迹完整保存成共享技能？</strong></summary>
+
+轨迹可能包含个人信息、过期标识和偶然有效的绕行步骤。应提炼参数化流程，保留适用条件和反例，重新验证在不同任务上的效果。
+
+</details>

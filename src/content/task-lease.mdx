@@ -1,0 +1,70 @@
+---
+id: "task-lease"
+name: "Fencing Tokens"
+cn: "工作租约与旧进程隔离"
+org: "Burrows · Chubby"
+date: "2006-11"
+kind: "研究论文"
+category: "工程系统"
+headline: "租约已经过期，暂停的旧进程仍可能继续工作。"
+q: "新执行者接手后，怎样阻止旧执行者提交过时的方案？"
+intro: "从 Chubby 的序号校验出发，区分续租、递增代次与业务幂等，检验写入端是否能挡住迟到请求。"
+related: ["task-outbox","shared-state","durable"]
+source: "https://research.google/pubs/the-chubby-lock-service-for-loosely-coupled-distributed-systems/"
+further: ["Chubby 原论文","https://www.usenix.org/legacy/event/osdi06/tech/full_papers/burrows/burrows.pdf"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+执行者甲领取了工单 A，等待模型时发生长时间暂停。租约过期后乙接手，重新查到排班并保存。甲恢复运行时仍持有旧对象，准备把早先的结果写回。只检查谁抢到了锁，挡不住这次迟到的写入。
+
+## 底层原理
+
+### 租约解决活性，写入端保护结果
+
+租约给执行权设了期限。领取和续约由可信存储原子处理，续约要检查当前持有者、代次和截止时间。进程失联后，其他执行者不必永远等待。但租约到期无法让旧进程停止计算，也不能撤销路上的网络请求。
+
+Chubby 论文描述了带有锁代次等信息的序号凭据。工程里常见的一种做法是每次重新领取时分配单调递增的代次，写入请求携带这个数字，由被保护资源检查。接收方已经见过第 8 代，就拒绝第 7 代的修改。检查和写入必须处在同一个原子操作内。
+
+## 业务场景
+
+### 仅保存最大值有什么空隙
+
+如果乙已经在任务表获得第 8 代，资源服务却还没有看过它，甲携第 7 代先到，单靠资源本地最大值未必能拒绝。对于同库任务进度，可以直接在更新条件中核对当前代次与租约有效期。对于外部系统，需要接收方支持相应条件，或让它按稳定业务操作号核对已有结果。
+
+模型调用可以取消，但取消仅用于减少浪费。即使取消失败，旧结果也不能覆盖新状态。记录被拒绝的写入次数和暂停时长，有助于区分租期太短和处理长期阻塞。
+
+## 工程实践
+
+示例模拟同一数据库里的条件更新。存储当前代次是 8，截止时刻为 120，进度版本从 4 开始。
+
+```ts
+let revision=4;
+function write(epoch:number,expected:number,now:number){
+  if(epoch!==8||now>=120||expected!==revision)return false;
+  revision++;
+  return true;
+}
+console.log([write(7,4,90),write(8,4,100),write(8,4,101),write(8,5,120)]);
+```
+
+<ExampleOutput topic="task-lease" />
+
+仅第二次成功。旧执行者代次错误，同代次的重复提交携带旧版本，最后一次恰好到期。三种失败原因不同，下一步分别是停止旧工作、重读现有状态和重新领取。
+
+## 局限与取舍
+
+代次要在相同资源范围内单调递增，恢复备份时要避免复用旧数字。租约不能代替同一笔预约的业务去重。把代次直接拼进操作号会让每次重新领取都变成一张新订单。
+
+## 后续演进
+
+进入[事务发件箱](/technology/task-outbox/)区分业务操作与执行尝试，再看[共享状态](/technology/shared-state/)如何处理不同来源的并发结果。
+
+<details className="review">
+<summary><small>想一想</small><strong>在调用外部服务之前先续租一次，能保证响应回来时仍有执行权吗？</strong></summary>
+
+请求处理、网络传输和本地调度都有可能超过租期。返回时再次做条件提交。已经发生的业务效果则通过原操作号和下游回执核实，不能仅凭本地提交失败判定外部未执行。
+
+</details>

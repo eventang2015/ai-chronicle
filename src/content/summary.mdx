@@ -1,0 +1,72 @@
+---
+id: "summary"
+name: "Recursive Summarization"
+cn: "递归摘要与信息保真"
+org: "Wang 等"
+date: "2023-08"
+kind: "研究论文"
+category: "智能体"
+headline: "每压缩一轮，都要能查回被省略的条件。"
+q: "用户说“这次别约上午”，摘要为什么变成“以后都约下午”？"
+intro: "用水位、证据引用和约束检查处理跨轮压缩，检验范围漂移与重复合并。"
+related: ["working-memory","episodic-memory","memgpt"]
+source: "https://arxiv.org/abs/2308.15022"
+further: ["MemGPT","https://arxiv.org/abs/2310.08560"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+上一次摘要写着“默认上午”。新一轮原话是“这次别约上午，下午可以”。压缩后的摘要只剩“客户喜欢下午”。每次省掉几个限定词，几轮以后就可能改变整张工单的含义。
+
+## 底层原理
+
+### 递归压缩为何会放大错误
+
+递归摘要把上一版摘要与新增对话一起输入，得到下一版。每次只消化增量可以控制成本，但上次丢失的条件若没有再次出现在原文里，之后很难自行恢复。错误还会以“已有事实”的身份被反复引用。
+
+把叙述性摘要和必须精确的约束分开。叙述可以概括排查过程，时段、否定、适用工单、确认状态则用独立字段表示，附来源事件号。模型负责提出候选，合并器用已有事实检查候选是否改变范围。关键字段冲突时回查原文，不能只比较新旧摘要的文字相似度。
+
+## 业务场景
+
+### 什么时候能推进摘要水位
+
+将会话事件按服务端提交序号排列，水位表示已连续处理到哪里。摘要任务从第 8 条读到第 10 条，保存摘要时同时检查旧水位仍为 7。若另一个任务已经写到 11，旧结果必须丢弃或重算。第 9 条缺失时也不能直接越过去。
+
+原始事件发生撤回时，应将依赖它的摘要标为不可用并重新生成。只修改当前一段文字，旧的分段摘要仍可能在下一轮合并时带回相同内容。
+
+## 工程实践
+
+把号码当作单一、有序且连续的会话日志位置。演示一个批次回放、缺口和范围扩大如何被区分。
+
+```ts
+function merge(watermark:number,ids:number[],scope:string){
+  const fresh=ids.filter(n=>n>watermark);
+  if(!fresh.length)return "duplicate";
+  if(fresh.some((n,i)=>n!==watermark+i+1))return "gap";
+  if(scope!=="ticket:A")return "review";
+  return fresh[fresh.length-1];
+}
+console.log([merge(7,[7,8,9],"ticket:A"),merge(9,[8,9],"ticket:A"),
+  merge(7,[8,10],"ticket:A"),merge(7,[8],"profile")]);
+```
+
+<ExampleOutput topic="summary" />
+
+第一组可以推进到 9。重复批次无需再写，序号缺口要等补齐，试图把 A 单例外写进全局画像的批次需要核查。这里用已知来源范围做演示，不能靠字符串规则理解所有自然语言。
+
+## 局限与取舍
+
+数据库自增主键可能因回滚而跳号。只有定义了连续序列的日志才能采用这个缺口检测。其他存储应使用游标或明确的前驱关系。摘要版本也要记录所用模板和来源区间，方便离线回放。
+
+## 后续演进
+
+阅读[情景记忆](/technology/episodic-memory/)恢复当时发生的事件，再用[主动遗忘](/technology/forgetting/)验证派生内容是否被同步清理。
+
+<details className="review">
+<summary><small>想一想</small><strong>摘要已经准确写出“下午”，为什么仍然可能判错？</strong></summary>
+
+时间值正确只是一个维度。还要检查这个值属于谁、哪一单、哪一天、是否已确认，以及“别约上午”在没有下午名额时是否仍然生效。
+
+</details>

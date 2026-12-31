@@ -214,9 +214,9 @@ export function Timeline() {
           </div>
         </section>
       </div>
-      <a className="agent-promo" href="/multimodal/">
-        <span className="eyebrow">V2.4　/　MULTIMODAL</span>
-        <strong>屏幕只闪了 0.3 秒，AI 客服能看见吗？</strong>
+      <a className="agent-promo" href="/continuity/">
+        <span className="eyebrow">V2.5　/　AGENT MEMORY</span>
+        <strong>客户改口后，助手还能接着办对这张单吗？</strong>
         <span>
           动手演练 <ArrowRight size={17} />
         </span>

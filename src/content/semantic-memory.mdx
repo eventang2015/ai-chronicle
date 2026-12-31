@@ -1,0 +1,72 @@
+---
+id: "semantic-memory"
+name: "Temporal Memory"
+cn: "语义记忆与双时间事实"
+org: "Rasmussen 等 · Zep"
+date: "2025-01"
+kind: "研究论文"
+category: "智能体"
+headline: "同一句“周三有效”可能有两个不同的查询时间。"
+q: "周五才收到周三生效的修改，回看周四该显示什么？"
+intro: "从情景中抽取可修订的事实，按生效时间与系统获知时间重建答案，处理时间重叠与追溯更正。"
+related: ["episodic-memory","user-profile","memory-write"]
+source: "https://arxiv.org/abs/2501.13956"
+further: ["LongMemEval","https://arxiv.org/abs/2410.10813"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+第 1 天客户说“以后优先上午”。第 5 天客服补录了一条第 3 天已经生效的修改“以后改晚间”。负责人问第 4 天默认应该是什么，另一个人问第 4 天助手实际知道什么。两道题需要不同的时间条件。
+
+## 底层原理
+
+### 从一段经历抽出一个命题
+
+情景记忆保留“谁在什么时候说了什么”。语义记忆保存能跨场景使用的命题，例如用户 U 的默认上门时段为晚间。可以把主体、关系、取值和证据表示为带时间的图边，也可以用关系表。Zep 的时态知识图谱提供了一个研究实例。
+
+给每个版本两组区间。有效时间表示业务上适用的日期，记录时间表示这个版本何时被系统接受以及何时被取代。两个区间都用左闭右开，交界点不会同时命中两条相邻记录。
+
+## 业务场景
+
+### 一次追溯更正怎样写
+
+第 5 天将原先“第 1 天起一直上午”的记录时间关闭在第 5 天，保留旧记录用于当时视角的回放。新增两个记录时间从第 5 天开始的版本。第一条在业务上覆盖第 1 天到第 3 天之前，第二条从第 3 天起为晚间。
+
+三次变更应作为一次事务提交。用户的“工单 A 这次下午”属于单独作用域，不能切断全局偏好区间。查历史还要服从当前访问与撤回规则，时间回放不能恢复已经被禁止使用的内容。
+
+## 工程实践
+
+四个数字依次表示有效起止和记录起止。用无穷大表示区间尚未关闭。
+
+```ts
+type Fact=[number,number,number,number,string];
+const rows:Fact[]=[
+ [1,Infinity,1,5,"AM"],[1,3,5,Infinity,"AM"],[3,Infinity,5,Infinity,"PM-late"]
+];
+function lookup(day:number,known:number){
+  const hits=rows.filter(([a,b,c,d])=>a<=day&&day<b&&c<=known&&known<d);
+  return hits.length===1?hits[0][4]:"review";
+}
+console.log([lookup(4,4),lookup(4,5),lookup(2,5),lookup(3,5)]);
+```
+
+<ExampleOutput topic="semantic-memory" />
+
+同样查第 4 天，按第 4 天当时的认识返回上午，按第 5 天更正后的认识返回晚间。第 2 天仍为上午。恰好第 3 天已经属于新值。
+
+## 局限与取舍
+
+单值字段应保证同一主体和范围内，同一个观察点最多命中一个事实。允许多个值的字段要另订合并规则。日期按客户所在时区解释，业务日期和系统提交时刻要分别存储。没有可信生效时间时保留未知，避免自行追溯。
+
+## 后续演进
+
+到[记忆实验室](/continuity/)切换两只时钟，再读[长期记忆写入](/technology/memory-write/)处理迟到更新。
+
+<details className="review">
+<summary><small>想一想</small><strong>只按最后更新时间倒序取一条会怎样？</strong></summary>
+
+无法区分今天才补录的旧事实和下周才生效的新偏好。排序之前必须明确查询的是哪个业务时间，以及站在哪个记录时间观察。
+
+</details>

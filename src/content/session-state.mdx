@@ -1,0 +1,74 @@
+---
+id: "session-state"
+name: "Cross-thread Memory"
+cn: "跨会话状态与并发合并"
+org: "LangChain"
+date: "2024-10"
+kind: "工程文章"
+category: "智能体"
+headline: "换了设备，也得分清是谁在继续哪件事。"
+q: "手机和网页同时修改一张预约单，谁的修改应该保留？"
+intro: "将线程快照、跨线程存储和业务任务分开寻址。用条件写入演示两端读到同一旧版本后如何避免覆盖。"
+related: ["checkpoints","user-profile","shared-state"]
+source: "https://www.langchain.com/blog/launching-long-term-memory-support-in-langgraph"
+further: ["Zep","https://arxiv.org/abs/2501.13956"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+客户在手机上开始报修，回家后打开网页继续。网页创建了新会话，原来的审批却还在等回复。若用用户号取最后一条对话，可能接到另一台设备的工单。若只用聊天窗口编号，换端以后又完全找不到进度。
+
+## 底层原理
+
+### 三组标识解决三类问题
+
+LangGraph 用线程组织工作流检查点，并通过独立存储支持跨线程记忆。应用层还要建立业务任务映射。租户与已核实用户决定可读取的画像，工单号与操作版本决定继续哪件事，线程与检查点则描述某条执行链走到哪里。
+
+恢复时先从服务端确认当前用户可访问的工单，再定位活动工作流。若有多张未完成单，让用户选择。打开新聊天只意味着新的交互入口，它可以关联已有任务，也可以只读取长期偏好。不要根据文本相似度自动合并两个真实业务任务。
+
+## 业务场景
+
+### 同时改一条记录怎么办
+
+两端都读到 A 单第 7 版。手机把时段从上午改成下午，网页则修改了备注。若网页把旧对象整体保存，会悄悄把时段改回去。比较并交换（CAS）要求写入时数据库里的版本仍等于调用方读到的版本，成功才递增。失败者取回新版本，只重放仍然成立的修改。
+
+字段不同也未必安全。修改上门地址会影响可用时段，修改日期会让排班报价过期。需要按业务依赖决定自动合并还是再次确认。
+
+## 工程实践
+
+下面模拟数据库里的一行。第二次写入发现版本过旧，重新读取并确认“带鞋套”不影响时段后才提交。
+
+```ts
+const task={version:7,slot:"AM",note:""};
+function save(expected:number,patch:Partial<Pick<typeof task,"slot"|"note">>){
+  if(task.version!==expected)return false;
+  Object.assign(task,patch);
+  task.version++;
+  return true;
+}
+const mobile=save(7,{slot:"PM"});
+const web=save(7,{note:"带鞋套"});
+const merged=save(task.version,{note:"带鞋套"});
+console.log({mobile,web,merged,task});
+```
+
+<ExampleOutput topic="session-state" />
+
+最终为第 9 版，保留两端意图。真实多进程系统不能分成先查询版本再无条件更新两条语句。把工单、租户和期望版本放入同一次更新条件，零行命中时重新核对。
+
+## 局限与取舍
+
+会话恢复还要区分已收到的消息和已执行的命令。消息可以通过事件游标补拉，重复点击则需要业务操作号。用户更换团队后必须重新核验旧任务可见性，不能只信浏览器保存的线程号。
+
+## 后续演进
+
+继续看[长任务交接](/technology/agent-handoff-log/)如何复原执行计划，再用[持久等待](/technology/task-wait/)接回审批。
+
+<details className="review">
+<summary><small>想一想</small><strong>把线程编号设计成用户编号，可以省去一层映射吗？</strong></summary>
+
+同一用户可能并行处理多张工单，而一张工单也可能需要客服和主管协作。两者生命周期和参与关系不同，显式映射才能分别管理可见性、版本和恢复位置。
+
+</details>
