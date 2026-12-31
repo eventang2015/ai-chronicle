@@ -1,0 +1,77 @@
+---
+id: "bm25"
+name: "BM25"
+cn: "倒排索引与关键词召回"
+org: "Robertson 等 · Okapi at TREC-3"
+date: "1994-11"
+kind: "研究论文"
+category: "知识增强"
+headline: "让制度编号比常用词更有分量。"
+q: "财务说查 TR-17，为什么向量库返回一堆长得很像的 TR-71？"
+intro: "BM25 根据词项的稀有程度、出现次数和文本长度给候选打分。即使已经引入语义向量，企业里的产品编号、标准条款和错误码仍值得保留专门的词项检索。"
+related: ["rrf","vector-db","dpr"]
+source: "https://trec.nist.gov/pubs/trec3/t3_proceedings.html"
+further: ["Lucene · BM25 相似度与逆文档频率","https://lucene.apache.org/core/9_10_0/core/org/apache/lucene/search/similarities/BM25Similarity.html"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+员工从报销系统复制「TR-17 住宿超标」。对人而言，编号能快速缩小范围，语义模型却可能更关注住宿与报销。若把查询拆成单字或把连字符两侧的数字当作无意义符号丢掉，精确匹配的优势就消失了。
+
+## 底层原理
+
+### 从正向文档到倒排表
+
+正向记录按片段找到词，倒排索引按词找到出现过它的片段、频次和可选的位置。查询时先查词典，再合并各个词的命中列表。短语匹配还可以检查相邻位置。只对可能命中的内容评分，无需每次重新扫描所有原文。
+
+设语料共有 N 个片段，其中 df 个包含某个词。示例采用 Lucene 的逆文档频率形式，取自然对数 log(1 + (N − df + 0.5) / (df + 0.5))。越少片段包含该词，单次命中越有辨别力。
+
+对每个查询词，词频 tf 的贡献为 tf × (k1 + 1) / (tf + k1 × (1 − b + b × 文长 / 平均文长))。同一个词重复十遍，增益逐渐变小。b 越大，长文本受到的长度修正越强。最后把每个词的贡献乘以它的逆文档频率并求和。
+
+## 业务场景
+
+### 同一份制度用两个字段
+
+把标准化编号放进精确字段，把标题和正文放进分词字段。统一英文大小写与连字符形式，保留有意义的前导零。用户明确选择制度编号时可用精确过滤。来自自然语言的疑似编号可先加权，同时保留原始查询。中文同义词需要单独维护，财务的「住宿费」与员工的「酒店钱」未必有相同词项。
+
+## 工程实践
+
+下面使用预先切好的词项，跳过索引构建，直接遍历三个小片段计算分数。为便于看出编号的影响，所有词使用同一字段。
+
+```ts
+const docs = [
+  ["TR-17","住宿","审批"],
+  ["住宿","住宿","住宿","住宿"],
+  ["交通","审批"]
+];
+const avg = docs.reduce((s,d)=>s+d.length,0)/docs.length;
+function score(d: string[], term: string) {
+  const df = docs.filter(x=>x.includes(term)).length;
+  const tf = d.filter(t=>t===term).length;
+  const idf = Math.log(1+(docs.length-df+0.5)/(df+0.5));
+  return idf*tf*2.2/(tf+1.2*(0.25+0.75*d.length/avg));
+}
+console.log(docs.map(d=>+(score(d,"TR-17")+
+  score(d,"住宿")).toFixed(3)));
+```
+
+<ExampleOutput topic="bm25" />
+
+第一段只提到一次住宿，却因为命中稀有编号而领先第二段。第三段没有任何匹配词，得分为零。换一套分块会改变片段数、平均长度和词频分布，应重算统计量。
+
+## 局限与取舍
+
+罕见的 OCR 错字也可能权重极高。把页眉、页码等重复噪声从检索字段中剥离，原件仍保留供引用。用编号完全匹配率、同义改写召回率分别验收。不同索引的 BM25 分数尺度会变化，直接拿它与余弦分数相加很难解释。
+
+## 后续演进
+
+用 [RRF](/technology/rrf/) 融合两路名次。语义分支仍找不到口语表达时，再看 [HyDE](/technology/hyde/) 如何改写检索输入。
+
+<details className="review">
+<summary><small>想一想</small><strong>文中明明存在 TR-17，关键词搜索为什么一条也没有？</strong></summary>
+
+先比较写入与查询两侧实际产生的词项，检查全角字符、破折号、大小写和字段类型。再查目标版本与可见范围。若词项未进入倒排表，调整评分参数不会产生新的命中。
+
+</details>

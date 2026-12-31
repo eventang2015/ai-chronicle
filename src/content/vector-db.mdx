@@ -1,0 +1,84 @@
+---
+id: "vector-db"
+name: "pgvector"
+cn: "向量数据库与过滤检索"
+org: "pgvector · 0.8.0"
+date: "2024-10"
+kind: "工程实践"
+category: "知识增强"
+headline: "先确定能看哪些，再找最近邻。"
+q: "全库有几十万条向量，为什么筛选出差城市后只返回一条？"
+intro: "pgvector 0.8.0 引入迭代式索引扫描。借这个节点拆解向量存储、精确检索、近似索引和业务过滤之间的关系。"
+related: ["embedding","hnsw","index-release"]
+source: "https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md"
+further: ["pgvector · 操作符、索引与过滤","https://github.com/pgvector/pgvector"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+业务查询要找某个租户、某次出差日期有效、当前员工可读的最近邻。只存向量和一段文字会让日期、权限和引用都难以校验。通常还要存片段编号、父文档修订号、有效区间、权限范围、原文位置和嵌入模型版本。查询向量与文档向量即使维度相同，也不能假定不同模型共享坐标系。
+
+## 底层原理
+
+### 向量搜索和普通索引有什么差别
+
+余弦相似度等于点积除以两边向量长度的乘积。归一化后点积与余弦相似度相同，欧氏距离的平方等于二减两倍点积，三个排序才有这种对应关系。零向量无法计算余弦，应在入库时隔离。100 万条 1536 维单精度向量仅分量就约占 6.14 GB，尚未计入图边、元数据、索引副本和缓存。
+
+精确搜索逐行算距离，适合过滤后很小的集合，也是评测近似检索的基准。HNSW 在分层邻接图中逐步逼近近邻，扩大搜索候选通常能减少遗漏。IVFFlat 先把数据分到聚类列表，查询时只探查部分列表。列表划分质量和探查数量共同影响速度与召回。
+
+### 过滤会改变可见候选数
+
+假设近似索引先探查 40 个候选，其中仅 5% 符合租户条件。若分布独立，预期只剩 2 条，实际还可能为零。迭代扫描可在不足时继续向索引取候选，直到满足需要或达到扫描上限。应对比普通字段索引加精确排序、分区和扩大扫描范围的成本。权限谓词始终由可信服务传入，不能为了凑数而放宽。
+
+## 业务场景
+
+### 在 PostgreSQL 查询住宿制度
+
+下面假设已安装 pgvector，并有保存片段的表。租户、可见范围、快照、业务日期和查询向量分别由服务绑定。示例只展示单一可见范围。使用余弦距离操作符时，要给 HNSW 配套 vector_cosine_ops。观察实际执行计划和过滤掉的行数。
+
+```sql
+SELECT chunk_id, embedding <=> $5 AS distance
+FROM policy_chunks
+WHERE tenant_id = $1 AND scope_id = $2 AND release_id = $3
+  AND valid_from <= $4 AND $4 < valid_until
+ORDER BY embedding <=> $5
+LIMIT 10;
+```
+
+## 工程实践
+
+在同一批已授权向量中计算精确基准，再检查近似返回的两个编号中有几个属于真正的前两名。二维向量均为单位向量。
+
+```ts
+const q = [1,0];
+const data: [string, number[]][] = [
+  ["A",[1,0]], ["B",[0.8,0.6]], ["C",[0,1]]
+];
+const exact = data.map(([id,v]) => ({
+  id, score:v.reduce((s,x,i) => s+x*q[i],0)
+})).sort((a,b) => b.score-a.score).slice(0,2).map(d=>d.id);
+const approx = new Set(["A","C"]);
+console.log({ exact, annRecall:
+  exact.filter(id=>approx.has(id)).length/exact.length });
+```
+
+<ExampleOutput topic="vector-db" />
+
+精确前两名是 A 和 B，近似结果只覆盖一条。这里模拟了近似返回，测的是索引相对精确近邻的保真度。业务上 B 是否能回答问题，需要另外标注。
+
+## 局限与取舍
+
+业务数据已在 PostgreSQL、需要关联查询且负载可控时，可以先压测同库方案。向量读写挤占交易负载或需要独立扩容时，再评估独立向量服务，并计入变更同步、备份、权限一致性与回滚成本。按租户规模、选择率和写入速率分别看尾延迟。
+
+## 后续演进
+
+图索引构建过程见 [HNSW](/technology/hnsw/)。处理制度编号和缩写时，引入 [BM25](/technology/bm25/) 形成互补。
+
+<details className="review">
+<summary><small>想一想</small><strong>近似搜索与精确搜索结果完全相同，为什么正确条款还是进不了前十？</strong></summary>
+
+这说明当前查询的近似误差很小。检查授权后是否还有正确条款、文本是否切断、查询和文档是否使用匹配的编码方式，再看精确排序中条款的位置。继续扩大图搜索范围无法改善错误的语义排序。
+
+</details>

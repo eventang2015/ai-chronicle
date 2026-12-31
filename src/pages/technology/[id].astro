@@ -21,6 +21,7 @@ import {labFor} from "../../experiments";
 import paths from "../../paths.json";
 const caseStudy = paths.find(r=>r.id==="production")?.steps.some(([id])=>id===t.id);
 const reliability = paths.find(r=>r.id==="resilience")?.steps.some(([id])=>id===t.id);
+const knowledge = paths.find(r=>r.id==="knowledge")?.steps.some(([id])=>id===t.id);
 const experiment = labFor(t.id);
 const Content = doc.Content;
 const sections = [
@@ -58,6 +59,7 @@ const sections = [
         {experiment && <a class="sim-cta" href={experiment.href}>动手实验 · {experiment.label} ↗</a>}
         {caseStudy && <a class="sim-cta" href="/agent/">Agent 工程实战 · 订单改址与故障恢复 ↗</a>}
         {reliability && <a class="sim-cta" href="/reliability/">AI 高可用演练 · 模型故障与服务恢复 ↗</a>}
+        {knowledge && <a class="sim-cta" href="/knowledge/">企业知识库实验室 · 对照召回、重排与引用 ↗</a>}
         <Content />
 
         <section class="sources" id="source">

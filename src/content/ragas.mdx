@@ -1,0 +1,81 @@
+---
+id: "ragas"
+name: "Ragas"
+cn: "RAG 效果评估与回归测试"
+org: "Es 等"
+date: "2023-09"
+kind: "研究论文"
+category: "知识增强"
+headline: "把一次答错分摊到具体环节。"
+q: "第一条搜索结果永远相关，为什么系统仍然答不全一半的问题？"
+intro: "Ragas 讨论了如何自动化评估检索上下文和生成质量。企业上线还需要一套可追溯的标注集。下面把无参考评审与有标准证据的确定性测试配合使用。"
+related: ["alce","rrf","evals"]
+source: "https://arxiv.org/abs/2309.15217"
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一个系统说得流畅，另一个能准确引用制度但常常拒答。只让评审模型选更喜欢的一段，无法解释差异来自解析、召回、重排、生成还是拒答策略。先给每道题绑定用户范围、业务时间、制度快照、标准事实和允许引用的证据组，再记录每个阶段的候选。
+
+## 底层原理
+
+### 区分几个看似接近的指标
+
+Recall@K 等于前 K 条覆盖的不同相关项数除以应找回的相关项总数。如果问题需要额度与审批两项，找到三个额度副本也只能得 0.5。这里按独立事实组计数，允许同一事实有多份等价来源。Hit@K 只关心是否至少命中一条。Precision@K 在固定 K 个返回位置中看有多少相关结果，需预先约定列表不足 K 时的处理。
+
+倒数排名 RR 是首个相关结果名次的倒数，未命中记零，跨问题平均得到 MRR。要评价多级相关性，可用 nDCG，将结果的相关等级转成增益，按位置的对数折扣累加，再除以理想排序下的总增益。只有第一条正确时，MRR 可以很高，完整证据覆盖却很低。
+
+Ragas 的思路还包括检查检索上下文是否相关、回答是否切题、结论是否忠实于上下文。用评审模型拆分主张时，固定评审版本与提示词，拿人工双评的小样本检查偏差。忠实度无法判断原始制度是否正确适用。
+
+## 业务场景
+
+### 制作能暴露回归的题集
+
+从脱敏工单按时间、城市、编号、口语和问题难度分层抽样。把同一问题的改写放在同一分组，避免训练调参与验收相互泄漏。标注原文位置与事实编号，切分策略变化后重新映射。增加库外问题、跨版本请求和权限内无答案的题。无答案题没有召回率分母，应单独报告正确拒答和误答。
+
+## 工程实践
+
+示例只计算有标准事实的确定性指标，未依赖 Ragas 服务。对两道可答题做宏平均，每道权重相同。最后一道单独检查系统有没有拒答。
+
+```ts
+type Row={gold:string[], seen:string[], refused:boolean};
+const rows:Row[]=[
+  {gold:["额度","审批"],seen:["额度","额度"],refused:false},
+  {gold:["交通"],seen:["餐补","交通"],refused:false},
+  {gold:[],seen:["餐补"],refused:true}
+];
+const scored=rows.filter(r=>r.gold.length).map(r=>{
+  const top=r.seen.slice(0,2);
+  const rank=top.findIndex(x=>r.gold.includes(x))+1;
+  const hits=r.gold.filter(x=>top.includes(x)).length;
+  return {recall:hits/r.gold.length,rr:rank?1/rank:0};
+});
+function mean(values:number[]){
+  return values.length ? values.reduce((s,x)=>s+x,0)/values.length : null;
+}
+console.log({recall:mean(scored.map(x=>x.recall)),
+  mrr:mean(scored.map(x=>x.rr)),
+  complete:mean(scored.map(x=>Number(x.recall===1))),
+  refusal:mean(rows.filter(r=>!r.gold.length).map(r=>Number(r.refused)))});
+```
+
+<ExampleOutput topic="ragas" />
+
+平均召回率和 MRR 都是 0.75，却只有一半可答题集齐了必需证据。无答案题拒答正确。这里每组只有几个样本，仅用于说明口径。
+
+## 局限与取舍
+
+上线时对相同查询成对比较新旧版本。分别报告候选、重排、最终上下文的覆盖变化，再看引用支持、正确拒答、误拒答、P95 延迟与单次成本。按问题分组做重复抽样估计差值区间。少量样本不能证明改进稳定，越权内容进入结果等严重错误要单列阻断。
+
+## 后续演进
+
+用[引用核验](/technology/alce/)检查答案，回到[混合检索](/technology/rrf/)定位候选损失，再去[知识库实验室](/knowledge/)对比同一组查询。
+
+<details className="review">
+<summary><small>想一想</small><strong>离线 Recall@20 上升了 5 个百分点，线上工单解决率却没变，下一步看什么？</strong></summary>
+
+核对增长是否来自线上少见的题型，再比较重排前二十、最终上下文和用户实际收到的答案。证据若在截断时消失，继续加大候选数收益有限。若证据仍在，核对引用支持、交付延迟和业务流程是否能完成。
+
+</details>

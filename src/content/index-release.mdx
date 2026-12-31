@@ -1,0 +1,74 @@
+---
+id: "index-release"
+name: "Index Aliases"
+cn: "知识库增量同步与版本发布"
+org: "Elastic · 索引迁移实践"
+date: "2013-06"
+kind: "工程实践"
+category: "知识增强"
+headline: "一次查询，只读一套快照。"
+q: "文档改了，关键词库已经更新，向量任务却中途失败，用户能看到哪一版？"
+intro: "索引别名让读取方和底层物理索引解耦。把这一思想推广到企业 RAG，可以把原文、分块、双路索引与编码器组合成一套可发布的快照。"
+related: ["docling","vector-db","rrf"]
+source: "https://www.elastic.co/blog/changing-mapping-with-zero-downtime"
+further: ["Elastic · 别名切换的操作语义","https://www.elastic.co/docs/manage-data/data-store/aliases"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+企业文档几乎不会一次建完。夜间批处理读到制度第七版，白天编辑已经发出第八版。旧任务最后结束，如果简单按文件名覆盖，第七版就会复活。另一个常见故障是同一查询先读新制度的关键词命中，再从旧的向量库补回冲突数字。
+
+## 底层原理
+
+### 拆成准备、验证和发布
+
+采集端把来源、租户、文档编号、来源修订号和变更类型写进事件。消费者用修订号判断新旧，内容摘要只用于识别重复。把解析器、分块参数、编码器版本也放入构建标识。即使文件内容未变，解析规则改变也需要重新派生片段。
+
+先在独立的物理空间准备新版本。从一致的源快照构建基线，记录变更流位置，再把此后的增删改追到同一水位。比对文档清单、片段标识、向量维度、权限覆盖和一组已知问题。两边条数相同也可能缺了不同的片段。
+
+单一索引系统可以用别名切换。两个独立存储没有共享的原子切换操作，可在元数据库中保存一条发布清单，同时指向关键词索引、向量集合、编码器和引用存储。请求开始时只读一次清单，后续步骤都传递相同代号。保留旧代直到在途请求结束，再按保留策略回收。
+
+## 业务场景
+
+### 制度撤回比索引更新更紧急
+
+财务部在新索引生成期间撤回一份附件。先让查询侧执行最新的撤回与授权检查，缓存命中和引用下载也要检查。删除事件保留带修订号的墓碑，阻止较旧任务重新写入。即使把索引回滚到上一代，撤回仍然有效。授权服务无法确认时，应停止返回受影响的内容。
+
+## 工程实践
+
+用内存变量演示发布时的比较并交换，即 CAS。只有当前代号仍等于准备阶段看到的代号，且两个索引追到指定水位，才能前移指针。
+
+```ts
+let active = 7;
+function publish(expected: number, next: number,
+                 lexical: number, dense: number, target: number) {
+  if (active !== expected || next <= active) return "stale";
+  if (lexical !== target || dense !== target) return "wait";
+  active = next;
+  return "published";
+}
+const pinned = active;
+console.log([publish(7,8,35,34,35), publish(7,8,35,35,35),
+  publish(7,9,36,36,36), pinned, active]);
+```
+
+<ExampleOutput topic="index-release" />
+
+首次缺少一条变更，第二次发布成功。第三个任务虽然代号更新，却基于过期的第七代，需要重新验证。已经进来的请求仍读第七代。生产可用带条件的数据库 UPDATE 并检查受影响行数，不能依赖不同 Node.js 进程中的变量互斥。
+
+## 局限与取舍
+
+双份索引在切换期间会占用额外空间。高频更新的知识库可用不可变基线加小型增量索引，查询合并时按修订号去重并处理墓碑，再定期合并。应监控源到可检索的延迟、撤回生效时间以及未追平的分区，分别设定容忍上限。
+
+## 后续演进
+
+在[向量数据库](/technology/vector-db/)中核对检索计划，再看[混合召回](/technology/rrf/)如何识别同一片段。
+
+<details className="review">
+<summary><small>想一想</small><strong>只把代号写进答案缓存键，能解决员工调岗后的权限变化吗？</strong></summary>
+
+调岗时索引代号可能完全不变。授权范围和权限版本要参与缓存隔离，读取和交付时还要验证实时权限。失效通知用于加快清理，不能独自承担授权判断。
+
+</details>

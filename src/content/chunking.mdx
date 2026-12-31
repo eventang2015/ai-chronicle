@@ -1,0 +1,79 @@
+---
+id: "chunking"
+name: "TextTiling"
+cn: "分块策略与父子检索"
+org: "Marti Hearst"
+date: "1997-03"
+kind: "研究论文"
+category: "知识增强"
+headline: "切得准，还要读得全。"
+q: "片段越短越容易命中关键词，为什么答案却丢掉了限制条件？"
+intro: "TextTiling 通过局部词汇分布变化寻找子话题边界。沿着这个思路，可以理解今天为什么要把检索粒度和阅读粒度分开设计。"
+related: ["docling","ragplus","middle"]
+source: "https://aclanthology.org/J97-1003/"
+further: ["Anthropic · 上下文检索","https://www.anthropic.com/news/contextual-retrieval"]
+---
+
+import ExampleOutput from '../components/ExampleOutput.astro'
+
+## 背景与问题
+
+一份制度里，金额表只占半页，紧接着是两段例外条件。整篇编码会让大量交通和餐补文字稀释住宿主题。每隔固定字数强行切开，又可能把「无需审批」切成「无」和「需审批」。问题根源是检索希望定位得细，回答却需要完整条件。
+
+## 底层原理
+
+### 从词汇边界到结构边界
+
+TextTiling 将文本组织成固定规模的词序列，在候选边界左右各取一段窗口，构造词频向量，用余弦相似度比较。某处相似度相对两侧高点明显下降，说明两边沿用的词汇减少，可能转入新话题。平滑局部波动、找出较深的低谷，再对齐段落。技术手册反复使用相同产品名，词汇变化未必能反映条款边界。
+
+有可靠结构时先按标题、列表、表格行建块。超长章节按句子累积到 token 预算，单句超限才退到更细粒度。固定窗口长 400、重叠 80 时，步长为 320。长文的索引体积约为无重叠的 1.25 倍。重叠缓解边界损失，也会让相邻副本挤占候选。
+
+### 两种粒度如何配合
+
+子块携带章节路径用于召回，命中后按父标识取回相应节或相邻条款。父标识必须包含版本与权限范围。父块下若有受限附录，只展开有权读取的子块。展开后重新计算上下文预算，保留原始引用坐标。
+
+## 业务场景
+
+员工只问上海超标怎么办。检索命中「超额须事前审批」，但答复还需要额度和大会期间的例外。可以取同一章节中的适用城市、基本额度和例外，排除相邻的机票条款。若规则跨章节显式引用附件，应沿引用关系补取，不能只依靠窗口重叠。
+
+## 工程实践
+
+示例把标题路径相同的子块还原成一段。第一个命中决定父块顺序，同一父块只展开一次。
+
+```ts
+const parts = [
+  { id:"a", parent:"v2/住宿", text:"上海每晚650元" },
+  { id:"b", parent:"v2/住宿", text:"超额须事前审批" },
+  { id:"c", parent:"v2/交通", text:"高铁二等座" }
+];
+function expand(hits: string[]) {
+  const parents = new Set<string>();
+  for (const id of hits) {
+    const p = parts.find(x => x.id === id);
+    if (p) parents.add(p.parent);
+  }
+  return [...parents].map(parent =>
+    parts.filter(x => x.parent === parent)
+      .map(x => [x.id, x.text]));
+}
+console.log(expand(["b","a"]));
+```
+
+<ExampleOutput topic="chunking" />
+
+命中顺序是 b、a，恢复时按原文顺序返回 a、b。示例的 parts 已按权限过滤，并按文档顺序排列。线上可按父标识批量读取，避免每条候选都单独访问数据库。
+
+## 局限与取舍
+
+用同一批问题对比固定窗口、按标题切分、子块召回加父块展开。标注落在原文范围上，分块改变后重新映射。固定总上下文 token 数，同时记录证据覆盖率、重复比例、索引体积和响应时间。用固定块数比较长短块，会给长块额外阅读预算。
+
+## 后续演进
+
+子块缺少主语时可用[上下文检索](/technology/ragplus/)补充标题。多个命中高度重复时，再用[多样性重排](/technology/mmr/)保留互补信息。
+
+<details className="review">
+<summary><small>想一想</small><strong>把重叠从 10% 提到 50%，为何前五条反而不够用？</strong></summary>
+
+同一个事实可能同时出现在多块，前五名看起来高度相关，却只有一个独立来源。按原文区间合并后再计算不同事实的覆盖率，同时检查父块扩展有没有重新引入重复。
+
+</details>
